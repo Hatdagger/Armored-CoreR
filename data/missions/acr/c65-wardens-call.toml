@@ -1,0 +1,73 @@
+# C65 Warden's Call: Armored-CoreR's own mission (docs/missions/CUSTOM.md), a
+# boss AC showdown from the second boss set (2026-12-17). Master of Arena's
+# underground city (map 12): streets under a rock ceiling (units on C48's
+# street spots, so they are on the roads, not in the buildings).
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Castellan, a commander
+# on four legs (pattern WARDEN): it stands back behind suppressing fire and
+# missile salvos and calls for help three times (the REINFORCEMENTS warning;
+# each call raises the flag call1, call2, call3 and the triggers below bring
+# that wave in). From phase 2 it also snipes, in phase 3 it charges. Down it
+# fast and fewer waves come.
+
+id        = "C65"
+name      = "Warden's Call"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 12
+reward    = 72000
+layout    = "none"
+start_at  = [0, 0, -4000, 0]      # the city's middle, south of the crossing, facing north
+intro     = "rival"
+music      = 23                   # one of the disc's fight songs (sound-map.md section 7); a guess, easy to change
+boss_music = 32                   # phase 3: message 11's song; a guess too
+enemy_damage = 50
+enemy_impact = 50
+
+# Castellan: core XCH-01, head HD-06-RADAR, arms AN-863-B, legs LF-205-SF, no blade,
+# back left RZ-A0 radar, FCS COMDEX-C7, generator GBG-10000, booster B-P351
+boss_card  = [2, 6, 3, 21, 0, 255, 41, 255, 3, 8, 0, 0, 0]
+boss_paint = [10, 16, 30, 50, 50, 54, 4, 4, 6, 60, 50, 12]   # navy, silver, black, gold joints
+boss_ap     = 190
+boss_damage = 45
+# 50: the boss, on the north road
+boss = ["Castellan", "MARSHAL", 4, 3, 89, 0, 9811, 2048, "WARDEN"]   # WG-AR1000 assault rifle, WM-S60/6
+boss_lines = [
+  "You've walked into my city. Every street answers to me.",
+  "Persistent. All units, converge on my position!",
+  "Then I'll hold this street myself!",
+  "The city... falls silent...",
+]
+
+# The waves Castellan calls (`later`, brought in by its calls)
+# 51-52 (call 1): MTs at the north road's ends
+unit = ["16:2", -4688, 0, 10000, 2048]
+unit = ["16:2", 5872, 0, 10128, 2048]
+# 53-54 (call 2): two guard ACs on the south roads
+squad_card  = [0, 3, 0, 0, 0, 255, 255, 255, 0, 1, 0, 0, 1]   # a plain middleweight (C34's frame)
+squad_paint = [10, 14, 26, 40, 40, 44, 4, 4, 6, 44, 36, 10]
+squad_ap     = 45
+squad_damage = 40
+ac_unit = ["Sentry 1", "PICKET", 2, 255, 2448, 0, -10704, 0, "RUSH", 2]      # WG-MGA1
+ac_unit = ["Sentry 2", "PICKET", 1, 1, -512, 0, -12500, 0, "FLANK", 2]       # WG-RF35, WM-S40/2
+# 55-56 (call 3): an energy MT in the middle and a walker on the west road
+unit = ["55:1", 0, 0, 6500, 2048]
+unit = ["101:3", -7216, 0, -12912, 1024]
+later = [51, 52, 53, 54, 55, 56]
+
+trigger = ["call", 1, 0, 0, 0, "spawn", 51, 52]
+trigger = ["call", 1, 0, 0, 0, "say", "Castellan called for support: two MTs on the north road!"]
+trigger = ["call", 2, 0, 0, 0, "spawn", 53, 54]
+trigger = ["call", 2, 0, 0, 0, "say", "Two guard ACs coming up behind you, south roads!"]
+trigger = ["call", 3, 0, 0, 0, "spawn", 55, 56]
+trigger = ["call", 3, 0, 0, 0, "say", "Its last reserves are moving in. Finish Castellan!"]
+trigger = ["boss", 3, 0, 0, 0, "say", "Castellan is coming out from behind its guards!"]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Chrome's commander Castellan\nholds the underground city with\nreserves on every street.",
+  "Destroy @1Castellan@0. It calls for\nsupport three times: when the\nwarning shows, @1press the attack@0.\nThe faster it falls, the fewer\nwaves you face.",
+  "Theater of operations: \n  Underground city\nEnemy forces:\n  AC x1 (boss)\n  Support: up to 3 waves\nObjective: Destroy Castellan",
+]

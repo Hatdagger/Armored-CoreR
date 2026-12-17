@@ -54,6 +54,9 @@ enum {
     M_AR_ACR,                 /* ARENA > ACR ARENA: our own 49 ACs in seven classes (2026-12-15, docs/ACR-ARENA.md) */
     M_AR_ACR2,                /* ARENA > DEEP LEAGUE: our second 49 (2026-12-15) */
     M_TRAINING,               /* MISSION > TRAINING: the new-player training (2026-12-17, docs/TRAINING.md) */
+    M_CAREER,                 /* MISSION > PILOT CAREER: lifetime record, sortie log, titles (2026-12-17, docs/CAREER.md) */
+    M_CHALLENGES,             /* MISSION > CHALLENGES: daily and weekly challenges (2026-12-17, docs/CHALLENGES.md) */
+    M_ACCESS,                 /* SYSTEM > ACCESSIBILITY: colour vision, text, aim assist (2026-12-17, docs/ACCESSIBILITY.md) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -75,7 +78,10 @@ static const char *const k_menu[M_COUNT] = {
     "GEN 2 GARAGE",
     "ACR ARENA",
     "DEEP LEAGUE",
-    "TRAINING"
+    "TRAINING",
+    "PILOT CAREER",
+    "CHALLENGES",
+    "ACCESSIBILITY"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -109,6 +115,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_VIDEO] = { "RESOLUTION AND FILTERS.", "" },
     [M_AUDIO] = { "MUSIC, FIGHT AND MENU VOLUME.", "" },
     [M_GRAPHICS] = { "VISUALS: UPGRADED OR ORIGINAL.", "AND THE FIGHT INTRO." },
+    [M_ACCESS] = { "COLOR VISION, TEXT SIZE", "AND AIM ASSIST." },
     [M_AI] = { "AC TEST'S OPPONENT:", "GEN 1 OR AN AC2 AC." },
     [M_GEN2_TEST] = { "GEN 2 TEST: YOUR AC AGAINST", "AN AC2 AC, FLOWN BY THE AI." },
     [M_GEN2_ARENA] = { "ARMORED CORE 2'S ARENA: CLIMB", "ITS RANKS FROM 50 WITH YOUR AC." },
@@ -135,6 +142,8 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
     [M_TRAINING] = { "LEARN THE CONTROLS: MOVING, BOOST,", "ENERGY, LOCK-ON, WEAPONS. NO COST." },
+    [M_CHALLENGES] = { "A MISSION WITH A TWIST EACH DAY AND", "WEEK. BONUS PAY AND A LEADERBOARD." },
+    [M_CAREER] = { "YOUR RECORD: WINS, KILLS, SORTIE LOG", "AND TITLES YOU HAVE EARNED." },
     [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
     [M_AI_PILOT] = { "AN AI PILOT THAT FIGHTS LIKE YOU,", "TRAINED ON YOUR VERSUS AND ARENA FIGHTS." },
     [M_AI_TRAINING] = { "ON: YOUR VERSUS AND ARENA FIGHTS", "TRAIN YOUR AI PILOT (GARAGE > AI PILOT)." },
@@ -165,9 +174,9 @@ static int item_available(int id) {
 
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
 #if ACR_GEN2   /* M_AI = TEST OPPONENT; Gen 1 builds have no AI settings (2026-12-03) */
-    { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_GRAPHICS, M_AI, M_REIMPORT, M_QUIT, -1 },
+    { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_GRAPHICS, M_ACCESS, M_AI, M_REIMPORT, M_QUIT, -1 },
 #else
-    { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_GRAPHICS, M_REIMPORT, M_QUIT, -1 },
+    { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_GRAPHICS, M_ACCESS, M_REIMPORT, M_QUIT, -1 },
 #endif
 #ifdef SDL_PLATFORM_ANDROID
     { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SAVELOC, -1 },
@@ -182,7 +191,7 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 #else
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
 #endif
-    { M_MISSIONS, M_MAIL, M_TRAINING, -1 },   /* TRAINING last: older key scripts keep their rows */
+    { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, M_CHALLENGES, -1 },   /* new rows go last: older key scripts keep their rows */
 };
 /* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
  * NETWORK becomes VERSUS and DISCONNECT is added. */
@@ -269,9 +278,9 @@ static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SE
  * UPDATES on every platform with an updater (update.h): Android reads
  * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
 #if ACR_GEN2
-static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_GRAPHICS, M_AUDIO, M_AI, M_REIMPORT, M_BACK };
+static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_GRAPHICS, M_ACCESS, M_AUDIO, M_AI, M_REIMPORT, M_BACK };
 #else
-static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_GRAPHICS, M_AUDIO, M_REIMPORT, M_BACK };
+static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_GRAPHICS, M_ACCESS, M_AUDIO, M_REIMPORT, M_BACK };
 #endif
 static const int k_page_rogue[] = { M_ASSEMBLY, M_EXIT_RUN };
 static const char *const k_page_title[GARAGE_PAGES] = { "MAIN MENU", "GARAGE", "SYSTEM", "SETTINGS" };
@@ -661,10 +670,13 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
         case M_TRAINING: return GC_TRAINING;
+        case M_CHALLENGES: return GC_CHALLENGES;
+        case M_CAREER: return GC_CAREER;
         case M_CONTROLS: return GC_CONTROLS;
         case M_VIDEO: return GC_VIDEO;
         case M_AUDIO: return GC_AUDIO;
         case M_GRAPHICS: return GC_GRAPHICS;
+        case M_ACCESS: return GC_ACCESS;
         case M_AI: return GC_AI;
         case M_UPDATES: return GC_UPDATES;
         case M_SAVELOC: return GC_SAVELOC;

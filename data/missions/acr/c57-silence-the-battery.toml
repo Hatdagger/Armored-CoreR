@@ -1,0 +1,58 @@
+# C57 Silence the Battery: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Battery Isles (map 178, docs/maps/KITBASH.md): eight gun
+# islands (floor 550 up) in shallow, walkable sea, a landing jetty south of the
+# middle one. Each outer island holds a heavy MT dug in as a gun; destroy those
+# seven (`targets`). Gunships and helicopters patrol over the water.
+#
+# Islands (game x, z): corners +-15,000/+-15,000, west -15,000/0, east 15,000/0,
+# north 0/15,000, middle 0/0. Unit x is the map file's (= -game x).
+
+id        = "C57"
+name      = "Silence the Battery"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 178
+reward    = 42000
+layout    = "none"
+fence     = 24000
+music     = 35
+intro     = "insert"
+par       = "4:00"
+hidden    = ["time 200", "ammo"]
+
+enemy_damage = 50
+enemy_impact = 50
+
+# 50-56: the battery: a heavy MT on each outer island
+unit = ["16:1", 15000, -600, -15000, 0, 9000]
+unit = ["16:1", -15000, -600, -15000, 0, 9000]
+unit = ["16:1", 15000, -600, 0, 1024, 9000]
+unit = ["16:1", -15000, -600, 0, 3072, 9000]
+unit = ["16:1", 15000, -600, 15000, 2048, 9000]
+unit = ["16:1", 0, -600, 15000, 2048, 9000]
+unit = ["16:1", -15000, -600, 15000, 2048, 9000]
+targets = [50, 51, 52, 53, 54, 55, 56]
+# 57-58: MTs on the middle island
+unit = ["16:2", 1500, -600, 0, 2048]
+unit = ["16:2", -1500, -600, 0, 2048]
+# 59-61: gunships over the water
+unit = ["57:5", 7500, -1500, 7500, 2048]
+unit = ["57:5", -7500, -1500, 7500, 2048]
+unit = ["57:5", 0, -1500, -15000, 0]
+# 62-63: helicopters over the east and west islands
+unit = ["54:4", 15000, -2000, 7500, 2048]
+unit = ["54:4", -15000, -2000, -7500, 0]
+# 64-65: hovers on the water by the jetty
+unit = ["4:1", 7500, -300, -12000, 0]
+unit = ["4:1", -7500, -300, -12000, 0]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Seven guns, seven islands. The water's shallow: wade across."]
+trigger = ["destroyed", 50, 0, 0, 0, "say", "One gun down. Six to go."]
+
+win       = "destroy targets"
+
+pages = [
+  "Murakumo dug heavy MTs into the\nBattery Isles as coastal guns.\nOur convoy can't pass until they\nare gone.",
+  "Destroy the @1seven heavy MTs@0, one\non each outer island. The sea\nbetween is shallow enough to walk.\nGunships patrol over the water.",
+  "Theater of operations: \n  Battery Isles\nEnemy forces:\n  Heavy MT x7 (targets), MT x2\n  Gunship x3, helicopter x2\n  Hover x2\nObjective: Destroy targets",
+]
