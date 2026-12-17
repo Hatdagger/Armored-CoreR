@@ -84,6 +84,9 @@
 #include "ambience.h"
 #include "battle_hud.h"
 #include "fight_intro.h"
+#include "fight_replay.h"   /* watching a fight again (docs/REPLAYS.md) */
+#include "fight_cam.h"
+#include "photo_filter.h"
 #include "mission_intro.h"
 #include "hud_look.h"
 #include "battle_warn.h"
@@ -1918,6 +1921,31 @@ static void fight_world(int online) {
 /* Stage `id` is the one loaded, the side this fight wants (a stage loaded
  * the other way round is loaded again). */
 static int stage_ready(int id) { return g_stage.ok && g_stage_id == id && g_stage.mirror == demo_stage_mirror; }
+/* The drawn stage's moving parts where the battle has them (after each step;
+ * a replay, docs/REPLAYS.md, puts them where its own battle has them). */
+static void stage_doors_follow(const acr_gen1_battle *b) {
+    if (!g_stage_on || b->gim.stage != g_stage.id + 1) return;
+    for (int i_ = 0; i_ < b->gim.doors; ++i_) demo_stage_place_area(&g_stage, b->gim.door[i_].area, b->gim.door[i_].offset);
+    for (int i_ = 0; i_ < b->gim.breakables; ++i_) {
+        demo_stage_place_area(&g_stage, b->gim.breakable[i_].area, b->gim.breakable[i_].offset);
+        if (b->gim.breakable[i_].has_wreck)
+            demo_stage_place_area(&g_stage, b->gim.breakable[i_].wreck_area, b->gim.breakable[i_].wreck_offset);
+    }
+    for (int i_ = 0; i_ < b->gim.lifts; ++i_) demo_stage_place_area(&g_stage, b->gim.lift[i_].area, b->gim.lift[i_].offset);
+    for (int i_ = 0; i_ < b->gim.ships; ++i_) demo_stage_place_area(&g_stage, b->gim.ship[i_].area, b->gim.ship[i_].offset);
+    if (b->gim.doors == 0 && b->gim.breakables == 0 && b->gim.lifts == 0 && b->gim.ships == 0)
+        for (int i_ = 0; i_ < g_stage.drawn_moveds; ++i_) {
+            const int32_t z_[3] = { 0, 0, 0 };
+            demo_stage_place_area(&g_stage, g_stage.drawn_moved[i_].area, z_);
+        }
+}
+/* Replays and photo mode (fight_replay.h, fight_cam.h): the live fight kept
+ * aside while a replay is watched; where the fight's camera stood last
+ * frame (photo mode starts there). */
+static acr_gen1_battle g_live_keep;
+static acr_gen1_ac g_live_prevs[ACR_GEN1_MAX_FIGHTERS];
+static float g_fight_eye[3], g_fight_look[3] = { 0, 0, 1000 };
+static Uint64 g_fcam_last_ns;
 /* AC TEST's own stage (-1: the open floor). Menu fights (missions, the Arena,
  * Rogue Arena, netplay) load their own stage over g_stage; AC TEST goes back to
  * this one (2026-11-30: after a mission, AC TEST opened on the mission's map). */
@@ -4192,6 +4220,7 @@ int main(int argc, char **argv) {
         round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0;        \
         live_ms = g_intro_arm ? -ACR_GEN1_INTRO_MS : 0;   /* the intro (fight_intro.h) */   \
         g_intro_arm = 0;                                                                  \
+        fr_reset();   /* a new round: a new replay (docs/REPLAYS.md) */                   \
         for (int i_ = 0; i_ < (g_big ? acr_gen1_battle_fighters(&battle) : 2); ++i_) {    \
             const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);                         \
             acr_gen1_ai_init(&g_ai[i_], &p_, 0x1234u + (uint32_t)i_ * 977u + (uint32_t)(++g_ai_round) * 7919u); \
@@ -4266,6 +4295,8 @@ int main(int argc, char **argv) {
         }
         SDL_Log("big fight: %d ACs on %d teams", g_big, g_big_teams ? g_big_teams : 2);
     }
+    /* Testing aid: ACR_ROUND_MS=ms, the first fight's round that long (a quick TIME UP for replay tests). */
+    if (SDL_getenv("ACR_ROUND_MS")) g_round_start_ms = SDL_atoi(SDL_getenv("ACR_ROUND_MS"));
     SETUP_FIGHTERS();
     /* Netplay: the match as set up is every round's start; the rollback
      * session runs it from here. */
@@ -4276,6 +4307,28 @@ int main(int argc, char **argv) {
     unsigned net_skips = 0;
     Uint64 net_wait_since = 0;                /* when the match started waiting for the other player */
     acr_gen1_ac prevs[ACR_GEN1_MAX_FIGHTERS] = { *P, *T, *P, *T };
+    /* Watching the round again (docs/REPLAYS.md): the live fight is put
+     * aside and the replay's battle drawn in its place until B. */
+    #define REPLAY_OPEN() do {                                                              \
+        if (fr_play_open()) {                                                                \
+            memcpy(&g_live_keep, &battle, sizeof battle);                                    \
+            memcpy(g_live_prevs, prevs, sizeof g_live_prevs);                                \
+            fcam_replay_open(g_split_flip && two_players ? 1 : 0, acr_gen1_battle_fighters(&battle)); \
+            fx_reset(); sfx_reset();                                                         \
+            g_fcam_last_ns = 0;                                                              \
+            SDL_Log("replay: watching %d steps (%u KB)", fr_steps() - fr_first(), (unsigned)(fr_bytes() / 1024)); \
+        }                                                                                    \
+    } while (0)
+    #define REPLAY_CLOSE() do {                                                             \
+        if (fr_playing() && fr_play_mismatches())                                            \
+            SDL_Log("replay: %d checks played out differently", fr_play_mismatches());       \
+        fr_play_close();                                                                     \
+        fcam_close_all();                                                                    \
+        memcpy(&battle, &g_live_keep, sizeof battle);                                        \
+        memcpy(prevs, g_live_prevs, sizeof g_live_prevs);                                    \
+        fx_reset(); sfx_reset();                                                             \
+        stage_doors_follow(&battle);                                                         \
+    } while (0)
     /* After a part change: new stats and weapons, same place in the arena. */
     #define REFRESH_FIGHTERS() do {                                                      \
         const acr_gen1_ac keep_p_ = *P, keep_t_ = *T;                                     \
@@ -4578,6 +4631,23 @@ int main(int argc, char **argv) {
             if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
                 for (int k = 0; k < 4; ++k)
                     if (pads[k] && SDL_GetGamepadID(pads[k]) == e.gdevice.which) { SDL_CloseGamepad(pads[k]); pads[k] = NULL; }
+            /* The replay viewer and photo mode (fight_cam.h) take every press while up. */
+            if (mode == MODE_FIGHT && fcam_hides_hud()) {
+                int todo_ = FCAM_DO_NONE;
+                if (fcam_event(&e, &todo_)) {
+                    if (todo_ == FCAM_DO_EXIT_REPLAY) REPLAY_CLOSE();
+                    continue;
+                }
+            }
+            /* The round is over: Y / Tab watches it again (offline; not the rankings). */
+            if (mode == MODE_FIGHT && round_over && !g_net && !g_party && !g_rank && g_rogue_fight != 6 && fr_steps() > 0 &&
+                result_since && SDL_GetTicks() - result_since > 600 &&
+                ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH) ||
+                 (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_TAB))) {
+                sfx_ui(SFX_UI_OK);
+                REPLAY_OPEN();
+                continue;
+            }
             /* The loading card back to the hub (or into a fight) still up: the
              * menus behind it ignore presses until it has faded off. */
             if (mode != MODE_FIGHT && ui_transition_input_blocked(SDL_GetTicks()) &&
@@ -4794,11 +4864,15 @@ int main(int argc, char **argv) {
                     }
                     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_held = 0;
                     if (esc || start || ga == GA_CANCEL) { g_paused = 0; sfx_ui(SFX_UI_BACK); }
-                    else if (ga == GA_UP || ga == GA_DOWN) { g_pause_sel ^= 1; sfx_ui(SFX_UI_CURSOR); }
-                    else if (ga == GA_OK) {
+                    else if (ga == GA_UP || ga == GA_DOWN) { g_pause_sel = (g_pause_sel + (ga == GA_DOWN ? 1 : 2)) % 3; sfx_ui(SFX_UI_CURSOR); }
+                    else if (ga == GA_OK && g_pause_sel == 1) {   /* PHOTO MODE: the fight stays paused */
+                        sfx_ui(SFX_UI_OK);
+                        fcam_photo_open(g_fight_eye, g_fight_look);
+                        g_fcam_last_ns = 0;
+                    } else if (ga == GA_OK) {
                         g_paused = 0;
                         sfx_ui(SFX_UI_OK);
-                        if (g_pause_sel == 1) {
+                        if (g_pause_sel == 2) {
                             if (g_rogue_fight) { if (round_over) rogue_done = 1; else rogue_give_up = 1; }
                             else to_garage = 1;
                         }
@@ -5265,6 +5339,7 @@ int main(int argc, char **argv) {
                 split_note(w ? "PLAYER 2 LEFT. PLAYER 1 PLAYS ON." : "PLAYER 1 LEFT. PLAYER 2 PLAYS ON.");
             }
         }
+        if (g_split_vs_quit_at && fcam_hides_hud()) g_split_vs_quit_at = SDL_GetTicks();   /* (watching the replay) */
         if (g_split_vs_quit_at && SDL_GetTicks() - g_split_vs_quit_at > 4000) {   /* the result shown: back to the hub */
             g_split_vs_quit_at = 0;
             split_vs_end = 1;
@@ -5369,6 +5444,7 @@ int main(int argc, char **argv) {
         }
         if (mode == 1 && g_rogue_fight && !g_party) {   /* (a big match's co-op mission: no sortie to settle; Esc leaves) */
             if (round_over && !rogue_over_at) rogue_over_at = SDL_GetTicks();
+            if (fcam_hides_hud() && rogue_over_at) rogue_over_at = SDL_GetTicks();   /* watching the replay: the result waits */
             if (round_over && SDL_GetTicks() - rogue_over_at > (g_rogue_fight == 3 ? MISSION_END_MS : 4000)) rogue_done = 1;
             if (g_rogue_fight == 6 && script_action() == GA_OK) g_title_quit = 1;   /* key scripts (ACR_TITLE=1) */
             if (g_rogue_fight == 6 && !g_title_film_ms && !ui_transition_holding(SDL_GetTicks()))
@@ -8215,7 +8291,7 @@ int main(int argc, char **argv) {
             static int pause_stick;
             const int ay = ctl[fl_] ? SDL_GetGamepadAxis(ctl[fl_], SDL_GAMEPAD_AXIS_LEFTY) : 0;   /* player 1's */
             const int dir = ay < -20000 ? -1 : ay > 20000 ? 1 : 0;
-            if (dir && dir != pause_stick) { g_pause_sel ^= 1; sfx_ui(SFX_UI_CURSOR); }
+            if (dir && dir != pause_stick && !fcam_photo_on()) { g_pause_sel = (g_pause_sel + (dir > 0 ? 1 : 2)) % 3; sfx_ui(SFX_UI_CURSOR); }
             pause_stick = dir;
         }
         g_in[0] = in2[0];
@@ -8225,7 +8301,7 @@ int main(int argc, char **argv) {
         const Uint64 now = SDL_GetTicksNS();
         /* paused, or the loading card still up (ui_style.c; not online, where the
          * other PC keeps time): the fight stands still */
-        uint32_t ticks = g_paused || (!g_net && ui_transition_holding(SDL_GetTicks())) ? 0
+        uint32_t ticks = g_paused || fcam_replay_on() || (!g_net && ui_transition_holding(SDL_GetTicks())) ? 0
                        : acr_clock_advance(&clock, now - last);
         /* rankings: as many steps a frame as the PC can run (the round ends the batch) */
         if (g_rank && mode == 1) ticks = 4000;
@@ -8774,7 +8850,13 @@ int main(int argc, char **argv) {
                     battle.f[0].gen2_charging = g_g2p.link.ac.charging;
                     battle.f[0].gen2_en_spent = 0;
                 }
+                /* Replays (docs/REPLAYS.md): every step's controls, and what the game
+                 * changed between steps. Not the rankings' thousands of steps a frame,
+                 * nor the title screen's film. */
+                const int rec_ = !g_rank && g_rogue_fight != 6;
+                if (rec_) fr_before_step(&battle, in2, act);
                 acr_gen1_battle_step(&battle, in2, act);
+                if (rec_) fr_after_step(&battle);
                 if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
                     g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
                     if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
@@ -9064,6 +9146,58 @@ int main(int argc, char **argv) {
             }
         }
 
+        /* The replay viewer and photo mode (fight_cam.h, docs/REPLAYS.md): the
+         * camera's sticks, and the replay's steps for this frame. */
+        g_replay_capturing = mode == MODE_FIGHT && fr_steps() > 0 && !round_over && !fcam_hides_hud();
+        {   /* Testing aids: ACR_REPLAY_AT=ms opens the replay that long after the round ends
+             * (ACR_REPLAY_SEEK=ms into it, ACR_REPLAY_CAM=0..3 CHASE ORBIT TV FREE,
+             * ACR_REPLAY_PAUSE=1); ACR_PHOTO_AT=ms (since the start) takes a photo in
+             * photo mode, ACR_PHOTO_STYLE=0..2 (CRT, CRT FLAT, CLEAN). */
+            static int replay_auto_done, photo_auto_done;
+            const char *ra_ = SDL_getenv("ACR_REPLAY_AT");
+            if (ra_ && !replay_auto_done && mode == MODE_FIGHT && round_over && result_since &&
+                SDL_GetTicks() - result_since >= (Uint64)SDL_atoi(ra_) && !fcam_hides_hud() && fr_steps() > 0) {
+                replay_auto_done = 1;
+                REPLAY_OPEN();
+                if (fr_playing()) {
+                    const char *sk_ = SDL_getenv("ACR_REPLAY_SEEK"), *cm_ = SDL_getenv("ACR_REPLAY_CAM");
+                    if (sk_) fr_play_seek(fr_first() + SDL_atoi(sk_) / (battle.step_ms ? battle.step_ms : 16));
+                    fcam_test_set(cm_ ? SDL_atoi(cm_) : -1, SDL_getenv("ACR_REPLAY_PAUSE") != NULL, -1);
+                }
+            }
+            const char *pa_ = SDL_getenv("ACR_PHOTO_AT");
+            if (pa_ && !photo_auto_done && mode == MODE_FIGHT && (SDL_GetTicksNS() - start_ns) / 1000000 >= (Uint64)SDL_atoi(pa_)) {
+                photo_auto_done = 1;
+                if (!fcam_replay_on()) g_paused = 1;
+                fcam_photo_open(g_fight_eye, g_fight_look);
+                fcam_test_photo(SDL_getenv("ACR_PHOTO_STYLE") ? SDL_atoi(SDL_getenv("ACR_PHOTO_STYLE")) : PHOTO_CRT);
+            }
+        }
+        if (mode == MODE_FIGHT && fcam_hides_hud()) {
+            const Uint64 fc_now_ = SDL_GetTicksNS();
+            const float fc_dt_ = g_fcam_last_ns ? (float)(fc_now_ - g_fcam_last_ns) / 1e9f : 0.0f;
+            g_fcam_last_ns = fc_now_;
+            const int n_ = fcam_frame(pads, 4, fc_dt_, battle.step_ms, acr_gen1_battle_fighters(&battle));
+            if (fcam_replay_on() && fr_playing()) {
+                if (fcam_jumped()) { fx_reset(); sfx_reset(); }
+                for (int i_ = 0; i_ < n_; ++i_) {
+                    if (!fr_play_advance(1)) break;
+                    fx_update(fr_play_battle(), SDL_GetTicksNS());   /* (fast shots: every step, as the fight does) */
+                }
+                {   /* (the log: did it play out as recorded, once at each end) */
+                    static int ended_;
+                    if (fr_play_pos() >= fr_steps() && !ended_)
+                        SDL_Log("replay: played to the end, %d checks played out differently", fr_play_mismatches());
+                    ended_ = fr_play_pos() >= fr_steps();
+                }
+                memcpy(&battle, fr_play_battle(), sizeof battle);
+                for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = *fr_play_prev(k);
+                stage_doors_follow(&battle);
+            }
+        } else if (mode != MODE_FIGHT && (fcam_hides_hud() || fr_playing())) {
+            fcam_close_all();   /* (left the fight some other way) */
+            fr_play_close();
+        }
         int pw = 0, ph = 0;
         /* Two hubs, player 2 on their own screen: their solo fight is drawn there
          * (player 1's window keeps their hub's last picture meanwhile). */
@@ -9076,7 +9210,7 @@ int main(int argc, char **argv) {
         refresh_model(1, dir, parts2, ac_data[1].model);
         for (int k = 2; k < acr_gen1_battle_fighters(&battle); ++k) refresh_model(k, dir, parts_ai[k - 2], ac_data[k].model);
         const int nf = acr_gen1_battle_fighters(&battle);
-        if (mode == 1) {   /* AI pilot training: is this fight recorded, and for whom (ai_pilot.h) */
+        if (mode == 1 && !fcam_replay_on()) {   /* AI pilot training (not a replay's battle): is this fight recorded, and for whom (ai_pilot.h) */
             aip_frame af_;
             SDL_zero(af_);
             /* 1v1 only (owner, 2026-12-06): co-op fights (an Arena 2v2 with a
@@ -9119,8 +9253,8 @@ int main(int argc, char **argv) {
         }
         const int split_only = mode == 1 ? split_only_view() : -1;   /* split screen: one left, the other full screen */
         /* 3-4 players on this PC (Rogue Arena co-op): a four-way split, P1 top left, P2 top right, P3 bottom left, P4 bottom right */
-        const int quad_ = LOCAL_N() > 2 && split_only < 0;
-        const int views = quad_ ? LOCAL_N() : split_only >= 0 ? 1 : two_players && !g_net ? 2 : 1;
+        const int quad_ = !fcam_hides_hud() && LOCAL_N() > 2 && split_only < 0;
+        const int views = fcam_hides_hud() ? 1 : quad_ ? LOCAL_N() : split_only >= 0 ? 1 : two_players && !g_net ? 2 : 1;   /* (a replay, photo mode: one view) */
         {   /* weapon effects: once a frame, watching the fight from outside */
             static int fx_tried;
             if (!fx_tried) { fx_tried = 1; fx_load(g_import_dir); }
@@ -9192,6 +9326,7 @@ int main(int argc, char **argv) {
                 if (o_ >= 0 && o_ != view && o_ < acr_gen1_battle_fighters(&battle) && battle.f[o_].ap > 0 &&
                     battle.f[o_].team == battle.f[view].team) { cam_ = o_; break; }
             }
+        if (fcam_replay_on() && fcam_follow() < acr_gen1_battle_fighters(&battle)) cam_ = fcam_follow();   /* the AC the replay watches */
         const acr_gen1_ac ac = battle.f[cam_].ac;
         const acr_gen1_ac prev = prevs[cam_];
         /* The AC this view's pilot is aimed at (its target; the other AC in 1v1). */
@@ -9201,7 +9336,7 @@ int main(int argc, char **argv) {
         const acr_gen1_ac tprev = prevs[tgi];
         /* Interpolate the shown ACs (already between Gen 1 ticks) between
          * the last two steps. */
-        const float a = (float)acr_clock_alpha(&clock) / (float)ACR_FX_ONE;
+        const float a = fcam_replay_on() ? fcam_alpha() : (float)acr_clock_alpha(&clock) / (float)ACR_FX_ONE;
         const float px = (prev.sx + (ac.sx - prev.sx) * a) / 64.0f;
         const float py = -(prev.sy + (ac.sy - prev.sy) * a) / 64.0f;
         const float pz = (prev.sz + (ac.sz - prev.sz) * a) / 64.0f;
@@ -9221,7 +9356,7 @@ int main(int argc, char **argv) {
         float proj[16], viewm[16];
         {
             const float aspect = (float)vpw / (float)ph, half_v = 0.375f, half_h = 0.5f;
-            const float t = half_h / aspect > half_v ? half_h / aspect : half_v;
+            const float t = (half_h / aspect > half_v ? half_h / aspect : half_v) * fcam_zoom();   /* (photo mode zooms) */
             acr_mat_perspective(proj, 2.0f * atanf(t), aspect, 12.0f, 80000.0f);
         }
         float sky_eye[3] = { 0, 0, 0 };
@@ -9604,6 +9739,24 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+            /* The replay's and photo mode's cameras (fight_cam.h): kept out of walls
+             * and floors except the free camera, which goes where it is flown. */
+            if (fcam_hides_hud()) {
+                const float acp_[3] = { px, py, pz };
+                if (fcam_camera(acp_, yaw, eye, look)) {
+                    if (g_stage_on && !fcam_free_flight()) {
+                        const float fol_[3] = { px, py + CAM_PIVOT, pz };
+                        cam_clip(&g_stage.collision, fol_, eye);
+                        cam_push_out(&g_stage.collision, eye, 60, 60);
+                        int32_t fy_;
+                        if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-eye[1] + 2000, &fy_) &&
+                            eye[1] < (float)-fy_ + 60.0f)
+                            eye[1] = (float)-fy_ + 60.0f;
+                    } else if (!g_stage_on && !fcam_free_flight() && eye[1] < 40.0f) eye[1] = 40.0f;
+                    for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
+                }
+            }
+            if (vo_ == 0) for (int c = 0; c < 3; ++c) { g_fight_eye[c] = eye[c]; g_fight_look[c] = look[c]; }
             const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] };
             const float up[3] = { 0, 1, 0 };
             acr_mat_look(viewm, eye, fwd, up);
@@ -9766,7 +9919,7 @@ int main(int argc, char **argv) {
             int32_t fy;
             if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, (int32_t)px, (int32_t)pz, (int32_t)-py - 120, &fy))
                 ground = (float)-fy;
-            if (py > ground + 1.0f && !((g_mintro.on || g_bintro.on) && live_ms < 0))   /* (not over the squad intro's drop) */
+            if (py > ground + 1.0f && !fcam_hides_hud() && !((g_mintro.on || g_bintro.on) && live_ms < 0))   /* (not over the squad intro's drop; nor a replay or photo) */
                 line3(v3(px, ground, pz), v3(px, py, pz), 230, 160, 40);
         }
         flush_scene();
@@ -9801,6 +9954,7 @@ int main(int argc, char **argv) {
         if (g_rogue_fight == 6 &&
             (g_title_movie || title_cine_on(g_title_film_ms ? (float)(SDL_GetTicks() - g_title_film_ms) : 0.0f, 0)))
             acr_hud_fade(0.0f);
+        if (fcam_hides_hud()) acr_hud_fade(0.0f);   /* a replay, photo mode: the picture alone */
         const float rc_y = two_players ? 130.0f : g_vh - 80.0f;   /* right-hand column of the test readouts */
         const acr_gen1_stats *st = &ac_data[view].def.stats;
         {
@@ -10156,7 +10310,7 @@ int main(int argc, char **argv) {
                 }
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }
-            acr_hud_fade(1.0f);   /* (the intro's fade: not the words over it) */
+            acr_hud_fade(fcam_hides_hud() ? 0.0f : 1.0f);   /* (the intro's fade: not the words over it; a replay: none) */
             /* The round's start: READY while the controls are held, then GO;
              * before them, the intro's card, names and skip line. */
             if (intro_now_ && g_mintro.on) {
@@ -10196,7 +10350,7 @@ int main(int argc, char **argv) {
             } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS && !(g_rogue_fight == 6 && g_title_movie))
                 battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);
             /* Round over: each player's own result in their own view. */
-            if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6) {   /* (missions: no words, the fade to black instead; the title's films: none) */
+            if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6 && !fcam_hides_hud()) {   /* (missions: no words, the fade to black instead; the title's films, a replay: none) */
                 const int won = round_result == 1 + acr_gen1_battle_team(&battle, view), draw = round_result == 3;
                 battle_hud_word(g_vw, g_hud_frame, draw ? BATTLE_HUD_DRAW : won ? BATTLE_HUD_WIN : BATTLE_HUD_LOSE, 70,
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
@@ -10319,26 +10473,26 @@ int main(int argc, char **argv) {
         if (g_rogue_fight && !round_over && SDL_GetTicks() < give_up_until)
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 29.0f, 180, "ESC AGAIN: GIVE UP (A LOSS)", 0, 255, 90, 70);
         if (mode == 1 && g_rogue_fight == 3 && tutorial_on() && !round_over && !g_paused) tutorial_draw(full_w);
-        if (g_paused && mode == 1) {   /* the pause menu */
+        if (g_paused && mode == 1 && !fcam_photo_on()) {   /* the pause menu */
             acr_hud_rect(0, 0, full_w, 480, 0, 0, 0, 150, 1);
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 6.0f, 92, "PAUSED", 1, 255, 255, 255);
             const char *quit = g_rogue_fight == 3 ? (tutorial_on() ? "LEAVE TRAINING" : "ABORT MISSION") : g_rogue_fight ? "GIVE UP (A LOSS)" : "QUIT";
-            const char *items[2] = { "RESUME", quit };
-            for (int q = 0; q < 2; ++q) {
+            const char *items[3] = { "RESUME", "PHOTO MODE", quit };
+            for (int q = 0; q < 3; ++q) {
                 char row[48];
                 SDL_snprintf(row, sizeof row, "%s %s", g_pause_sel == q ? ">" : " ", items[q]);
                 const int on = g_pause_sel == q;
                 battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(row), 120.0f + 14.0f * (float)q, row, 0,
                                 on ? 255 : 150, on ? 220 : 170, on ? 120 : 180);
             }
-            battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 30.0f, 160, "A / ENTER: CHOOSE  START / ESC: BACK", 0, 140, 160, 170);
+            battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 30.0f, 172, "A / ENTER: CHOOSE  START / ESC: BACK", 0, 140, 160, 170);
         }
         if (mode == 1 && g_rogue_fight == 6) {   /* the title's films: the movie's bars and words, or DEMO (title.h) */
             const float ft_ = g_title_film_ms ? (float)(SDL_GetTicks() - g_title_film_ms) : 0.0f;
             if (g_title_movie) title_movie_draw(full_w, ft_, g_title_name[0], g_title_name[1], g_stage_on ? g_stage.name : "");
             else title_demo_draw(full_w, ft_, g_title_name[0], g_title_name[1], g_stage_on ? g_stage.name : "");
         }
-        if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6) {
+        if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6 && !fcam_hides_hud()) {   /* (a replay: not over its picture) */
             /* The result itself is in each player's view; here, how it ended. */
             /* Only when a clock actually ran out (2026-12-01: fights with no
              * time limit - Arena, Rogue Arena, online co-op - start at 0 ms
@@ -10409,6 +10563,22 @@ int main(int argc, char **argv) {
                         battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(g_sect.text[r]), 120 + 10 * (float)r,
                                         g_sect.text[r], 0, 255, 200, 70);
             }
+        }
+        /* The replay viewer and photo mode: their words over the picture; after a
+         * round, the way in. */
+        if (fcam_hides_hud()) {
+            acr_hud_fade(1.0f);
+            const int fl_ = fcam_follow();
+            char fname_[48] = "";
+            if (fcam_replay_on() && fl_ >= 0 && fl_ < ACR_GEN1_MAX_FIGHTERS)
+                SDL_snprintf(fname_, sizeof fname_, "%s", g_intro_ac[fl_][0] ? g_intro_ac[fl_] : fl_ == 0 ? g_hangar.ac_name : "");
+            for (char *c_ = fname_; *c_; ++c_) *c_ = (char)SDL_toupper((unsigned char)*c_);
+            if (!fname_[0]) SDL_snprintf(fname_, sizeof fname_, "AC %d", fl_ + 1);
+            fcam_draw(full_w, g_hud_frame, fr_play_pos(), fr_first(), fr_steps(), battle.step_ms, pads[0] != NULL || pads[1] != NULL, fname_);
+        } else if (round_over && !g_net && !g_party && !g_rank && g_rogue_fight != 6 && fr_steps() > 0 && !result_locked && !g_paused) {
+            const int pad_ = pads[0] != NULL || pads[1] != NULL;
+            const char *w_ = pad_ ? "Y: WATCH REPLAY" : "TAB: WATCH REPLAY";
+            battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(w_), 176, w_, 0, 150, 220, 255);
         }
         #undef TEXT
     present:;
@@ -10580,7 +10750,7 @@ int main(int argc, char **argv) {
             }
             if (g_mfade.on && (mode != MODE_FIGHT || !battle.mission.run.on || battle.mission.run.tick < g_mfade.at))
                 g_mfade.on = 0;                        /* the fight (or the mission) is over */
-            if (g_mfade.on && tpw > 0 && tph > 0) {
+            if (g_mfade.on && tpw > 0 && tph > 0 && !fcam_hides_hud()) {
                 const float ft_ = (float)(battle.mission.run.tick - g_mfade.at) / (float)g_mfade.ticks;
                 const float fa_ = ft_ >= 1.0f ? (g_mfade.in ? 0.0f : 1.0f) : g_mfade.in ? 1.0f - ft_ : ft_;
                 if (fa_ <= 0.0f && g_mfade.in) g_mfade.on = 0;
@@ -10591,13 +10761,63 @@ int main(int argc, char **argv) {
             }
             {   /* A mission's end: a fade to black once it is decided (no result words), then the
                  * debrief (rogue_over_at, MISSION_END_MS). Owner, 2026-12-08. */
-                if (mode == MODE_FIGHT && g_rogue_fight == 3 && round_over && rogue_over_at && tpw > 0 && tph > 0) {
+                if (mode == MODE_FIGHT && g_rogue_fight == 3 && round_over && rogue_over_at && tpw > 0 && tph > 0 && !fcam_hides_hud()) {
                     const Uint64 since_ = SDL_GetTicks() - rogue_over_at;
                     const float k_ = since_ >= MISSION_FADE_MS ? 1.0f : (float)since_ / (float)MISSION_FADE_MS;
                     acr_hud_rect(0, 0, acr_render_hud(0, 0, tpw, tph), 480, 0, 0, 0, (uint8_t)(k_ * 255.0f), 1);
                 }
             }
             if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
+        }
+        {   /* Photo mode (fight_cam.h): this frame, drawn without its words, to a PNG */
+            const int pst_ = mode == MODE_FIGHT ? fcam_photo_due() : -1;
+            if (pst_ >= 0) {
+                int cw_ = 0, ch_ = 0;
+                SDL_GetWindowSizeInPixels(g_frame_window, &cw_, &ch_);
+                uint8_t *raw_ = cw_ > 0 && ch_ > 0 ? malloc((size_t)cw_ * (size_t)ch_ * 4) : NULL;
+                uint8_t *img_ = NULL;
+                int iw_ = 0, ih_ = 0, ok_ = 0;
+                char name_[64] = "";
+                if (raw_) acr_render_read(cw_, ch_, raw_);
+                if (raw_ && photo_filter(raw_, cw_, ch_, 1, pst_, &img_, &iw_, &ih_)) {
+                    const size_t rawz_ = (size_t)ih_ * (1 + 4 * (size_t)iw_);
+                    const size_t cap_ = 8 + 25 + 12 + 2 + rawz_ + (rawz_ + 65534) / 65535 * 5 + 4 + 12 + 64;
+                    uint8_t *png_ = malloc(cap_);
+                    const size_t len_ = png_ ? emblem_png_encode(img_, iw_, ih_, png_, cap_) : 0;
+                    if (len_) {
+                        char dir_[1024], path_[1200];
+                        const char *pd_ = SDL_getenv("ACR_PHOTO_DIR");
+                        if (pd_ && pd_[0]) SDL_strlcpy(dir_, pd_, sizeof dir_);
+                        else {
+                            char *pref_ = acr_pref_path();
+                            SDL_snprintf(dir_, sizeof dir_, "%sphotos", pref_ ? pref_ : "");
+                            SDL_free(pref_);
+                        }
+                        SDL_CreateDirectory(dir_);
+                        SDL_Time now_t_ = 0;
+                        SDL_DateTime dt_;
+                        SDL_zero(dt_);
+                        SDL_GetCurrentTime(&now_t_);
+                        SDL_TimeToDateTime(now_t_, &dt_, true);
+                        for (int try_ = 0; try_ < 50 && !ok_; ++try_) {
+                            SDL_snprintf(name_, sizeof name_, try_ ? "ACR-%04d%02d%02d-%02d%02d%02d-%d.PNG" : "ACR-%04d%02d%02d-%02d%02d%02d.PNG",
+                                         dt_.year, dt_.month, dt_.day, dt_.hour, dt_.minute, dt_.second, try_ + 1);
+                            char lower_[64];
+                            SDL_strlcpy(lower_, name_, sizeof lower_);
+                            SDL_strlcpy(lower_ + SDL_strlen(lower_) - 4, ".png", 5);
+                            SDL_snprintf(path_, sizeof path_, "%s/%s", dir_, lower_);
+                            SDL_PathInfo pi_;
+                            if (SDL_GetPathInfo(path_, &pi_)) continue;   /* (taken this second already) */
+                            ok_ = SDL_SaveFile(path_, png_, len_);
+                        }
+                        SDL_Log("photo mode: %s %s (%s, %dx%d)", ok_ ? "saved" : "couldn't save", path_, photo_style_name(pst_), iw_, ih_);
+                    }
+                    free(png_);
+                }
+                free(img_);
+                free(raw_);
+                fcam_photo_saved(ok_ ? name_ : NULL);
+            }
         }
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
