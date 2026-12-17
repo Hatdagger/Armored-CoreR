@@ -3781,6 +3781,7 @@ int main(int argc, char **argv) {
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     ai_pilot_bind_player(aip_player_id, aip_player_changed);
     results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (STANDINGS) */
+    missions_bind_player(aip_player_id, aip_player_changed);  /* MISSION HUB ratings (docs/missions/SHARING.md) */
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     ac1wb_init(dir);                          /* the AC1 workbench: on only with its switch file (ac1_workbench.h) */
     ac1wb_bind(&g_hangar, &g_catalog);

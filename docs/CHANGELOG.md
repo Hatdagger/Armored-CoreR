@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: MISSION HUB: browse, rate and get published missions in the game
+
+**Why.** Owner, 2026-12-17, picking idea 10 ("Mod and mission sharing hub: browse, rate and download other players'
+MY MISSIONS files in the game") from the coordinator's list ("skip 9, do the rest").
+
+**Now.** See docs/missions/SHARING.md, "The MISSION HUB".
+- Builder: PUBLISH next to SHARE uploads with `listed = 1` (SHARE again unlists; the code stays).
+- Game: MY MISSIONS > X opens the MISSION HUB (NEW / TOP RATED / MOST PLAYED, 20 a page, A gets, Triangle rates
+  1-5 or reports, X types a code as before). Was: X opened the code keyboard straight away.
+- Relay: `GET /v1/missions` (list), `POST /v1/missions/<code>/rate`; downloads counted once a home; tables
+  `mission_ratings`, `mission_gets`, columns `builds.listed`, `builds.downloads` (added on first use, harmless if
+  left). Deployed by the Relay deploy workflow on merge. Still only mission files travel: no disc data.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`); the relay redeploys without the list and votes.
+The extra tables and columns can stay (nothing else reads them). Saves are untouched: a rating only uses the save's
+existing player id.
 ## 2026-12-16: Ghost pilots: players' own emblem pictures, every Community Arena pilot labelled AI
 
 **Why.** The owner's "do more" night (2026-12-16); the coordinator's ask: let players upload their trained pilot

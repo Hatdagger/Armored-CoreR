@@ -283,6 +283,28 @@ static void test_share(void) {
     EXPECT(!acr_gen1_custom_share_file("ACRMISSION 1\nname = \"x\"\n", 25, &len));
     EXPECT(acr_gen1_custom_user_check(ok, strlen(ok), err, sizeof err));
     EXPECT(!acr_gen1_custom_user_check("name = \"Broken\"\nmap = 4\n", 24, err, sizeof err) && err[0]);
+    /* PUBLISH (mission hub, 2026-12-17): the same, with listed = 1 in the header */
+    n = acr_gen1_custom_share_write_listed("0123456789abcdef", "Raid.toml", ok, strlen(ok), 1, buf, sizeof buf);
+    EXPECT(n && strstr(buf, "\nlisted = 1\n%%\nname = \"My Raid\"") && !strstr(again, "listed"));
+    f = acr_gen1_custom_share_file(buf, n, &len);
+    EXPECT(f && !strncmp(f, "name =", 6));
+}
+
+/* The mission hub's list (GET /v1/missions, 2026-12-17). */
+static void test_hub_parse(void) {
+    static acr_gen1_hub_page pg;
+    const char *body = "#total 23\n#page 1\n"
+                       "K7QX-M2PD\tSAND RUN\tHub Tester\t136\t0\t43\t3\t12\t2\t9\tdestroy all\tBerserk MTs hold the plant.\r\n"
+                       "BAD\tNOT A ROW\n"
+                       "ABCD-EFGH\tOWN MAP\t-\t4\t1\t0\t0\t0\t0\t1\t-\t\n";
+    EXPECT(acr_gen1_hub_parse(body, &pg));
+    EXPECT(pg.total == 23 && pg.page == 1 && pg.count == 2);
+    EXPECT(!strcmp(pg.e[0].code, "K7QX-M2PD") && !strcmp(pg.e[0].name, "SAND RUN") && !strcmp(pg.e[0].requester, "Hub Tester"));
+    EXPECT(pg.e[0].map == 136 && !pg.e[0].own && pg.e[0].stars10 == 43 && pg.e[0].votes == 3 && pg.e[0].downloads == 12);
+    EXPECT(pg.e[0].days == 2 && pg.e[0].units == 9 && !strcmp(pg.e[0].win, "destroy all"));
+    EXPECT(!strcmp(pg.e[0].summary, "Berserk MTs hold the plant."));
+    EXPECT(pg.e[1].own && !pg.e[1].summary[0]);
+    EXPECT(!acr_gen1_hub_parse("error=relay error\n", &pg) && !pg.count);
 }
 
 /* Trigger lines (mission builder, 2026-12-10). */
@@ -398,6 +420,7 @@ int main(void) {
     test_factions();
     test_triggers();
     test_share();
+    test_hub_parse();
     test_user_missions();
     test_variants();
     test_own_rules();
