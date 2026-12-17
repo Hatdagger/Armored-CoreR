@@ -60,6 +60,10 @@ void mail_community_news(const char *subject, const char *body, int notice);
  * glows while it is unread, as the update mails). */
 void mail_system(const char *subject, const char *body);
 
+/* RAVEN NEWS (raven_news.c): the daily digest, rivals' taunts and
+ * challenges, into their own thread; notice: the NEW MAIL box, "FROM <from>". */
+void mail_news(const char *from, const char *subject, const char *body, int notice);
+
 int  mail_unread(void);          /* how many unread */
 int  mail_notice_pending(void);  /* the NEW MAIL notice is waiting to be acknowledged */
 
