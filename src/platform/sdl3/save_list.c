@@ -106,7 +106,7 @@ static void export_save(save_list *s, const save_list_entry *e) {
     SDL_snprintf(out, sizeof out, "%s%s", dir, e->file);
     size_t n = 0;
     void *data = SDL_LoadFile(e->path, &n);
-    const int ok = data && SDL_SaveFile(out, data, n);
+    const int ok = data && acr_save_file(out, data, n);
     SDL_free(data);
     char msg[1500];
     SDL_snprintf(msg, sizeof msg, ok ? "EXPORTED TO %s" : "COULD NOT EXPORT TO %s", out);
@@ -124,7 +124,7 @@ void save_list_import(save_list *s, const char *file) {
     if (!dot || SDL_strcmp(dot, ".acrsave") || SDL_GetPathInfo(out, &info)) save_list_new_path(s, out, sizeof out);
     size_t n = 0;
     void *data = SDL_LoadFile(file, &n);
-    const int ok = data && SDL_SaveFile(out, data, n);
+    const int ok = data && acr_save_file(out, data, n);
     SDL_free(data);
     save_list_refresh(s);
     for (int i = 0; i < s->n; ++i) if (!SDL_strcmp(s->e[i].path, out)) s->row = i;

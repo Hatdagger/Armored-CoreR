@@ -200,10 +200,15 @@ static void flush_sprites(const hangar3d_view *v) {
 
 /* ---- the camera ---- */
 
-void hangar3d_camera(float H, float W, float eye[3], float target[3], hangar3d_view *v) {
+static int g_life_on(void);
+void hangar3d_camera(float H, float W, unsigned ms, float eye[3], float target[3], hangar3d_view *v) {
     (void)W;
-    /* low, off to the AC's right, looking up at it */
-    const v3f e = V(0.30f * H, 0.09f * H, -2.05f * H), t = V(0.0f, 0.66f * H, 0);
+    /* low, off to the AC's right, looking up at it; with hangar life on it
+     * drifts a little from side to side, so the room shows its depth */
+    const float ts = (float)ms / 1000.0f;
+    const float sx = g_life_on() ? sinf(ts * 6.2831853f / 27.0f) * 0.07f * H : 0;
+    const float sy = g_life_on() ? sinf(ts * 6.2831853f / 19.0f) * 0.012f * H : 0;
+    const v3f e = V(0.30f * H + sx, 0.09f * H + sy, -2.05f * H), t = V(0.0f, 0.66f * H, 0);
     eye[0] = e.x; eye[1] = e.y; eye[2] = e.z;
     target[0] = t.x; target[1] = t.y; target[2] = t.z;
     const v3f f = norm(sub(t, e));
@@ -319,6 +324,148 @@ static void crates(float x, float z, float s, int n, float turn) {
         obox(add(ctr, V(0, s * 0.18f, 0)), V(c * s * 0.51f, 0, sn * s * 0.51f), V(0, s * 0.03f, 0),
              V(-sn * s * 0.51f, 0, c * s * 0.51f), DARK);
     }
+}
+
+
+/* ---- hangar life (2026-12-17, VISUALS = UPGRADED): a travelling roof
+ * crane, mechanics at work, a wall catwalk, a status board, chase
+ * lamps on the gantry, dust in the light. hangar3d_life(0) is the room as
+ * it was before (VISUALS = ORIGINAL). Everything is a pure function of the
+ * clock, so nothing is stored. ---- */
+
+static int g_life = 1;
+void hangar3d_life(int on) { g_life = on; }
+static int g_life_on(void) { return g_life; }
+
+/* 0..1..0 with eased ends, `period` seconds a round trip; `dir` gets the
+ * way it is heading (+1 out, -1 back). */
+static float pingpong(float t, float period, float *dir) {
+    float u = frac(t / period) * 2;
+    if (dir) *dir = u < 1 ? 1.0f : -1.0f;
+    if (u > 1) u = 2 - u;
+    return u * u * (3 - 2 * u);
+}
+
+/* A quad in its own colour, unlit (a screen or a lamp). */
+static void quad_lit(v3f a, v3f b, v3f c, v3f d, rgb col) {
+    put(a, col); put(d, col); put(c, col);   /* wound to face -z (the camera) */
+    put(a, col); put(c, col); put(b, col);
+}
+
+/* A mechanic 0.15 AC-heights tall standing at `foot`, facing `face`
+ * (0 = +z, pi/2 = +x). `step` is the walk's phase in turns (legs and arms
+ * swing), `work` > 0 lifts the right arm to a job, moving with the clock. */
+static void mechanic(float H, v3f foot, float face, float step, float work, rgb suit) {
+    const float h = 0.15f * H;
+    const v3f f = V(sinf(face), 0, cosf(face)), s = V(cosf(face), 0, -sinf(face)), up = V(0, 1, 0);
+    const float sw = sinf(step * 6.2831853f);
+    const rgb skin = C(196, 150, 120), boot = C(36, 36, 40);
+    for (int k = -1; k <= 1; k += 2) {
+        const v3f hip = add(foot, add(mul(up, 0.47f * h), mul(s, k * 0.07f * h)));
+        const v3f toe = add(foot, add(mul(s, k * 0.07f * h), mul(f, k * sw * 0.16f * h)));
+        bar(hip, add(toe, mul(up, 0.06f * h)), 0.09f * h, suit);
+        obox(add(toe, mul(up, 0.03f * h)), mul(s, 0.05f * h), mul(up, 0.03f * h), mul(f, 0.08f * h), boot);
+        const v3f sh = add(foot, add(mul(up, 0.80f * h), mul(s, k * 0.17f * h)));
+        v3f hand = add(sh, add(mul(up, -0.30f * h), mul(f, -k * sw * 0.14f * h)));
+        if (work > 0 && k > 0) hand = add(sh, add(mul(f, 0.24f * h), mul(up, (0.05f + 0.10f * sinf(work * 5.0f)) * h)));
+        bar(sh, hand, 0.07f * h, suit);
+        obox(hand, mul(s, 0.035f * h), mul(up, 0.035f * h), mul(f, 0.035f * h), skin);
+    }
+    obox(add(foot, mul(up, 0.66f * h)), mul(s, 0.14f * h), mul(up, 0.20f * h), mul(f, 0.08f * h), suit);
+    obox(add(foot, mul(up, 0.60f * h)), mul(s, 0.145f * h), mul(up, 0.02f * h), mul(f, 0.085f * h), C(230, 230, 220));   /* hi-vis band */
+    obox(add(foot, mul(up, 0.93f * h)), mul(s, 0.06f * h), mul(up, 0.065f * h), mul(f, 0.06f * h), skin);
+    obox(add(foot, mul(up, 1.00f * h)), mul(s, 0.075f * h), mul(up, 0.03f * h), mul(f, 0.08f * h), YEL);   /* hard hat */
+}
+
+/* The roof crane: where its bridge, trolley and load are. */
+static void crane_at(float H, float t, float *zb, float *x, float *drop) {
+    *zb = 2.6f * H + 1.0f * H * pingpong(t, 46.0f, 0);
+    *x = -0.2f * H + 1.9f * H * (pingpong(t + 6.0f, 31.0f, 0) * 2 - 1);
+    *drop = 0.15f * H + 0.60f * H * pingpong(t + 3.0f, 19.0f, 0);
+}
+/* The status board hanging on the right, behind the AC. */
+#define BOARD_X 2.3f
+#define BOARD_Y 1.7f
+#define BOARD_Z 2.7f
+
+static void life_solid(float H, float W, float t, float reach, float roof, float side) {
+    (void)W;
+    /* the crane: rails along both walls, a bridge across, a trolley and a hanging load */
+    {
+        float zb, x, drop;
+        crane_at(H, t, &zb, &x, &drop);
+        const float y = roof - 0.62f * H;
+        for (int sgn = -1; sgn <= 1; sgn += 2)
+            box(sgn * side - 0.2f * H, y - 0.05f * H, -1.0f * H, sgn * side + 0.2f * H, y, 7.4f * H, C(80, 76, 50));
+        box(-side, y, zb - 0.09f * H, side, y + 0.14f * H, zb + 0.09f * H, C(196, 152, 40));
+        for (int k = 0; k < 12; ++k)   /* hazard bands on the bridge */
+            box(-side + (k + 0.25f) * side / 6.0f, y - 0.002f * H, zb - 0.092f * H, -side + (k + 0.5f) * side / 6.0f, y + 0.142f * H, zb + 0.092f * H, BLK);
+        box(x - 0.16f * H, y - 0.10f * H, zb - 0.14f * H, x + 0.16f * H, y + 0.02f * H, zb + 0.14f * H, DARK);
+        const float swing = sinf(t * 1.1f) * 0.02f * H;
+        const v3f top = V(x, y - 0.10f * H, zb), hook = V(x + swing, y - 0.10f * H - drop, zb);
+        bar(top, hook, 0.016f * H, BLK);
+        obox(hook, V(0.04f * H, 0, 0), V(0, 0.04f * H, 0), V(0, 0, 0.04f * H), YEL);
+        for (int k = 0; k < 4; ++k)   /* slings down to the load's corners */
+            bar(hook, add(hook, V((k & 1 ? 0.2f : -0.2f) * H, -0.16f * H, (k & 2 ? 0.14f : -0.14f) * H)), 0.008f * H, BLK);
+        box(hook.x - 0.22f * H, hook.y - 0.44f * H, zb - 0.16f * H, hook.x + 0.22f * H, hook.y - 0.16f * H, zb + 0.16f * H, C(70, 92, 112));
+        box(hook.x - 0.225f * H, hook.y - 0.32f * H, zb - 0.165f * H, hook.x + 0.225f * H, hook.y - 0.28f * H, zb + 0.165f * H, C(220, 220, 210));
+    }
+    /* a catwalk along the left wall with a railing (the floor itself is
+     * below the picture, so the crew that walks works up here) */
+    {
+        const float x0 = -side, x1 = -side + 0.55f * H, y = 1.30f * H, z0 = 0.8f * H, z1 = 5.6f * H;
+        box(x0, y - 0.04f * H, z0, x1, y, z1, C(70, 72, 78));
+        for (int k = 0; k <= 8; ++k) {
+            const float z = z0 + (z1 - z0) * (float)k / 8.0f;
+            bar(V(x1, y, z), V(x1, y + 0.13f * H, z), 0.012f * H, YEL);
+            bar(V(x1, y - 0.04f * H, z), V(x0, y - 0.45f * H, z), 0.02f * H, DARK);   /* brackets to the wall */
+        }
+        bar(V(x1, y + 0.13f * H, z0), V(x1, y + 0.13f * H, z1), 0.012f * H, YEL);
+        bar(V(x1, y + 0.07f * H, z0), V(x1, y + 0.07f * H, z1), 0.008f * H, YEL);
+    }
+    /* the status board: a frame on two hangers, its screen lit (unlit quads) */
+    {
+        const float bx = BOARD_X * H, by = BOARD_Y * H, bz = BOARD_Z * H, hw = 0.50f * H, hh = 0.30f * H;
+        box(bx - hw - 0.03f * H, by - hh - 0.03f * H, bz, bx + hw + 0.03f * H, by + hh + 0.03f * H, bz + 0.06f * H, DARK);
+        for (int k = -1; k <= 1; k += 2)
+            bar(V(bx + k * hw * 0.7f, by + hh, bz + 0.03f * H), V(bx + k * hw * 0.7f, roof - 0.4f * H, bz + 0.03f * H), 0.02f * H, STEEL);
+        const float zf = bz - 0.004f * H;
+        quad_lit(V(bx - hw, by - hh, zf), V(bx - hw, by + hh, zf), V(bx + hw, by + hh, zf), V(bx + hw, by - hh, zf), C(8, 30, 22));
+        /* a header strip that blinks, eight bars that breathe, a sweep line */
+        const int blink = frac(t * 0.8f) < 0.6f;
+        quad_lit(V(bx - hw * 0.9f, by + hh * 0.66f, zf - 1), V(bx - hw * 0.9f, by + hh * 0.86f, zf - 1),
+                 V(bx - hw * 0.1f, by + hh * 0.86f, zf - 1), V(bx - hw * 0.1f, by + hh * 0.66f, zf - 1), blink ? C(255, 190, 70) : C(90, 66, 24));
+        quad_lit(V(bx + hw * 0.1f, by + hh * 0.66f, zf - 1), V(bx + hw * 0.1f, by + hh * 0.86f, zf - 1),
+                 V(bx + hw * 0.9f, by + hh * 0.86f, zf - 1), V(bx + hw * 0.9f, by + hh * 0.66f, zf - 1), C(60, 150, 110));
+        for (int k = 0; k < 8; ++k) {
+            const float lvl = 0.25f + 0.65f * (0.5f + 0.5f * sinf(t * (0.5f + 0.13f * k) + k * 1.9f));
+            const float x0 = bx - hw * 0.9f + k * hw * 0.225f, x1 = x0 + hw * 0.16f;
+            const float y0 = by - hh * 0.85f, y1 = y0 + hh * 1.35f * lvl;
+            quad_lit(V(x0, y0, zf - 1), V(x0, y1, zf - 1), V(x1, y1, zf - 1), V(x1, y0, zf - 1), lvl > 0.8f ? C(255, 110, 70) : C(120, 255, 190));
+        }
+        const float sy = by - hh + 2 * hh * frac(t * 0.21f);
+        quad_lit(V(bx - hw, sy, zf - 2), V(bx - hw, sy + 0.012f * H, zf - 2), V(bx + hw, sy + 0.012f * H, zf - 2), V(bx + hw, sy, zf - 2), C(40, 110, 80));
+    }
+    /* the crew */
+    {
+        const rgb orange = C(214, 110, 36), blue = C(50, 84, 140), grey = C(120, 124, 130);
+        /* one walking the wall catwalk, end to end */
+        float dir;
+        const float u = pingpong(t, 44.0f, &dir);
+        const float span = 4.2f * H;
+        mechanic(H, V(-side + 0.3f * H, 1.30f * H, 1.1f * H + span * u), dir > 0 ? 0.0f : 3.14159265f, u * span / (0.2f * H), 0, orange);
+        /* one pacing the right walkway, checking the armour */
+        const float u2 = pingpong(t + 4.0f, 17.0f, &dir);
+        mechanic(H, V(reach + 0.2f * H, 0.60f * H, (-0.22f + 0.44f * u2) * H), dir > 0 ? 0.0f : 3.14159265f, u2 * 0.44f * H / (0.2f * H), 0, blue);
+        /* one on the left walkway at the rail, reading the AC over */
+        mechanic(H, V(-reach - 0.14f * H, 0.60f * H, -0.12f * H), 1.5707963f + 0.25f * sinf(t * 0.3f), 0, frac(t / 9.0f) < 0.35f ? t * 0.4f : 0, grey);
+    }
+    /* chase lamps up the towers' front legs (their glow is in life_fx) */
+    for (int sgn = -1; sgn <= 1; sgn += 2)
+        for (int k = 0; k < 6; ++k) {
+            const float x = sgn * (reach + 0.38f * H - 0.07f * H), y = (0.14f + 0.2f * k) * H, z = -0.175f * H;
+            box(x - 0.014f * H, y - 0.014f * H, z - 0.008f * H, x + 0.014f * H, y + 0.014f * H, z, BLK);
+        }
 }
 
 void hangar3d_solid(float H, float W, unsigned ms) {
@@ -457,7 +604,50 @@ void hangar3d_solid(float H, float W, unsigned ms) {
         const float x = s * (reach + 0.38f * H);
         box(x - 0.03f * H, 1.26f * H, -0.03f * H, x + 0.03f * H, 1.31f * H, 0.03f * H, C(90, 30, 24));
     }
+    if (g_life) life_solid(H, W, t, reach, roof, side);
     flush_solid();
+}
+
+
+static void life_fx(float H, float W, float t, unsigned ms, float reach, float roof) {
+    (void)ms;
+    /* the crane's warning lamp and the pool its load lamp throws */
+    {
+        float zb, x, drop;
+        crane_at(H, t, &zb, &x, &drop);
+        const float on = frac(t * 1.3f) < 0.5f ? 1.0f : 0.25f;
+        spr(V(x, roof - 0.76f * H, zb - 0.15f * H), 0.04f * H, 0, C(255, 180, 50), (int)(255 * on), 1);
+        spr(V(x, roof - 0.76f * H, zb - 0.15f * H), 0.26f * H, 0, C(255, 160, 40), (int)(70 * on), 1);
+    }
+    /* the status board's glow into the haze */
+    spr(V(BOARD_X * H, BOARD_Y * H, BOARD_Z * H - 0.05f * H), 0.8f * H, 0, C(90, 255, 180), 16, 1);
+    /* chase lamps running up the towers: green, the top one amber */
+    for (int sgn = -1; sgn <= 1; sgn += 2)
+        for (int k = 0; k < 6; ++k) {
+            const float ph = frac(t * 0.9f - k * 0.14f + (sgn > 0 ? 0.0f : 0.5f));
+            const float on = ph < 0.25f ? 1.0f - ph * 4 : 0;
+            const v3f p = V(sgn * (reach + 0.38f * H - 0.07f * H), (0.14f + 0.2f * k) * H, -0.185f * H);
+            const rgb c = k == 5 ? C(255, 180, 60) : C(110, 255, 170);
+            spr(p, 0.016f * H, 0, c, (int)(70 + 185 * on), 1);
+            if (on > 0) spr(p, 0.07f * H, 0, c, (int)(70 * on), 1);
+        }
+    /* the bay door's amber beacons, turning */
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+        const float on = 0.5f + 0.5f * sinf(t * 2.6f + (sgn > 0 ? 3.14159265f : 0));
+        const v3f p = V(sgn * 1.78f * H, 2.52f * H, 7.25f * H);
+        spr(p, 0.06f * H, 0, C(255, 170, 40), (int)(120 + 135 * on), 1);
+        spr(p, 0.5f * H, 0, C(255, 150, 30), (int)(60 * on * on), 1);
+    }
+    /* dust drifting through the roof light around the AC, twinkling */
+    for (int i = 0; i < 40; ++i) {
+        const float life = 9.0f + 6.0f * hash(i * 61u), ph = frac(t / life + hash(i * 67u));
+        const v3f p = V((hash(i * 71u) - 0.5f) * 1.8f * H + sinf(t * 0.3f + i) * 0.05f * H,
+                        (0.15f + 1.5f * hash(i * 73u)) * H - ph * 0.25f * H + sinf(t * 0.5f + i * 2.0f) * 0.02f * H,
+                        (-0.9f + 1.1f * hash(i * 79u)) * H);
+        const float tw = 0.5f + 0.5f * sinf(t * (1.0f + hash(i * 83u)) + i);
+        spr(p, 0.007f * H, 0, C(255, 236, 200), (int)(130 * tw * sinf(ph * 3.14159265f)), 1);
+    }
+    (void)W;
 }
 
 void hangar3d_fx(float H, float W, unsigned ms, const hangar3d_view *v) {
@@ -476,9 +666,12 @@ void hangar3d_fx(float H, float W, unsigned ms, const hangar3d_view *v) {
         for (int i = 0; i < 7; ++i) {   /* the wall lamps' glow, fading into the distance */
             const float z = front + 0.4f * H + i * 1.5f * H;
             const v3f p = V(s * (side - 0.2f * H), 2.18f * H, z);
-            spr(p, 0.12f * H, 0, C(255, 190, 110), 200, 1);
-            spr(p, 0.45f * H, 0, C(255, 170, 90), 50, 1);
-            spr(V(p.x, 0.02f * H, z), 0.6f * H, 0, C(255, 170, 90), 14, 1);   /* its pool on the floor */
+            /* one tired lamp on the left stutters now and then (hangar life) */
+            float lk = 1.0f;
+            if (g_life && s < 0 && i == 2 && frac(t / 7.0f) < 0.12f) lk = hash(ms / 60u) < 0.5f ? 0.15f : 0.8f;
+            spr(p, 0.12f * H, 0, C(255, 190, 110), (int)(200 * lk), 1);
+            spr(p, 0.45f * H, 0, C(255, 170, 90), (int)(50 * lk), 1);
+            spr(V(p.x, 0.02f * H, z), 0.6f * H, 0, C(255, 170, 90), (int)(14 * lk), 1);   /* its pool on the floor */
         }
     /* the beacons: a rotating red flash */
     for (int s = -1; s <= 1; s += 2) {
@@ -561,5 +754,6 @@ void hangar3d_fx(float H, float W, unsigned ms, const hangar3d_view *v) {
         const float z = hash(i * 53u) * 5.0f * H - 0.5f * H;
         spr(V(x, 0.12f * H, z), 0.7f * H, hash(i * 59u) * 6.28f + t * 0.02f, C(120, 124, 132), 26, 0);
     }
+    if (g_life) life_fx(H, W, t, ms, reach, roof);
     flush_sprites(v);
 }

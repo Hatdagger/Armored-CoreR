@@ -54,6 +54,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_boon.c
     src/gen1/acr_gen1_rogue_mod.c
     src/gen1/acr_gen1_arena.c
+    src/gen1/acr_gen1_season.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
     src/gen1/acr_gen1_match.c
@@ -339,6 +340,16 @@ add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}
 add_executable(test_gen1_rogue tests/test_gen1_rogue.c)
 target_link_libraries(test_gen1_rogue PRIVATE acr_gen1)
 add_test(NAME gen1_rogue COMMAND test_gen1_rogue)
+add_executable(test_fight_replay tests/test_fight_replay.c src/platform/sdl3/fight_replay.c)
+target_include_directories(test_fight_replay PRIVATE src/platform/sdl3)
+target_link_libraries(test_fight_replay PRIVATE acr_gen1)
+add_test(NAME fight_replay COMMAND test_fight_replay)
+add_executable(test_photo_filter tests/test_photo_filter.c src/platform/sdl3/photo_filter.c)
+target_include_directories(test_photo_filter PRIVATE src/platform/sdl3)
+if(NOT MSVC)
+    target_link_libraries(test_photo_filter PRIVATE m)
+endif()
+add_test(NAME photo_filter COMMAND test_photo_filter)
 add_executable(test_gen1_coop tests/test_gen1_coop.c)
 target_link_libraries(test_gen1_coop PRIVATE acr_gen1)
 add_test(NAME gen1_coop COMMAND test_gen1_coop)
@@ -348,6 +359,9 @@ add_test(NAME gen1_follow COMMAND test_gen1_follow)
 add_executable(test_gen1_arena tests/test_gen1_arena.c)
 target_link_libraries(test_gen1_arena PRIVATE acr_gen1)
 add_test(NAME gen1_arena COMMAND test_gen1_arena)
+add_executable(test_gen1_season tests/test_gen1_season.c)
+target_link_libraries(test_gen1_season PRIVATE acr_gen1)
+add_test(NAME gen1_season COMMAND test_gen1_season)
 add_executable(test_gen1_missions tests/test_gen1_missions.c)
 target_link_libraries(test_gen1_missions PRIVATE acr_gen1)
 add_test(NAME gen1_missions COMMAND test_gen1_missions)
@@ -399,6 +413,14 @@ target_sources(acr_net PRIVATE src/net/acr_replay.c)
 add_executable(test_replay tests/test_replay.c)
 target_link_libraries(test_replay PRIVATE acr_net)
 add_test(NAME replay COMMAND test_replay)
+# Damaged input (2026-12-17 audit): packets, shared missions, lists and saves
+# with random damage must never crash, overrun or hang their readers. Not on
+# Windows (it lists folders with dirent and uses alarm()).
+if(UNIX)
+    add_executable(test_damaged_input tests/test_damaged_input.c)
+    target_link_libraries(test_damaged_input PRIVATE acr_net)
+    add_test(NAME damaged_input COMMAND test_damaged_input ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 add_executable(test_models tests/test_models.c)
 target_link_libraries(test_models PRIVATE acr_import_lib)
 add_test(NAME models COMMAND test_models ${CMAKE_CURRENT_BINARY_DIR}/test_models.png)
@@ -445,13 +467,13 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c src/platform/sdl3/aim_assist.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
-                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
-                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
-                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
+                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/fight_replay.c src/platform/sdl3/replay_file.c src/platform/sdl3/replay_list.c src/platform/sdl3/fight_cam.c src/platform/sdl3/end_cam.c src/platform/sdl3/photo_filter.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
+                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/quick_match.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
+                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/weather.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/wingmen.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
-                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c src/platform/sdl3/career.c
+                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c src/platform/sdl3/career.c src/platform/sdl3/ui_motion.c
                    src/platform/sdl3/challenges.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
