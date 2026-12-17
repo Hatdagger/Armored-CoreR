@@ -26,6 +26,26 @@ without approvals, 2026-12-16; looks must stay the same.
 **Way back.** Revert this change. Or, for the stage buffers alone: run with `ACR_NO_KEPT=1`, or change
 `acr_render_mesh_kept(` back to `acr_render_mesh(` in `demo_stage_draw`. For the sprites alone: restore
 `flush_sprites` in `hangar3d.c` from before this change.
+## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
+
+**Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
+the MoA, Project Phantasma and AC1 imports) and looked at the menus at 640x480.
+
+**Now.**
+- **C3 Crater Patrol failed at once.** Our missions' battle / rival intros boost you in from 9,000 behind your
+  start; on map 4 that point is outside both area boxes, so the mission ended "Out of area. Combat halted." before
+  you had the controls. `acr_gen1_mspec.c`: the out-of-area test waits while our intro holds the controls
+  (`run.skip_start` set and `run.control_at` still -1); `main.c` sets `control_at = -1` with `skip_start` so a
+  `no_start` spec waits too. Disc missions (no `skip_start`) are unchanged.
+- **Hub details box readable at 480p.** Next to a long entry name (COMMUNITY ARENA) the two info lines were shrunk
+  to fit, down to ~4 px a letter. They now stay at 6 or more and wrap at spaces; the box grows to fit (`garage.c`).
+- **CI:** the Android build retries Gradle up to 3 times and caches Gradle (Maven Central's 429s failed main on
+  2026-12-15 and PR 434); the Linux and Xbox jobs drop the runner's packages.microsoft.com source, whose 403 failed
+  apt-get update.
+
+**Way back.** Revert this change: the `intro_playing` test in `acr_gen1_mspec.c` and the two `control_at = -1`
+lines in `main.c`; the details-box block in `garage.c`; the retry / cache / rm lines in `.github/workflows/build.yml`.
+
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
