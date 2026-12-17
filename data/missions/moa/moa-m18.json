@@ -398,6 +398,18 @@
     {
      "cutscene": 0,
      "code": "0x800"
+    },
+    {
+     "lock": {
+      "sections": [
+       68,
+       69,
+       70,
+       71
+      ],
+      "message": 161
+     },
+     "note": "read 2026-12-17: on the disc this is inside the film (1008 1 n 161 for n = 68-71 at its tick 305, right after door 68 is told to close): the doors behind the player are locked with COM line 161"
     }
    ],
    "note": "0x800A27E0-0x800A28A0: while 0x800A8650 is 0 and door 68's state byte is not 0: placements 4 and 5 made (0x8007ECEC on records 0x801E67F8 / 0x801E6824), each with 0x800A2474 (clears its object's +0x54..+0x64, not followed) after it; cutscene 0x800; camera word 0x801EAA28 = 0 and six camera halfwords copied from 0x801B3D38+0x7858.. (cosmetic); then 0x800A24CC(4) and (5) call each object's type handler again (the header +0x20 + type x 4; set-up re-run). Radio stage 3 (no more clock lines), 0x800A8650 = 1. Tested after the clock on the same pass"
@@ -552,7 +564,7 @@
      ]
     }
    ],
-   "note": "Map block 4, cutscene 0 (chat 4t): mode 0, 5 tracks, 410 ticks. Camera track (kind 1): 1000 1, 100E 0; points 17 / 18, wait 140; 20 / 21, wait 140; 22 / 23, wait 130. Look-at track (kind 0): point 19, wait 140; placement 4, wait 140; placement 0, wait 130. Objects track: take placement 0 (the player), 1006 0x10, rotation 1002 0 0 0, animation 9 0 1 0x40, put at point 10 (1001 8000 0x0A 0), wait 410. General track: 1009 1 68 1 at 0; wait 305; 1009 1 68 2, then 1008 1 n 0xA1 for n = 68, 69, 70, 71 (the door panels' animation frame 161, as map 6's deck: not played), wait 105. A lone word 0x12 follows the first 1009 and the four 1008 (not read). Radio track: 111 at 40 (on those with too much power), 112 at 170 (on those who bring chaos), 113 at 295 (they are not part of the program). Code 0x800: the camera goes behind the player afterwards"
+   "note": "Map block 4, cutscene 0 (chat 4t): mode 0, 5 tracks, 410 ticks. Camera track (kind 1): 1000 1, 100E 0; points 17 / 18, wait 140; 20 / 21, wait 140; 22 / 23, wait 130. Look-at track (kind 0): point 19, wait 140; placement 4, wait 140; placement 0, wait 130. Objects track: take placement 0 (the player), 1006 0x10, rotation 1002 0 0 0, animation 9 0 1 0x40, put at point 10 (1001 8000 0x0A 0), wait 410. General track: 1009 1 68 1 at 0; wait 305; 1009 1 68 2, then 1008 1 n 0xA1 for n = 68, 69, 70, 71 (read 2026-12-17: 1008 writes the doors' locked COM line, params byte +6, so doors 68-71 are locked with line 161; taken for an animation frame before and not played), wait 105. A lone word 0x12 follows the first 1009 and the four 1008 (not read). Radio track: 111 at 40 (on those with too much power), 112 at 170 (on those who bring chaos), 113 at 295 (they are not part of the program). Code 0x800: the camera goes behind the player afterwards"
   }
  ],
  "effects": [],

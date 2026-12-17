@@ -514,6 +514,7 @@ static void action(reader *r, int i) {
     }
     else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("freeze")) { a->op = ACR_MSA_FREEZE; a->first = numbers(r, v, &a->count); }
+    else if (HAS("unfreeze")) { a->op = ACR_MSA_UNFREEZE; a->first = numbers(r, v, &a->count); }
     else if (HAS("break_sections")) { a->op = ACR_MSA_BREAK_SECTIONS; a->first = numbers(r, v, &a->count); }
     else if (HAS("harden")) { a->op = ACR_MSA_HARDEN; a->first = numbers(r, v, &a->count); }
     else if (HAS("streaks")) {
@@ -1400,6 +1401,12 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
             if (u) u->frozen = 1;
+        }
+        break;
+    case ACR_MSA_UNFREEZE:
+        for (int k = 0; k < a->count; ++k) {
+            acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
+            if (u) u->frozen = 0;
         }
         break;
     case ACR_MSA_STREAKS: {

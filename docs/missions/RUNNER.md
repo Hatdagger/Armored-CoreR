@@ -584,6 +584,8 @@ New in the runner for it (the spec keys are in ACG1PLUS `mission-spec.md`):
 - Condition `{"every": {"after_event", "first", "ticks"}}`: `first` ticks after the event, then every `ticks`.
 - Action `{"freeze": [n]}`: the unit stops thinking, moving, turning and firing, and no longer reacts to hits
   (`acr_gen1_unit.frozen`; m14's `0x800A24F4` clears the object's five routines). It can still be hit.
+- Action `{"unfreeze": [n]}` (m16, m19; ACG1PLUS handover 2026-12-17): the opposite, the unit thinks, moves and
+  fires again (the disc re-runs the unit's type handler). Not yet flown on the real maps.
 - Action `{"streaks": {...}}`: one shot from each point at the player (`acr_gen1_battle_streak`), attack 1,000
   (solid), impact 32, speed 900 (shot D row 2; the only row read), reach 10,000. Stand-ins: see "Stand-ins".
 - Cutscene `moves` and `hook_does` (see "What the runner does").
