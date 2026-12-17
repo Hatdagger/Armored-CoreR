@@ -349,11 +349,15 @@ static struct {
     uint32_t serial;           /* the shot's serial when last seen */
     int16_t ribbon;            /* its last exhaust segment (-1: none) */
     uint8_t g2;                /* [Gen2] a Gen 2 AC's shot: drawn with AC2's effects (fx_gen2.c) */
+    uint8_t g2m;               /* [Gen2] a Gen 2 AC's missile: AC2's own body (its shot record's model),
+                                * Gen 1's exhaust and blast kept (AC2's not traced yet) */
     fx_gen2_weapon g2w;
 } g_seen[ACR_GEN1_MAX_SHOTS];
 
 /* [Gen2] Whether shot slot k is drawn by fx_gen2.c instead of the Gen 1 looks. */
 static int g2_shot(int k) { return ACR_GEN2 && g_seen[k].on && g_seen[k].g2; }
+/* [Gen2] Whether shot slot k is a missile whose body fx_gen2.c draws. */
+static int g2_missile(int k) { return ACR_GEN2 && g_seen[k].on && g_seen[k].g2m; }
 static int g_seen_primed;      /* serials learnt since fx_reset */
 
 /* Missiles' exhaust ribbon (MoA missile update 0x8008907C -> 0x80088E4C ->
@@ -1647,6 +1651,13 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].g2 = (uint8_t)(ACR_GEN2 && w && w->gen2_row && !s->missile && !s->wave &&
                                      s->owner < ACR_GEN1_MAX_FIGHTERS && o->gen2 &&
                                      fx_gen2_weapon_of(w->gen2_row, &g_seen[k].g2w));
+            /* [Gen2] A Gen 2 AC's missile: AC2's body from its row's shot
+             * record (types 15 / 16 / 29: model 1, a 0.6 x 1.5 AC2-unit dart,
+             * or model 160, the large one); Gen 1's flare, trail and blast. */
+            g_seen[k].g2m = 0;
+            if (ACR_GEN2 && !g_seen[k].g2 && w && w->gen2_row && s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS &&
+                o->gen2 && fx_gen2_weapon_of(w->gen2_row, &g_seen[k].g2w) && g_seen[k].g2w.shot)
+                g_seen[k].g2m = 1;
             if (g_seen[k].g2) {
                 for (int i = 0; i < 2; ++i) fx_gen2_spawn(g_seen[k].g2w.muzzle[i], m, st);
             } else
@@ -2619,7 +2630,7 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
     for (int t = 0; t < g_ntc; ++t) {
         for (int blend = 0; blend < (pass ? 2 : 1); ++blend) {
             for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
-                if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
+                if (g2_shot(k) || g2_missile(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
                 const acr_gen1_shot *s = &b->shot[k];
                 if (!s->active || !g_seen[k].on) continue;
                 float scale;
@@ -2687,6 +2698,7 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
 static int shot_has_model(int k, const acr_gen1_shot *s) {
     float scale;
     int n = 0;
+    if (g2_missile(k)) return 1;   /* [Gen2] AC2's body (fx_gen2.c) */
     return mesh_of(shot_model(k, s, &scale), &n) != NULL;
 }
 
@@ -3109,10 +3121,15 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     /* [Gen2] Gen 2 ACs' shots in flight and AC2's flashes, bursts and sparks */
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
-        if (!s->active || !g2_shot(k)) continue;
+        if (!s->active || (!g2_shot(k) && !g2_missile(k))) continue;
         float p[3];
         shot_pos(s, p);
-        const float d[3] = { (float)s->vx, -(float)s->vy, (float)s->vz };
+        float d[3] = { (float)s->vx, -(float)s->vy, (float)s->vz };
+        if (g2_missile(k)) {   /* the way it points (its heading), not its drift */
+            float f[3];
+            shot_ahead(k, s, f);
+            d[0] = f[0]; d[1] = -f[1]; d[2] = f[2];
+        }
         fx_gen2_shot(g_seen[k].g2w.shot, p, d, (float)s->age * FX_TICK_MS);
     }
     fx_gen2_draw(eye);

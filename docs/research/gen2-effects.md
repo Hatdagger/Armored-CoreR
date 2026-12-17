@@ -78,7 +78,12 @@ A destroyed AC part (code 0x140480): kind 0 smoke cloud 0x34, kind 1 **sparks 0x
   - A flat picture (no depth) faces the camera; anything else keeps its forward along the shot.
   - What the 38 types do beyond "a model with curves" (sub-effects with their own life, lights, trails,
     spin rules) is not traced. One-frame sub-effects (a rocket's flame) are drawn with their shot.
-- **Not yet**: missiles keep Gen 1's looks (types 15/16/29/35 not traced), the booster flame (records
+- **Missiles (2026-12-17, part 2)**: a Gen 2 AC's missile is drawn as its row's own shot record from AC2 (rows
+  64-71: records 0x23 / 0x11 type 15, 0x1B type 16 = **model 1**, a dart 0.6 x 0.6 x 1.5 AC2 units with the nose
+  at 0 and the body behind; 0x10 type 29 = model 160, a 4 x 4 x 5 body scaled 0.6 -> 1.8 over its flight),
+  pointed along the missile's heading. Their ballistics records have no hit effect (+6 = 0) and what types
+  15 / 16 / 29 spawn while flying (smoke, flame) is not traced, so the exhaust flare, trail and blast stay Gen 1's.
+- **Not yet**: missiles' own exhaust and blast (above), the booster flame (records
   0x1FC/0x1FD found from code 0x22F308, but at their own scale the flame is twice an AC's height, so the
   reading is doubtful), a destroyed Gen 2 AC's blast, light from the effects (FLASH LIGHTS), blades.
 

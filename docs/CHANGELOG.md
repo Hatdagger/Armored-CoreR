@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's own missile bodies on Gen 2 ACs
+
+**Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to AC2's weapon
+effects: Gen 2 ACs' missiles still flew as Master of Arena's missile.
+
+**Now.** A missile fired by a Gen 2 AC is drawn as AC2's own missile from its weapon's shot record (the small dart
+for most launchers, the large body for the big one), pointed along its heading. The exhaust, smoke trail and blast
+stay Gen 1's (AC2's are not traced yet; docs/research/gen2-effects.md). Needs RE-IMPORT DISC for AC2 (the effects
+import). Gen 1 ACs and Gen 1 builds are unchanged.
+
+**Way back.** Revert the PR (the `g2m` lines in fx.c).
+
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
 **Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
