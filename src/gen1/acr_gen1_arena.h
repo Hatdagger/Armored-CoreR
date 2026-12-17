@@ -69,6 +69,7 @@
 #include <stdint.h>
 
 #include "acr_gen1_rogue.h"
+#include "acr_gen1_season.h"
 
 /* Arena numbers: 0-8 are Master of Arena's (0 its main 50-place ladder,
  * 1-8 its Ex Arenas), 9 Project Phantasma's 49 + 1, Armored-CoreR's main
@@ -141,6 +142,7 @@ typedef struct acr_gen1_arena {
     uint8_t timer;                                /* ACR_GEN1_ARENA_TIMER_* */
     uint8_t stage;                                /* stage id last picked, 0 = the default */
     uint8_t moa_cleared;                          /* Master of Arena's game finished (its 0x8003EAC9) */
+    acr_gen1_season season;                       /* the monthly arena season (acr_gen1_season.h) */
 } acr_gen1_arena;
 
 enum { ACR_GEN1_ARENA_TIMER_2MIN = 0, ACR_GEN1_ARENA_TIMER_5MIN, ACR_GEN1_ARENA_TIMER_NONE,
