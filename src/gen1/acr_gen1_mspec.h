@@ -164,6 +164,7 @@ enum {
     ACR_MSA_REMOVE_POINT, ACR_MSA_GIVE_PART, ACR_MSA_RAVEN_BEATEN, ACR_MSA_HOLD_CONTROLS,
     ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE,
     ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
+    ACR_MSA_UNFREEZE,          /* {"unfreeze": [n...]}: placement n is released again (the disc re-runs its type handler; m16, m19) */
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
     ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
     ACR_MSA_HARDEN,            /* {"harden": [s...]}: our mission files: those breakables take no more hits (stay whole) */
