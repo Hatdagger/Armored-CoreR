@@ -16,7 +16,7 @@ page (attempts, clear rate, fastest clears). The relay ignores `side`/`client`/`
 answers `best <time> - <pilot>` so they still read it. Parts-unlock progression: none was built (only planned as
 faction parts); arena prize unlocks are untouched. docs/FACTIONS.md is marked removed.
 
-**Way back.** Revert this PR (merge commit WAYBACK). Saves written in between have no `allegiance` line, so
+**Way back.** Revert this PR (PR 434, merge commit 83bdcc6). Saves written in between have no `allegiance` line, so
 players pick a side again. Relay results stored in between have no side (NULL), which the old war board skips.
 ## 2026-12-17: Four more of our own maps (177-180) and two missions on each (C55-C62)
 
