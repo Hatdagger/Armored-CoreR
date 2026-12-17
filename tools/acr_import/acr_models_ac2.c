@@ -537,6 +537,7 @@ typedef struct glb {
     int nnodes, roots[16], nroots;
     struct { uint32_t f; uint64_t tex0; int mat; } keys[96];
     int nkeys, plain_mat;
+    int emblem_mat;                /* [Gen2] the arms' emblem strip's material, -1 none yet */
     int ok;
 } glb;
 
@@ -620,6 +621,23 @@ static int g_material(glb *g, uint32_t f, uint64_t tex0, const char *png) {
     if (!png || img < 0) g->plain_mat = m;
     else if (g->nkeys < 96) { g->keys[g->nkeys].f = f; g->keys[g->nkeys].tex0 = tex0; g->keys[g->nkeys].mat = m; ++g->nkeys; }
     return m;
+}
+
+/* [Gen2] The emblem: every arms model (B 351-373) draws one strip with a
+ * TEX0 that is in no package, 0x8007af05dd309fd0 (TBP0 0x1fd0, 8-bit,
+ * 128 x 128: the emblem's own size, as the arena Ravens' files hold it).
+ * It is the picture on the shoulder, so it gets a material of its own named
+ * "emblem" (untextured here; the game puts the pilot's emblem on it). */
+static int is_emblem_tex0(uint64_t tex0) {
+    return (tex0 & 0x3FFFu) == 0x1FD0u && ((tex0 >> 20) & 0x3F) == 0x13 && ((tex0 >> 26) & 0xF) == 7;
+}
+
+static int g_emblem_material(glb *g) {
+    if (g->emblem_mat >= 0) return g->emblem_mat;
+    db_printf(&g->mats, "%s{\"name\":\"emblem\",\"doubleSided\":true,\"pbrMetallicRoughness\":"
+                        "{\"baseColorFactor\":[1,1,1,1],\"metallicFactor\":0,\"roughnessFactor\":1}}",
+              g->nmat ? "," : "");
+    return g->emblem_mat = g->nmat++;
 }
 
 static void quat_of(const float R[9], float q[4]) {
@@ -737,7 +755,8 @@ static int g_part(glb *g, const ac2_part *p, int parent, const char *png_dir, co
             const int ti = tex_index(p, tri[t].tex0);
             char png[AC2_PATH];
             if (ti >= 0) snprintf(png, sizeof png, "%s/%s-%d.png", png_dir, png_prefix, ti);
-            const int mat = g_material(g, p->f, tri[t].tex0, ti >= 0 ? png : NULL);
+            const int mat = is_emblem_tex0(tri[t].tex0) ? g_emblem_material(g)
+                                                        : g_material(g, p->f, tri[t].tex0, ti >= 0 ? png : NULL);
             db_printf(&prims, "%s{\"attributes\":{\"POSITION\":%d,\"NORMAL\":%d,\"TEXCOORD_0\":%d},\"material\":%d}",
                       prims.n ? "," : "", ap, an, au, mat);
         }
@@ -819,7 +838,7 @@ static void g_free(glb *g) {
 
 static glb *g_new(void) {
     glb *g = calloc(1, sizeof *g);
-    if (g) { g->ok = 1; g->plain_mat = -1; }
+    if (g) { g->ok = 1; g->plain_mat = -1; g->emblem_mat = -1; }
     return g;
 }
 
@@ -2381,6 +2400,51 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
     return ok;
 }
 
+/* [Gen2] AC2's preset emblems: F 3800 (a JOIN package) holds the 40 that
+ * the garage's EMBLEM screen offers, each a 128 x 128 8-bit texture (the
+ * 0x20 header, pixels, 256 RGBA with the CSM1 row swap; alpha 0x80 =
+ * opaque), in the game's order. Written as gen2/ac2/emblems/NN.png (00-39)
+ * for the Gen 2 garage's emblem picker. Returns how many (0: none on this
+ * disc, not an error). */
+int acr_ac2_preset_emblems(const uint8_t *pkg, size_t bytes, uint8_t (*pix)[128 * 128], uint8_t (*rgb)[256 * 3],
+                           uint8_t (*alpha)[256], int max) {
+    int n = 0;
+    for (size_t o = 0; o + 0x20 + 0x4000 + 0x400 <= bytes && n < max; o += 16) {
+        const uint8_t *h = pkg + o;
+        if (le32(h) != 0x4420u || le32(h + 4) != 0x4000u) continue;
+        const uint64_t t0 = le64(h + 16);
+        if (((t0 >> 20) & 0x3F) != 0x13 || ((t0 >> 26) & 0xF) != 7 || ((t0 >> 30) & 0xF) != 7) continue;
+        memcpy(pix[n], h + 0x20, 128 * 128);
+        const uint8_t *pal = h + 0x20 + 0x4000;
+        for (unsigned i = 0; i < 256; ++i) {
+            const unsigned src = (i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1);
+            memcpy(rgb[n] + 3 * i, pal + 4 * src, 3);
+            const unsigned a = pal[4 * src + 3] * 2u;
+            alpha[n][i] = (uint8_t)(a > 255 ? 255 : a);
+        }
+        ++n;
+        o += 0x20 + 0x4000 + 0x400 - 16;
+    }
+    return n;
+}
+
+static int export_emblems(ac2_src *a, const char *out_dir) {
+    size_t n = 0;
+    uint8_t *pkg = src_read(a, 3800, &n);
+    if (!pkg) return 1;
+    static uint8_t pix[ACR_AC2_EMBLEMS][128 * 128], rgb[ACR_AC2_EMBLEMS][256 * 3], alpha[ACR_AC2_EMBLEMS][256];
+    const int count = acr_ac2_preset_emblems(pkg, n, pix, rgb, alpha, ACR_AC2_EMBLEMS);
+    free(pkg);
+    char dir[AC2_PATH], path[AC2_PATH];
+    snprintf(dir, sizeof dir, "%s/gen2/ac2/emblems", out_dir);
+    if (count && !make_dirs(dir)) return 0;
+    for (int i = 0; i < count; ++i) {
+        snprintf(path, sizeof path, "%s/%02d.png", dir, i);
+        if (!acr_write_png8(path, 128, 128, pix[i], rgb[i], alpha[i])) return 0;
+    }
+    return 1;
+}
+
 static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
     if (parts) *parts = 0;
     acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
@@ -2406,7 +2470,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
         return 0;
     }
     /* [Gen2] B2: the shop's parts and the garage's AC builder's sources */
-    if (!export_shop(a, out_dir) || !copy_sources(a, out_dir)) {
+    if (!export_shop(a, out_dir) || !copy_sources(a, out_dir) || !export_emblems(a, out_dir)) {
         free(tri); free(p);
         set_err(err, err_size, "cannot write the Gen 2 shop and garage files in", out_dir);
         return 0;

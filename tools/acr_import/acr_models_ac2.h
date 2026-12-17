@@ -61,6 +61,13 @@ typedef struct acr_ac2_tex {
 int acr_ac2_package_textures(const uint8_t *pkg, size_t bytes, acr_ac2_tex *out, int max);
 void acr_ac2_tex_free(acr_ac2_tex *t);
 
+/* [Gen2] AC2's preset emblems (F 3800, 40 of them): each 128 x 128 as palette
+ * indices, its 256 colours and alphas (alpha 255 = opaque). Returns how many
+ * were found (<= max). acr-import writes them as gen2/ac2/emblems/NN.png. */
+#define ACR_AC2_EMBLEMS 40
+int acr_ac2_preset_emblems(const uint8_t *pkg, size_t bytes, uint8_t (*pix)[128 * 128], uint8_t (*rgb)[256 * 3],
+                           uint8_t (*alpha)[256], int max);
+
 /* Whether the disc is Armored Core 2 USA: its boot program SLUS_200.14. */
 int acr_disc_is_ac2(acr_disc *disc);
 
