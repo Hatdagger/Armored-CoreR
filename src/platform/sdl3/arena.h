@@ -126,6 +126,15 @@ int arena_fight_gen2(void);
 /* [Gen2] Whether the AC2 ARENA can be fought now: one player on this PC only
  * (main.c sets it each frame; not in split screen, two hubs or online). */
 void arena_set_gen2_ok(int ok);
+/* [Gen2] B3: whether you fly your GEN 2 GARAGE AC in the AC2 ARENA (main.c
+ * sets it each frame from SETTINGS > TEST OPPONENT > GEN 2 PILOT: anything
+ * but YOUR AC). Then the fight's fighter 0 is marked GEN2_FOE_MARK,
+ * GEN2_GARAGE_INDEX (gen2_ac.h), an AC that fails AC2's garage check can't
+ * sortie, and prize money goes into the Gen 2 garage (gen2_garage_pay), not
+ * your Gen 1 credits. */
+void arena_set_gen2_pilot(int on);
+/* 1 if the fight in arena_fight_info() is flown in your Gen 2 garage AC. */
+int arena_fight_gen2_pilot(void);
 /* 1: the opponent's energy never over-discharges (Nine-Ball). */
 int arena_fight_no_overdrain(void);
 /* The fight is over: 1 won, 2 lost, 3 draw (a loss). Books the result and

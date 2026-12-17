@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Fly the AC2 ARENA in your Gen 2 garage AC (Phase B step B3)
+
+**Why.** Phase B (the player pilots Gen 2 ACs), step B3: climb Armored Core 2's arena ladder as an AC2 pilot, in the
+AC built in GEN 2 GARAGE, against the Ravens on AC2's own arena AI, and earn the prize money AC2 pays into that
+garage.
+
+**Now.** Behind `ACR_GEN2` only:
+- AC2 ARENA fights put you in your GEN 2 GARAGE AC (the test AC before the Gen 2 garage is first opened) when
+  SETTINGS > TEST OPPONENT > GEN 2 PILOT is anything but YOUR AC (the standard is GEN 2 GARAGE AC). It flies as
+  GEN 2 TEST's pilot does: AC2 movement and buttons, R3 OVER BOOST, its own weapons, AP, defence, heat and FCS, the
+  AC2-style HUD. YOUR AC keeps the old fight in your Gen 1 AC.
+- AC2's garage check stops the sortie: an AC that fails it can't be taken into a fight (the arena shows AC2's
+  reason). Your Gen 1 build's checks don't count there.
+- A win's prize money (prize x 100, first win only, as AC2's 0x253BD8) is paid into the Gen 2 garage's credits,
+  capped at AC2's 9,999,999 (`acr_gen2_garage_earn`, unit-tested), and saved in `gen2-garage.toml`; the Gen 1
+  credits are untouched. The AC2 ladder's header shows the Gen 2 credits, the result says where the money went, and
+  your row, VS screen and intro show your Gen 2 AC and its name.
+
+**Way back.** Revert this change (`arena_set_gen2_pilot` and its checks in arena.c, the arena block in main.c, the
+`GEN2_PILOT_ON()` arena case, `gen2_garage_pay` and friends).
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue

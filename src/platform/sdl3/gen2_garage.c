@@ -105,6 +105,38 @@ const char *gen2_garage_active_dir(void) {
     return dir;
 }
 
+/* ---- the AC2 ARENA (B3) ---- */
+
+const char *gen2_garage_ac_name(void) {
+    if (!g_import[0] || !shop_load()) return NULL;
+    garage_load();
+    if (!g_have_save) return NULL;
+    return g_g.ac.name[0] ? g_g.ac.name : "GEN 2 AC";
+}
+
+const char *gen2_garage_sortie_check(void) {
+    if (!g_import[0] || !shop_load()) return NULL;
+    garage_load();
+    if (!g_have_save) return NULL;
+    const int fit = acr_gen2_fit_check(&g_shop, &g_g.ac);
+    return fit == ACR_GEN2_FIT_OK ? NULL : acr_gen2_fit_message(fit);
+}
+
+long gen2_garage_credits(void) {
+    if (!g_import[0]) return 0;
+    garage_load();
+    return g_have_save ? (long)g_g.credits : 0;
+}
+
+long gen2_garage_pay(long credits) {
+    if (!g_import[0] || credits <= 0) return 0;
+    garage_load();   /* none yet: a new garage (acr_gen2_garage_new), saved below */
+    const int32_t added = acr_gen2_garage_earn(&g_g, credits);
+    garage_save();
+    SDL_Log("gen 2 garage: %ld credits paid in, %ld now", (long)added, (long)g_g.credits);
+    return added;
+}
+
 /* ---- the screen ---- */
 
 enum { PG_ASSEMBLY, PG_OPTIONS, PG_SHOP, PG_DATA, PAGES };
