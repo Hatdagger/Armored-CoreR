@@ -413,6 +413,14 @@ target_sources(acr_net PRIVATE src/net/acr_replay.c)
 add_executable(test_replay tests/test_replay.c)
 target_link_libraries(test_replay PRIVATE acr_net)
 add_test(NAME replay COMMAND test_replay)
+# Damaged input (2026-12-17 audit): packets, shared missions, lists and saves
+# with random damage must never crash, overrun or hang their readers. Not on
+# Windows (it lists folders with dirent and uses alarm()).
+if(UNIX)
+    add_executable(test_damaged_input tests/test_damaged_input.c)
+    target_link_libraries(test_damaged_input PRIVATE acr_net)
+    add_test(NAME damaged_input COMMAND test_damaged_input ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 add_executable(test_models tests/test_models.c)
 target_link_libraries(test_models PRIVATE acr_import_lib)
 add_test(NAME models COMMAND test_models ${CMAKE_CURRENT_BINARY_DIR}/test_models.png)

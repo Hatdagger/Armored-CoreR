@@ -216,7 +216,7 @@ static void comm_save(void) {
     char path[1200];
     const size_t n = acr_gen1_community_write(&A.crec, text, sizeof text);
     comm_path(path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
 }
 
 /* ---- the list, kept fresh (owner, 2026-12-03; docs/MODERATION.md) ----
@@ -363,7 +363,7 @@ static void pic_poll(void) {
         if (k >= 0 && n > 0 && pic_make(k, bytes, n)) {
             char path[1200];
             pic_path(path, sizeof path, g_pic_want);
-            SDL_SaveFile(path, bytes, (size_t)n);
+            acr_save_file(path, bytes, (size_t)n);
             SDL_Log("community arena: ghost emblem %08x fetched (%d bytes)", (unsigned)g_pic_want, n);
         } else {
             if (k >= 0) g_pic[k].failed = 1;   /* not again this session */
@@ -468,7 +468,7 @@ static void mine_save(void) {
     char path[1200], text[256];
     pref_file(path, sizeof path, "community-mine.txt");
     const size_t n = acr_gen1_rank_mine_write(&g_mine, text, sizeof text);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
 }
 
 /* After a list is in place: a notice if its ranks moved since last time. */
@@ -487,7 +487,7 @@ static void comm_news(void) {
     acr_gen1_rank_snap_take(&now, &A.comm);
     static char text[ACR_GEN1_COMMUNITY_MAX * 20 + 64];
     const size_t len = acr_gen1_rank_snap_write(&now, text, sizeof text);
-    if (len < sizeof text) SDL_SaveFile(path, text, len);
+    if (len < sizeof text) acr_save_file(path, text, len);
 }
 
 void arena_comm_mine_add(const char *code) {
@@ -551,7 +551,7 @@ static void comm_sync_poll(void) {
         if (good) {
             char path[1200];
             pref_file(path, sizeof path, "community-list.txt");
-            SDL_SaveFile(path, body, SDL_strlen(body));
+            acr_save_file(path, body, SDL_strlen(body));
             SDL_free(g_comm_pending);
             g_comm_pending = SDL_strdup(body);
         } else {
@@ -604,7 +604,7 @@ static void comm_report(int rank) {
             if (old) SDL_memcpy(t, old, n);
             if (n && t[n - 1] != '\n') t[n++] = '\n';
             const int k = SDL_snprintf(t + n, 16, "%s\n", code);
-            SDL_SaveFile(path, t, n + (size_t)k);
+            acr_save_file(path, t, n + (size_t)k);
             SDL_free(t);
         }
     }
@@ -668,7 +668,7 @@ static void save(void) {
     char path[1200];
     const size_t n = acr_gen1_arena_write(&A.s, text, sizeof text);
     file_path(path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
 }
 
 static void load(void) {

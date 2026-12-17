@@ -446,7 +446,7 @@ int controls_save(void) {
         n += SDL_snprintf(text + n, sizeof text - (size_t)n, "menu_pad_%s = %d   # %s\nmenu_key_%s = %d   # %s\n",
                           k_menu_file[a], g_menu_pad[a], input_name(g_menu_pad[a]), k_menu_file[a], g_menu_key[a],
                           key_name(g_menu_key[a]));
-    return SDL_SaveFile(path, text, (size_t)n);
+    return acr_save_file(path, text, (size_t)n);
 }
 
 /* ---- reading the pad ---- */

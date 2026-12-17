@@ -2456,7 +2456,7 @@ static void save_remember(int slot) {
     if (SDL_getenv("ACR_SAVE")) return;
     char r[1300];
     remember_path(slot, r, sizeof r);
-    SDL_SaveFile(r, g_cur_save[slot], SDL_strlen(g_cur_save[slot]));
+    acr_save_file(r, g_cur_save[slot], SDL_strlen(g_cur_save[slot]));
 }
 /* Picks each player's save file the first time it is needed. */
 static void save_init(int slot) {
@@ -2489,7 +2489,7 @@ static void save_init(int slot) {
         SDL_free(pref);
         size_t n = 0;
         void *data = SDL_GetPathInfo(out, &info) ? NULL : SDL_LoadFile(old, &n);
-        if (data) { SDL_SaveFile(out, data, n); SDL_Log("save: moved the old save into the save list (%s)", out); }
+        if (data) { acr_save_file(out, data, n); SDL_Log("save: moved the old save into the save list (%s)", out); }
         SDL_free(data);
     }
     save_remember(slot);
@@ -2602,7 +2602,7 @@ static int hangar_autosave(void) {
 
 static int hangar_save(void) {
     char path[1200];
-    static char text[65536];   /* the garage, its paint, the missions record and the saved builds */
+    static char text[131072];   /* the garage, its paint, the missions record and the saved builds (64 KB until the 2026-12-17 audit: 40 painted builds are 23 KB, the Arena record up to 32 KB) */
     save_path(path, sizeof path);
     /* AC1 workbench: flying as a Raven, the save keeps the player's own garage */
     const acr_gen1_hangar *real_ = g_save_slot == 0 ? ac1wb_real_hangar() : NULL;
@@ -2615,9 +2615,9 @@ static int hangar_save(void) {
         if (an < sizeof text_arena && n + sizeof ARENA_MARK + an < sizeof text) {
             memcpy(text + n, ARENA_MARK, sizeof ARENA_MARK - 1); n += sizeof ARENA_MARK - 1;
             memcpy(text + n, text_arena, an); n += an;
-        }
+        } else SDL_Log("save: the Arena record didn't fit (%u + %u bytes): this save is written without it", (unsigned)n, (unsigned)an);   /* (never seen; said aloud so it can't go unnoticed) */
     }
-    const int ok = n < sizeof text && SDL_SaveFile(path, text, n);
+    const int ok = n < sizeof text && acr_save_file(path, text, n);
     if (ok && g_save_slot == 0) g_unsaved = 0;
     return ok;
 }

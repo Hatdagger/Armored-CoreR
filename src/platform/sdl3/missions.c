@@ -503,7 +503,7 @@ static void code_poll(void) {
     } else {
         char path[1300];
         SDL_snprintf(path, sizeof path, "%s/%s", g_user_dir, name);
-        if (!g_user_dir[0] || !SDL_SaveFile(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
+        if (!g_user_dir[0] || !acr_save_file(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
         else {
             SDL_Log("missions: shared %s saved as %s", g_get_code, path);
             hub_got_mark();

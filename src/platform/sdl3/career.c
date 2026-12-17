@@ -35,13 +35,9 @@ static void save(void) {
     char *buf = (char *)SDL_malloc(BUF);
     if (!buf) return;
     const size_t n = acr_career_write(&g_c, buf, BUF);
-    char path[1200], tmp[1210];
+    char path[1200];
     path_of(path, sizeof path);
-    SDL_snprintf(tmp, sizeof tmp, "%s.new", path);
-    if (SDL_SaveFile(tmp, buf, n)) {
-        SDL_RemovePath(path);
-        if (!SDL_RenamePath(tmp, path)) SDL_SaveFile(path, buf, n);
-    }
+    acr_save_file(path, buf, n);
     SDL_free(buf);
 }
 

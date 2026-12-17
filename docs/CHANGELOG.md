@@ -2,6 +2,46 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
+
+**Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
+the address and undefined-behaviour sanitizers, every reader of outside data was fed damaged input, the tests and the
+importer were run under the sanitizers, our missions were flown headless, and the updater, relay and saves were read
+through. Each item below is separate; the report (project thread "Audit the game to make it better") ranks what is
+left.
+
+**Now.**
+- **Mission files** (`acr_gen1_custom.c`; shared missions come from other players):
+  - a `-` with no number after it in a list (`lock = [-]`, a trigger, an `ac_unit` line) no longer hangs the game;
+  - `targets`, `break_sections` and `keep_sections` given more than once no longer write past their lists;
+  - the text of the spec a mission becomes is built with `app()`, which stops at the buffer's end (each piece used to
+    be added with "size minus length", which goes wrong after the first piece that doesn't fit);
+  - a time trigger's seconds are kept to 0 s to 10 h.
+- **Mission specs** (`acr_gen1_mspec.c`): a key the file lacks no longer reads the token before the list (every
+  normal test run did this without noticing), and a file whose objects or lists are cut short is refused
+  (`well_formed`).
+- **Netplay packets** (`acr_rollback.c`, `acr_lockstep.c`, `acr_hostrun.c`): step differences taken from a packet go
+  through `adv_clamp` (acr_rollback.h) before they are scaled. Only the pacing averages use them; fights play the same.
+- **Briefing codes** (`acr_brief.c`): a negative time is refused. **AI pilot stats** (`acr_gen1_trainer.c`): presses a
+  minute can't overflow on a damaged record.
+- **Saves** (`pref_path.c` `acr_save_file`): the save, the Arena and Rogue Arena progress, settings, controls, the
+  tips record and a downloaded mission are written to `<file>.new` and then swapped in, so a crash, a kill by Android
+  or a dead battery mid-write can't leave a cut-off or empty file. The save's text buffer went from 64 KB to 128 KB,
+  and the game logs it if the Arena record ever doesn't fit (it used to be left out silently).
+- **Relay** (`relay/worker.js`): `GET /v1/builds/<code>` no longer sends the uploader's `player` line. That id is what
+  lets a game replace the player's shared build and Community Arena entry and vote as them, and share codes are
+  handed to strangers. Lobby names and joiners' pilot names go through the word filter. `relay/test.mjs` checks both.
+- **Tests.** `tests/test_damaged_input.c` (ctest `damaged_input`, Linux): the damaged-input run, the same every time.
+  New CI job `checked`: the tests with the sanitizers, no game window (quick). It isn't needed by the release job.
+- **Build queue** (`.github/workflows/build.yml` `concurrency`): a newer push to a branch or pull request stops that
+  branch's older build. On main and tags a running build always finishes; of the builds waiting behind it only the
+  newest is kept. (167 builds were waiting and a result took 45 minutes or more.)
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). For one part alone, undo that bullet's files.
+Saves written by this build load in older builds (same file, same format); a leftover `<file>.new` can be deleted.
+For the build queue alone, delete the `concurrency:` block. For the relay alone, revert `relay/worker.js` and
+`relay/test.mjs` (the Relay deploy workflow puts it live again).
+
 ## 2026-12-17: Mission replays: fights with enemy units save and replay exactly
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on saved replays
