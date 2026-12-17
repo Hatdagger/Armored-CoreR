@@ -2397,7 +2397,7 @@ int main(void) {
          * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
         /* C39-C43 (2026-12-15): AC pairs and squads of three; T1 Training (2026-12-17, c0-training.toml,
          * first by its file number): the new-player training, its targets brought in by "lesson" triggers */
-        EXPECT(acr_gen1_custom_count() == 49);   /* + C44-C51 (2026-12-17) */
+        EXPECT(acr_gen1_custom_count() == 57);   /* + C44-C51 (2026-12-17), + C55-C62 on our own maps 177-180 (2026-12-17) */
         EXPECT(acr_gen1_custom_get(0, &c) && !strcmp(c.id, "T1") && c.training && c.trigs == 4 &&
                c.trig[0].when == ACR_GEN1_TRIG_LESSON && c.trig[0].v[0] == 1 && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.flags == 2 && !strcmp(spec.flag[0], "lesson1"));
@@ -2415,9 +2415,14 @@ int main(void) {
                c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
                acr_gen1_pset_has(&c.wave[0], 80));
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
+        /* 2026-12-17: our own maps 177-180 (Rail Depot, Battery Isles, Twin Command, Frost Crossing), two missions each */
+        EXPECT(acr_gen1_custom_find("C55", &c) && c.map == 177 && c.acus == 2 && acr_gen1_pset_has(&c.later, 63));
+        EXPECT(acr_gen1_custom_find("C57", &c) && c.map == 178 && c.targets == 7 && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
+        EXPECT(acr_gen1_custom_find("C60", &c) && c.map == 179 && c.waves == 3 && acr_gen1_pset_has(&c.defend, 51));
+        EXPECT(acr_gen1_custom_find("C62", &c) && c.map == 180 && c.kill_pay == 1500 && c.waves == 3);
         for (int i = 1, n = 0; i < acr_gen1_custom_count(); ++i) {   /* (0: T1 Training) */
             char want[16];
-            do ++n; while (n == 8 || n == 17 || n == 21);
+            do ++n; while (n == 8 || n == 17 || n == 21 || (n >= 52 && n <= 54));   /* C52-C54: open PR 461 */
             snprintf(want, sizeof want, "C%d", n);
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
             /* owner, 2026-12-08: every mission 8:00; 2026-12-14: "drop timer from most missions"
