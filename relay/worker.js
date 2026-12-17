@@ -75,6 +75,14 @@
  *          and once a player has one, their older shared builds leave the arena list (they stay
  *          importable by code). Older shared builds stay in the arena until then or until the owner
  *          removes them.
+ *          Ghost pilots (2026-12-16): an entry may carry `emblem_picture = "<base64>"` in its head, the
+ *          player's own emblem picture packed as the game's src/net/acr_emblem_wire.h ("EW" 1, at most
+ *          24 KB; checked whole: 400 error=bad emblem picture). It is kept apart from the entry (column
+ *          emblem); the stored entry, and so the list, carries `emblem_pic = "<8 hex>"` (FNV-1a of the
+ *          bytes, as acr_emblem_wire_check) in its place. A new entry without one drops the old picture.
+ *   GET    /v1/emblems/<code>             -> emblem=<base64> for an entry in the Community Arena list
+ *          (404 if it has no picture, or is taken down / waiting / filtered). The owner sees each
+ *          picture on the admin page and can remove it alone (POST /v1/admin/builds/<code>/nopicture).
  *
  * MODERATION (the owner, docs/MODERATION.md):
  *   GET    /admin                         the owner's page (phone or PC): sign in with the ADMIN_KEY
@@ -104,6 +112,8 @@ const MAX_LIST = 50;
 const MAX_LOBBIES_PER_IP = 3;          // a PC can't flood the list
 const MAX_BUILD = 4096;
 const MAX_ARENA_ENTRY = 8192;
+const MAX_EMBLEM_WIRE = 24 * 1024;              // a packed emblem picture (ACR_EMBLEM_WIRE_MAX)
+const MAX_ARENA_UPLOAD = MAX_ARENA_ENTRY + Math.ceil(MAX_EMBLEM_WIRE / 3) * 4 + 64;   // the entry + its emblem_picture line
 const MAX_MISSION = 32768;                      // a shared mission: its file (kit_ lines, units, briefing), no disc data                   // build + pilot (about 2 KB in practice)
 const ARENA_MIN_FIGHTS = 10;
 const ARENA_STAGES = 32;                        // an entry lists at most this many stages (ACR_GEN1_ARENA_STAGES)                    // AI pilot training: a pilot needs 10 recorded fights
@@ -154,7 +164,9 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   // before it (stays in the arena until its player submits an entry or re-uploads it, or the owner removes it)
   'ALTER TABLE builds ADD COLUMN kind TEXT',
   // factions stage 3 (2026-12-12): whose job a result was and whose interests it hurt (the war board)
-  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT'];
+  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT',
+  // ghost pilots (2026-12-16): an AI pilot entry's emblem picture, base64 of the packed bytes (NULL none)
+  'ALTER TABLE builds ADD COLUMN emblem TEXT'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -513,6 +525,57 @@ function checkArenaEntry(body) {
   return { fights, buildId: im[1], playerId: pm[1].toLowerCase() };
 }
 
+/* ---- ghost pilots' emblem pictures (2026-12-16) ----
+ * The game's packed emblem (src/net/acr_emblem_wire.h): "EW", version 1,
+ * side (0 = 64, 1 = 128), smooth (0/1), colours - 1, the RGBA palette, then
+ * runs of palette indexes (c < 128: c + 1 copies of the next byte; c >= 128:
+ * c - 127 single bytes). Unpacked here in full so only a whole, well-formed
+ * picture is kept. -> { side, colours } or null. */
+function emblemWireOk(b) {
+  if (!b || b.length < 6 || b.length > MAX_EMBLEM_WIRE || b[0] !== 0x45 || b[1] !== 0x57 || b[2] !== 1 || b[3] > 1 || b[4] > 1) return null;
+  const side = b[3] ? 128 : 64, colours = b[5] + 1;
+  let i = 6 + colours * 4, px = 0;
+  if (i > b.length) return null;
+  while (px < side * side) {
+    if (i >= b.length) return null;
+    const c = b[i++];
+    if (c < 128) {
+      if (i >= b.length || b[i] >= colours) return null;
+      i++; px += c + 1;
+    } else {
+      const n = c - 127;
+      if (i + n > b.length) return null;
+      for (let k = 0; k < n; k++) if (b[i + k] >= colours) return null;
+      i += n; px += n;
+    }
+    if (px > side * side) return null;
+  }
+  return i === b.length ? { side, colours } : null;
+}
+function emblemCheck(b) {   // acr_emblem_wire_check: FNV-1a, never 0
+  let h = 2166136261;
+  for (const x of b) h = Math.imul(h ^ x, 16777619) >>> 0;
+  return h || 1;
+}
+/* An entry's emblem_picture line, taken out: -> { body, b64, check } or
+ * { error } (no line: b64 null). Only in the head (before [pilot]). */
+function takeEmblem(body) {
+  const pi = body.indexOf('\n[pilot]');
+  const head = pi < 0 ? body : body.slice(0, pi + 1), tail = pi < 0 ? '' : body.slice(pi + 1);
+  const re = /^emblem_picture[ \t]*=[ \t]*"?([^"\n]*)"?[ \t]*\n/m, listed = /^emblem_pic[ \t]*=.*\n/m;
+  const m = re.exec(head);
+  if (!m) return { body: head.replace(listed, '') + tail, b64: null, check: 0 };   // (only the relay names a picture)
+  const b64 = m[1].trim();
+  let bytes = null;
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(b64) && b64.length % 4 === 0 && b64.length <= Math.ceil(MAX_EMBLEM_WIRE / 3) * 4) {
+    try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch (e) { bytes = null; }
+  }
+  if (!bytes || !emblemWireOk(bytes)) return { error: 'bad emblem picture' };
+  const check = emblemCheck(bytes);
+  const line = 'emblem_pic = "' + check.toString(16).padStart(8, '0') + '"\n';
+  return { body: head.replace(listed, '').replace(re, line) + tail, b64, check };
+}
+
 /* The players (hashes) with an AI pilot entry. */
 async function enteredPlayers(db) {
   return new Set(((await db.prepare(
@@ -624,6 +687,7 @@ function adminRow(r, st, words, reports, banned, entered) {
     code: r.code, ac: names.ac_name || (r.kind === 'mission' ? names.name || 'MISSION' : ''), pilot: names.pilot_name || '', emblem: names.emblem || '',
     parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
     approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
+    picture: r.emblem || '',   // ghost pilots (2026-12-16): its emblem picture, base64 of the packed bytes
     renamed: (() => { try { const x = r.renamed ? JSON.parse(r.renamed) : null; return x ? { was_ac: x.was_ac, was_pilot: x.was_pilot } : null; } catch (e) { return null; } })(),
   };
 }
@@ -671,7 +735,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     const q = (url.searchParams.get('q') || '').trim().toUpperCase();
     const limit = cleanInt(url.searchParams.get('limit') || '50', 1, 200) || 50;
     const offset = cleanInt(url.searchParams.get('offset') || '0', 0, 100000) || 0;
-    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
+    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind, emblem FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
     const rep = await reportCounts(db);
     const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
     const entered = await enteredPlayers(db);
@@ -685,7 +749,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   const bm = /^builds\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/.exec(route);
   if (bm) {
     const code = normaliseCode(bm[1]);
-    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind FROM builds WHERE code = ?').bind(code).first();
+    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind, emblem FROM builds WHERE code = ?').bind(code).first();
     if (!row) return json({ error: 'no such build' }, 404);
     const action = bm[2] || '';
     if (!action && request.method === 'GET') {
@@ -706,7 +770,9 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
       await db.prepare('UPDATE builds SET body = ?, renamed = ? WHERE code = ?').bind(applyRename(row.body, JSON.stringify(r)), JSON.stringify(r), code).run();
       return json({ ok: 1, ac, pilot, filtered: filterHit(applyRename(row.body, JSON.stringify(r)), words) ? 1 : 0 });
     }
-    if (action === 'hide') await db.prepare("UPDATE builds SET hidden = 1, why = 'owner' WHERE code = ?").bind(code).run();
+    if (action === 'nopicture')   // its emblem picture only (ghost pilots, 2026-12-16): the entry stays
+      await db.prepare('UPDATE builds SET emblem = NULL, body = ? WHERE code = ?').bind(row.body.replace(/^emblem_pic\s*=.*\n/m, ''), code).run();
+    else if (action === 'hide') await db.prepare("UPDATE builds SET hidden = 1, why = 'owner' WHERE code = ?").bind(code).run();
     else if (action === 'show') await db.prepare('UPDATE builds SET hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
     else if (action === 'approve') await db.prepare('UPDATE builds SET approved = 1, hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
     else if (action === 'delete') await db.batch([
@@ -925,6 +991,16 @@ async function handle(request, env) {
 
   // ---- the Community Arena list (the game reads it when the entry is opened) ----
   if (p[1] === 'community' && p.length === 2 && request.method === 'GET') return text(await communityList(db));
+  // A ghost pilot's emblem picture (2026-12-16): only while its entry is in the arena list.
+  if (p[1] === 'emblems' && p.length === 3 && request.method === 'GET') {
+    const code = normaliseCode(p[2]);
+    const row = code && await db.prepare("SELECT code, body, created, approved, hidden, kind, emblem FROM builds WHERE code = ? AND kind = 'arena'").bind(code).first();
+    if (!row || !row.emblem) return fail(404, 'not found');
+    const st = await getSettings(db);
+    if (!inArena(row, st, parseWords(st.words))) return fail(404, 'not found');
+    return new Response('emblem=' + row.emblem + '\n', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8',
+      'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' } });
+  }
 
   // ---- mission results and standings (factions, docs/FACTIONS.md) ----
   if (p[1] === 'results') return handleResults(request, db, p, ip, now);
@@ -1000,7 +1076,11 @@ async function handle(request, env) {
 
   // ---- Community Arena entries (AI pilot training): one per player ----
   if (p[1] === 'arena' && p.length === 2 && request.method === 'POST') {
-    const body = (await request.text()).replace(/\r\n/g, '\n');
+    const raw = (await request.text()).replace(/\r\n/g, '\n');
+    if (!raw.length || raw.length > MAX_ARENA_UPLOAD) return fail(413, 'entry too big');
+    const em = takeEmblem(raw);   // its emblem picture apart (ghost pilots, 2026-12-16)
+    if (em.error) return fail(400, em.error);
+    const body = em.body;
     if (!body.length || body.length > MAX_ARENA_ENTRY) return fail(413, 'entry too big');
     const chk = checkArenaEntry(body);
     if (chk.error) return fail(chk.status, chk.error);
@@ -1013,15 +1093,15 @@ async function handle(request, env) {
     const old = await db.prepare("SELECT code, renamed FROM builds WHERE player_hash = ? AND kind = 'arena'").bind(playerHash).first();
     if (old) {
       // (an entry the owner took down stays down; a changed one needs approving again; the owner's names stay)
-      await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, build_id = ? WHERE code = ?')
-        .bind(applyRename(body, old.renamed), ip, now, now, chk.buildId, old.code).run();
+      await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, build_id = ?, emblem = ? WHERE code = ?')
+        .bind(applyRename(body, old.renamed), ip, now, now, chk.buildId, em.b64, old.code).run();
       return text('code=' + old.code + '\nreplaced=1\n');
     }
     for (let tries = 0; tries < 5; tries++) {
       const code = randomCode();
       if (await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first()) continue;
-      await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'arena')")
-        .bind(code, body, ip, now, now, playerHash, chk.buildId).run();
+      await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind, emblem) VALUES (?,?,?,?,?,?,?,'arena',?)")
+        .bind(code, body, ip, now, now, playerHash, chk.buildId, em.b64).run();
       return text('code=' + code + '\n');
     }
     return fail(500, 'relay error');
@@ -1164,7 +1244,7 @@ export default {
     }
   },
 };
-export { handle as _handle, TRAIT_RULES as _TRAIT_RULES, PHRASES as _PHRASES };
+export { handle as _handle, TRAIT_RULES as _TRAIT_RULES, PHRASES as _PHRASES, emblemWireOk as _emblemWireOk, emblemCheck as _emblemCheck, takeEmblem as _takeEmblem };
 
 /* The owner's page (GET /admin): phone or PC, nothing to install. The key is
  * typed once and kept in that browser only; it is never part of this page.
@@ -1248,7 +1328,13 @@ function drawTabs(){var nav=$("tabs");nav.textContent="";TABS.forEach(function(t
   nav.appendChild(el("button",{cls:VIEW===t[0]?"on":"",onclick:function(){VIEW=t[0];SHOWN=50;drawTabs();show()}},[t[1],n?el("span",{cls:"n",text:String(n)}):null]))})}
 var STATUS={arena:["IN ARENA","c-arena"],hidden:["TAKEN DOWN","c-hidden"],waiting:["WAITING FOR OK","c-waiting"],filtered:["FILTERED","c-filtered"],shared:["CODE ONLY","c-shared"]};
 var WHY={owner:"by you",reports:"by player reports",ban:"uploader banned"};
-function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+encodeURIComponent(code)+"/"+a).then(function(){toast({hide:"Taken down",show:"Back in the arena",approve:"Approved",delete:"Deleted",ban:"Uploader banned"}[a]);refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+encodeURIComponent(code)+"/"+a).then(function(){toast({hide:"Taken down",show:"Back in the arena",approve:"Approved",delete:"Deleted",ban:"Uploader banned",nopicture:"Picture removed"}[a]);refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function picture(b64){try{var s=atob(b64),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);
+  var side=b[3]?128:64,nc=b[5]+1,p=6+nc*4,cv=el("canvas",{width:String(side),height:String(side),title:"Emblem picture",style:"width:96px;height:96px;image-rendering:pixelated;background:repeating-conic-gradient(#333 0 25%,#222 0 50%) 0 0/16px 16px;border-radius:6px;flex:none"});
+  var cx=cv.getContext("2d"),im=cx.createImageData(side,side),px=0;
+  function put(k){var o=px*4;for(var c=0;c<4;c++)im.data[o+c]=b[6+k*4+c];px++}
+  while(px<side*side&&p<b.length){var c=b[p++];if(c<128){var v=b[p++];for(var n=0;n<=c;n++)put(v)}else{for(var n2=0;n2<c-127;n2++)put(b[p++])}}
+  cx.putImageData(im,0,0);return cv}catch(e){return null}}
 function card(b){
   var st=STATUS[b.status]||["?",""];
   var meta=el("div",{cls:"meta"},[el("span",{},["Code ",el("b",{text:b.code})]),el("span",{text:"Uploaded "+ago(b.created)}),
@@ -1279,6 +1365,7 @@ function card(b){
   if(b.hidden)acts.appendChild(el("button",{cls:"btn green",text:b.why==="reports"?"KEEP IT (CLEAR REPORTS)":"PUT BACK",onclick:function(){act(b.code,"show")}}));
   else acts.appendChild(el("button",{cls:"btn",text:"TAKE DOWN",onclick:function(){act(b.code,"hide")}}));
   if(!b.hidden&&b.reports)acts.appendChild(el("button",{cls:"btn green",text:"IT'S FINE",onclick:function(){act(b.code,"show")}}));
+  if(b.picture)acts.appendChild(el("button",{cls:"btn red",text:"REMOVE PICTURE",onclick:function(){act(b.code,"nopicture","Remove the emblem picture of "+name+"?\n\nThe AI pilot entry stays, without a picture, until its player submits again.")}}));
   if(!b.banned)acts.appendChild(el("button",{cls:"btn red",text:"BAN UPLOADER",onclick:function(){act(b.code,"ban","Ban whoever uploaded "+name+"?\n\nAll their builds are taken down and their save can't upload again (their home is blocked for 30 days).")}}));
   acts.appendChild(el("button",{cls:"btn red",text:"DELETE",onclick:function(){act(b.code,"delete","Delete "+name+" for good?\n\nIts share code stops working. (TAKE DOWN can be undone; this can't.)")}}));
   var det=el("details",{},[el("summary",{text:"Details"})]);
@@ -1286,7 +1373,8 @@ function card(b){
     api("GET","builds/"+encodeURIComponent(b.code)).then(function(d){
       if(d.report_list.length)det.appendChild(el("div",{},[el("b",{text:"Reports"}),el("ul",{},d.report_list.map(function(r){return el("li",{text:ago(r.at)+": "+(r.why||"(no reason)")})}))]));
       det.appendChild(el("div",{text:"Parts: "+(b.parts||"?")}));det.appendChild(el("pre",{text:d.body}))})});
-  return el("div",{cls:"card"},[el("div",{cls:"top"},[el("div",{},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")})]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,form,det]);
+  var pic=b.picture?picture(b.picture):null;
+  return el("div",{cls:"card"},[el("div",{cls:"top"},[pic,el("div",{style:"flex:1"},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")}),pic?el("div",{cls:"pilot",text:"Their own emblem picture: shown to every player"}):null]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,form,det]);
 }
 function show(){
   var m=$("main");m.textContent="";

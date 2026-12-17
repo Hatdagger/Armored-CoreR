@@ -120,6 +120,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         e->nstage = 0;
         memset(e->stage, 0, sizeof e->stage);
         memset(&e->profile, 0, sizeof e->profile);
+        e->emblem_pic = 0;
         {   /* the entry's fingerprint: its whole text */
             uint32_t h = 2166136261u;
             for (const char *q = arena_part ? arena_part : build; q < stop; ++q)
@@ -139,6 +140,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
                     e->fights = ae.fights;
                     e->nstage = ae.nstage;
                     memcpy(e->stage, ae.stage, sizeof e->stage);
+                    e->emblem_pic = ae.emblem_pic;
                     /* its written profile: only picks this game's own list
                      * would make for that pilot (else the plain line) */
                     if (ae.phrase_format == ACR_GEN1_PROFILE_FORMAT && acr_gen1_profile_check(&ae.pilot, ae.phrase, ae.phrases)) {
@@ -242,6 +244,10 @@ size_t acr_gen1_arena_entry_write(const acr_gen1_arena_entry *e, const char *pla
         w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "]\n");
         if (w > 0) n += (size_t)w;
     }
+    if (e->emblem_b64 && e->emblem_b64[0]) {   /* the player's own emblem picture (ghost pilots, 2026-12-16) */
+        w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "emblem_picture = \"%s\"\n", e->emblem_b64);
+        if (w > 0) n += (size_t)w;
+    }
     w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "[pilot]\n");
     if (w > 0) n += (size_t)w;
     acr_gen1_pilot pl = e->pilot;
@@ -285,6 +291,10 @@ int acr_gen1_arena_entry_read(const char *text, acr_gen1_arena_entry *out) {
             else if (sscanf(line, " phrase_format = %d", &v) == 1) out->phrase_format = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
             else if (sscanf(line, " rules = %d", &v) == 1) out->rules = v;
             else if (sscanf(line, " fights = %d", &v) == 1) out->fights = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);
+            else if (!strncmp(line, "emblem_pic ", 11) || !strncmp(line, "emblem_pic=", 11)) {   /* (not emblem_picture) */
+                unsigned x = 0;
+                if (sscanf(line, " emblem_pic = \"%8x\"", &x) == 1) out->emblem_pic = x;
+            }
             else if (!strncmp(line, "stages", 6)) {   /* ids past the limit, or repeated, are skipped */
                 const char *c = strchr(line, '[');
                 while (c && *c && *c != ']' && out->nstage < ACR_GEN1_ARENA_STAGES) {

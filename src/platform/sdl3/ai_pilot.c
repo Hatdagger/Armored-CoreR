@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
+#include "emblem.h"
 #include "mail.h"
 #include "net_relay.h"
 #include "pref_path.h"
@@ -12,6 +13,7 @@
 #include "stage_list.h"
 #include "ui_style.h"
 #include "../../gen1/acr_gen1_community.h"
+#include "../../net/acr_emblem_wire.h"
 #include "../../gen1/acr_gen1_missions.h"
 #include "../../gen1/acr_gen1_profile.h"
 #include "../../gen1/acr_gen1_trainer.h"

@@ -472,6 +472,7 @@ static int input_profile(ai_pilot_ui *ui, store *s, garage_action a) {
 
 static const char *look_pilot(void) { return g_look && g_look->pilot_name[0] ? g_look->pilot_name : "RAVEN"; }
 static const char *look_ac(void) { return g_look && g_look->ac_name[0] ? g_look->ac_name : "AC"; }
+static const char *look_emblem(void) { return g_look ? g_look->emblem : ""; }
 
 static const char *submit_fault(const store *s) {
     if (!s || !s->has_pilot || !s->has_build || !g_have_samples) return "SUBMIT NEEDS THE TRAINED PILOT (10 FIGHTS).";
@@ -520,13 +521,28 @@ static void submit_start(ai_pilot_ui *ui, store *s) {
     SDL_memcpy(e.phrase, pk->phrase, sizeof e.phrase);
     e.nstage = (uint8_t)pilot_stages(s);   /* challengers get only these (2026-12-05) */
     SDL_memcpy(e.stage, s->stage, sizeof e.stage);
-    static char text[12288];
+    /* Ghost pilots (2026-12-16): the garage's emblem goes with it, and a
+     * picture of the player's own ("u:...", only this PC has it) goes as
+     * the picture itself, so other players see it on the ghost. Disc
+     * emblems go by name only (never disc data on the relay). */
+    SDL_strlcpy(s->build.emblem, look_emblem(), sizeof s->build.emblem);
+    e.b = s->build;
+    static uint8_t wire[ACR_EMBLEM_WIRE_MAX];
+    static char b64[ACR_EMBLEM_WIRE_B64_MAX];
+    b64[0] = 0;
+    if (!SDL_strncmp(e.b.emblem, "u:", 2)) {
+        const int wn = emblem_wire_of(e.b.emblem, wire, (int)sizeof wire);
+        if (wn > 0 && acr_emblem_wire_b64_encode(wire, wn, b64, (int)sizeof b64) > 0) e.emblem_b64 = b64;
+        else e.b.emblem[0] = 0;   /* the picture is gone from this PC: no emblem */
+    }
+    static char text[12288 + ACR_EMBLEM_WIRE_B64_MAX];
     const size_t n = acr_gen1_arena_entry_write(&e, submit_player(s), text, sizeof text);
     store_save(s);
     if (!n || n >= sizeof text) { SDL_strlcpy(ui->msg, "COULDN'T WRITE THE ENTRY.", sizeof ui->msg); return; }
     ui->req = relay_start("POST", "/v1/arena", text, NULL);
     SDL_strlcpy(ui->msg, ui->req ? "SENDING..." : "COULDN'T START THE CONNECTION.", sizeof ui->msg);
-    SDL_Log("ai pilot: submitting to the Community Arena for %s (%d fights, %d profile lines, %d stages)", s->save, e.fights, e.phrases, e.nstage);
+    SDL_Log("ai pilot: submitting to the Community Arena for %s (%d fights, %d profile lines, %d stages, emblem %s%s)", s->save, e.fights,
+            e.phrases, e.nstage, e.b.emblem[0] ? e.b.emblem : "none", e.emblem_b64 ? " as a picture" : "");
 }
 
 /* Each frame on the page: the relay's answer. */
@@ -1198,7 +1214,15 @@ static void draw_submit(ai_pilot_ui *ui, const store *s, float hud_w, float lx, 
     y += 20;
     stages_line(line, sizeof line, (store *)s);   /* challengers get only these (PR #311) */
     acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
-    y += 26;
+    y += 18;
+    {   /* ghost pilots (2026-12-16): the emblem it carries */
+        const char *em = look_emblem();
+        if (!em[0]) SDL_strlcpy(line, "EMBLEM NONE", sizeof line);
+        else if (!SDL_strncmp(em, "u:", 2)) SDL_strlcpy(line, "EMBLEM YOUR OWN PICTURE (SENT WITH IT)", sizeof line);
+        else SDL_snprintf(line, sizeof line, "EMBLEM %.30s", em);
+        acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+    }
+    y += 22;
     {
         const int k = picked(s);
         SDL_snprintf(line, sizeof line, "PROFILE TEXT: SAMPLE %d%s", k < 0 ? 1 : k + 1, k < 0 || !s->pick.n ? " (THE DEFAULT)" : "");
@@ -1227,7 +1251,7 @@ static void draw_submit(ai_pilot_ui *ui, const store *s, float hud_w, float lx, 
         const float pw = 460, ph = 214, px = hud_w * 0.5f - pw * 0.5f, py = 130;
         ui_popup(px, py, pw, ph);
         acr_hud_text_size(px + 20, py + 16, "SEND YOUR AI PILOT?", 14, UI_HILITE, 255);
-        float yy = para(px + 20, py + 42, 12, 34, "IT JOINS THE COMMUNITY ARENA FOR EVERYONE, WITH ITS AI BUILD AND PROFILE TEXT.", UI_WHITE);
+        float yy = para(px + 20, py + 42, 12, 34, "IT JOINS THE COMMUNITY ARENA FOR EVERYONE, WITH ITS AI BUILD, EMBLEM AND PROFILE TEXT.", UI_WHITE);
         para(px + 20, yy + 6, 12, 35, s->submitted ? "IT REPLACES YOUR EARLIER ENTRY." : "YOUR FIGHT DATA STAYS ON THIS DEVICE.", UI_HILITE);
         for (int k = 0; k < 2; ++k) {
             const float qw = 120, qh = 28, qx = hud_w * 0.5f + (k ? 16 : -16 - qw), qy = py + ph - qh - 16;
