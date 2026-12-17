@@ -17,6 +17,25 @@ ranks, hidden bonus objectives and better pay for an S, for replay value in our 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves keep a `grades` line that older builds
 ignore; nothing else depends on it.
 
+## 2026-12-16: Intro movie, title screen and attract demo
+
+**Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
+
+**Now.** At start: a 41 s intro movie made in the engine (two random disc arena ACs fight on a random arena stage, filmed
+with set shots under black bars, our own story lines, then the logo; any button skips), then a title screen (the logo
+over a slowly circling stage, PRESS START). Left alone on the title for 25 s it plays a DEMO fight, then the movie,
+taking turns; any press goes back. The films are `g_rogue_fight` 6: booked nowhere, never recorded for AI pilot
+training, no save touched. New row SYSTEM > SETTINGS > GRAPHICS > TITLE SCREEN (MOVIE + TITLE standard, TITLE ONLY,
+OFF). Key scripts (`ACR_KEYS`), `--test` and every command line that starts elsewhere skip it. Testing aids
+`ACR_TITLE`, `ACR_TITLE_DEMO`, `ACR_TITLE_NO_MOVIE`, `ACR_TITLE_STAGE`, `ACR_NO_TITLE`, and `ACR_SHOT_EVERY` for
+spaced screenshots. docs/TITLE.md.
+
+**Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
+(`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
+`title_screen` in settings.toml, which older builds simply ignore).
+
+
+
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
 
 **Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
@@ -78,6 +97,35 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+
+## 2026-12-17: Garage and shop quality-of-life pass
+
+**Why.** Owner, 2026-12-16: "queue up a lot of improvements ... to make the game better", merged without asking.
+This pass makes picking parts quicker: what a part changes, what you can afford, and trying the AC out.
+
+**Now.**
+- **ASSEMBLY, PARTS tab:** a part you are looking at but haven't fitted shows its EN. DRAIN / OUTPUT and WEIGHT
+  against the fitted one (`218 (+40)`, orange when worse). The AC box's totals (EN. SPARE, LEGS LOAD, ARM LOAD,
+  AP) show the AC **as it would be with that part on**, each with how far it moves, and the last line says
+  `IF EQUIPPED: READY FOR SORTIE` or what would stop it (`IF EQUIPPED: TOO HEAVY`, `CAN'T GO ON WITH THESE PARTS`).
+  Worked out on a copy of the garage (`acr_gen1_garage_fit`); nothing is fitted until A, as before.
+- **ASSEMBLY: Start / T = AC TEST** straight away (same check as GARAGE > AC TEST; back in ASSEMBLY after). Not in a
+  Rogue Arena run's garage. "START/T: TEST FIGHT" sits at the top of the AC box.
+- **Details window (Y) in the shop** now sets the part against the one fitted in that slot (the left shoulder for
+  back units), as ASSEMBLY's already did; both now show the difference beside each number (`+132`) and name the
+  part compared (`VS HD-GRY-NX`).
+- **Shop: X sorts the list**: LIST ORDER, PRICE LOW, PRICE HIGH, LIGHTEST, NAME A-Z, and (BUY only) CAN AFFORD,
+  which hides what the credits don't cover. Shown top right as `X SORT: ...`; not saved (opens on LIST ORDER after
+  a restart). Prices over your credits show orange in BUY. The part panel shows `NOW: <fitted part>`.
+- **BUILDS: Start / T loads the build under the cursor at once**, and the window opens on the build the AC came
+  from (docs/BUILDS.md).
+- Main.c: Start / T reach the garage as `GA_START` only while a garage page (not the hangar menu) is open;
+  `ACR_KEYS` takes `start`.
+
+**Way back.** Revert this PR. Nothing in the save changed. The pieces: `GA_START` (garage.h, main.c's mode-0
+input and `script_action`), `shop_sort` / `shop_cmp` / `cat_fitted` and the preview block in
+`assembly_parts_tab` (garage.c), `bld_open(ui, d)` and the `GA_START` case (garage_builds.inc).
+
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
