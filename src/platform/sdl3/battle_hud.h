@@ -116,6 +116,12 @@ void battle_hud_text(float hud_w, int frame, int anchor, float x, float y, const
  * WIN, LOSE, DRAW, TIME UP. y is the top, PS1 screen lines. */
 enum { BATTLE_HUD_WIN, BATTLE_HUD_LOSE, BATTLE_HUD_DRAW, BATTLE_HUD_TIME_UP };
 void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8_t g, uint8_t b);
+/* The end of a fight, dressed up (docs/CHANGELOG.md, 2026-12-17 "End banner"):
+ * a dark band opens across the view at HUD y (480 grid), `h` tall, a line
+ * shoots in along its top and bottom, a flash, and `text` (may be NULL: the
+ * band alone, behind the disc's WIN / LOSE) closes in from wide-spaced
+ * letters. `t_ms` since the fight ended. ACR_NO_FLAIR=1: nothing drawn. */
+void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b);
 /* The round's start, big and green in the middle: READY (ready = 1), else GO. */
 void battle_hud_start_word(float hud_w, int frame, int ready);
 

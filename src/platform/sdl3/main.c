@@ -11415,9 +11415,22 @@ int main(int argc, char **argv) {
                 fight_intro_draw(g_vw, intro_t_ + (float)ACR_GEN1_INTRO_MS, &ic_);
             } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS && !(g_rogue_fight == 6 && g_title_movie))
                 battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);
+            /* The end banner (docs/CHANGELOG.md, 2026-12-17): since the fight ended. */
+            static Uint64 s_end_t0;
+            if (!round_over) s_end_t0 = 0;
+            else if (!s_end_t0) s_end_t0 = SDL_GetTicks();
+            const int end_ms_ = round_over ? (int)SDL_min(SDL_GetTicks() - s_end_t0, (Uint64)600000) : -1;
+            /* A mission of ours or the disc's, flown alone or split: its result over the fade to black. */
+            if (round_over && g_rogue_fight == 3 && !g_party && !fcam_hides_hud() &&
+                (battle.mission.result == ACR_GEN1_MISSION_DONE || battle.mission.result == ACR_GEN1_MISSION_FAILED)) {
+                const int ok_ = battle.mission.result == ACR_GEN1_MISSION_DONE;
+                battle_hud_end_banner(g_vw, 176, 64, ok_ ? "MISSION ACCOMPLISHED" : "MISSION FAILED", end_ms_,
+                                      ok_ ? 120 : 255, ok_ ? 230 : 80, ok_ ? 255 : 60);
+            }
             /* Round over: each player's own result in their own view. */
             if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6 && !fcam_hides_hud()) {   /* (missions: no words, the fade to black instead; the title's films, a replay: none) */
                 const int won = round_result == 1 + acr_gen1_battle_team(&battle, view), draw = round_result == 3;
+                battle_hud_end_banner(g_vw, 128, 148, NULL, end_ms_, draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
                 battle_hud_word(g_vw, g_hud_frame, draw ? BATTLE_HUD_DRAW : won ? BATTLE_HUD_WIN : BATTLE_HUD_LOSE, 70,
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
             } else if (round_over && g_party) {

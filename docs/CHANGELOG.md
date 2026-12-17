@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
+
+**Now.** `battle_hud_end_banner` (`src/platform/sdl3/battle_hud.{h,c}`), called from the round-over HUD in `main.c`:
+- A mission flown alone or split screen (not a big match, which keeps its own words): as the fade to black
+  starts, a dark band opens across the view, a line shoots in along its top and bottom, a flash, and
+  MISSION ACCOMPLISHED (blue) or MISSION FAILED (red) closes in from wide-spaced letters. It fades with the screen.
+- Arena / versus / Rogue: the same band, lines and flash behind the disc's WIN / LOSE / DRAW word.
+- Drawn only; the fight, its timing, replays and online play are untouched.
+
+**Way back.** `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: Briefing flair (pages type themselves out, pictures scan in)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The briefing screens' share.
