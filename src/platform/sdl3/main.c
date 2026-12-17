@@ -77,6 +77,7 @@
 #include "../../net/acr_replay.h"
 #include "../../net/acr_emblem_wire.h"
 #include "mail.h"
+#include "career.h"
 #include "results.h"
 #include "raven_news.h"
 #include "ai_pilot.h"
@@ -1397,6 +1398,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
+#define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 #define MODE_TITLE      35   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
 static int g_ai_mode = 0;
@@ -3822,6 +3824,8 @@ int main(int argc, char **argv) {
     SDL_zero(slui);
     mail_ui mui;
     SDL_zero(mui);
+    career_ui crui;
+    SDL_zero(crui);
     ai_pilot_ui aui;
     SDL_zero(aui);
     ac1wb_ui wbui;   /* the AC1 workbench (one hub only: refused in two hubs) */
@@ -4673,6 +4677,13 @@ int main(int argc, char **argv) {
                 if (mail_input(&mui, ga)) mode = 0;
                 continue;
             }
+            if (mode == MODE_CAREER) {   /* MISSION > PILOT CAREER */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (career_input(&crui, ga)) mode = 0;
+                continue;
+            }
             if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] GARAGE > GEN 2 GARAGE */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
@@ -5503,6 +5514,7 @@ int main(int argc, char **argv) {
                     autowin_at = 0;
                     const int arena_ = hub_coop == 2;
                     const hub_coop_setup *cs_ = hub_coop_mine ? &hub_mine : &hub_theirs;
+                    career_fight_facts(battle.f[me_].ap, battle.f[me_].ap_max);
                     const int bonus_ = (battle.mission.flags & ACR_GEN1_MISSION_BONUS) != 0;
                     int to_ = 0;
                     char note_[96] = "";
@@ -5560,6 +5572,7 @@ int main(int argc, char **argv) {
             if (!hub_coop && !(onf && onf->online) && (rogue_give_up || rogue_done || autowin)) {
                 autowin_at = 0;
                 const int res_ = autowin ? (SDL_strcmp(auto_, "lose") ? 1 : 2) : rogue_give_up || !round_over ? 2 : round_result;
+                career_fight_facts(battle.f[0].ap, battle.f[0].ap_max);   /* the pilot career's AP left (career.h) */
                 if (autowin) ai_pilot_fight_forced_end(res_);   /* testing (ACR_AIPILOT_TEST): the switch's result counts */
                 const int was_arena_ = g_rogue_fight == 2, was_mission_ = g_rogue_fight == 3;
                 /* Split screen co-op: each player's own result on their own
@@ -6713,6 +6726,11 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (mode == MODE_CAREER) {
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            if (career_input(&crui, d)) mode = 0;
+        }
         if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -6768,6 +6786,14 @@ int main(int argc, char **argv) {
             acr_render_begin(pw, ph, 18, 22, 28);
             g_screen_pw = pw; g_screen_ph = ph;   /* the Community Arena thread's AC pictures */
             mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_CAREER) {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            career_draw(&crui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
@@ -6924,6 +6950,7 @@ int main(int argc, char **argv) {
                 else g_training_go = 1;
             }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
+            if (gcmd == GC_CAREER) { career_open(&crui, g_hangar.pilot_name); mode = MODE_CAREER; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
             if (gcmd == GC_GEN2_GARAGE) {   /* [Gen2] B2: one player, on this PC only (its own save) */
                 char why_[200];

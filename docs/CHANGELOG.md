@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Pilot career page (MISSION > PILOT CAREER): lifetime record, sortie log, titles
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 3, a pilot career page with
+lifetime stats, a kill log, mission grades and titles such as "DESERT FOX".
+
+**Now.** See docs/CAREER.md.
+- Hub MISSION column, last row PILOT CAREER: RECORD, SORTIE LOG (newest 40) and TITLES (20, A wears one).
+- Missions, every arena and the Rogue Arena book each sortie into `career.txt` (progress folder, kept across NEW
+  GAME / LOAD). A new title sends a RAVEN NET notice. Cleared, graded
+  missions (mission grades) mark the log's GR column and count for PERFECTIONIST via `career_grade()` in missions.c.
+- `ACR_NO_CAREER=1` books nothing (key scripts).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
 ## 2026-12-17: More boss AC showdowns (C63-C66)
 
 **Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: "add 3-4

@@ -1,4 +1,5 @@
 #include "arena.h"
+#include "career.h"
 #include "pref_path.h"
 #include "partner_gate.h"
 #include "emblem.h"
@@ -1861,6 +1862,7 @@ int arena_fight_over(int result) {
         A.v.pay.rematch = A.v.comm_was_beaten;
         acr_gen1_community_book(&A.crec, comm_code(A.v.fight_disc), result == 1);
         comm_save();
+        career_arena("COMMUNITY ARENA", A.v.pay_foe, result == 1, 0, 0);   /* the pilot career (career.h) */
         A.v.arena = A.v.fight_arena;
         A.v.screen = AS_RESULT;
         A.v.rcur = 0;
@@ -1881,6 +1883,7 @@ int arena_fight_over(int result) {
         if (booked && A.v.pay.won && A.v.pay.money) A.v.pay.money = (uint32_t)gen2_garage_pay((long)A.v.pay.money);
     } else if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
     save();
+    career_arena(section_title(A.v.fight_arena, 0), A.v.pay_foe, result == 1, 0, A.v.fight_rank == 1);   /* the pilot career */
     A.v.arena = A.v.fight_arena;
     A.v.screen = AS_RESULT;
     A.v.rcur = 0;

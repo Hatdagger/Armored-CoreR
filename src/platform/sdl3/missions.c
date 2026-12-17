@@ -1,4 +1,5 @@
 #include "missions.h"
+#include "career.h"
 #include "partner_gate.h"
 #include "ui_style.h"
 
@@ -927,6 +928,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         SDL_Log("missions: %s won: the Final Mission starts at once", m->id);
         return 0;
     }
+    char career_letter = 0;   /* the grade for the pilot career (career_grade), set below */
     if ((slot < 0 || acr_gen1_moa_has_report(slot)) && !m->training) {   /* (the training: no bill, no pay) */
         const int32_t price = M.h && M.cat ? acr_gen1_mission_ac_price(M.h, M.cat) : 0;
         const int32_t repair = acr_gen1_mission_repair_cost(ap_max, ap_left, price);
@@ -945,6 +947,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
             M.gr_ap = ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0;
             M.gr_secs = g_tally_secs; M.gr_enemies = g_tally_enemies; M.gr_downed = g_tally_downed;
             if (success) grade_pay = M.gr.pay_grade + M.gr.pay_hidden;
+            if (success && M.gr.grade > ACR_GEN1_GRADE_NONE) career_letter = acr_gen1_grade_letter(M.gr.grade)[0];
             SDL_Log("missions: %s graded %s (score %d: AP %d time %d [%ds, par %d] enemies %d [%d/%d] ammo %d hidden %d [%d of %d]), +%d C",
                     m->id, acr_gen1_grade_letter(M.gr.grade), M.gr.score, M.gr.part[0], M.gr.part[1], g_tally_secs, (int)M.gr.par,
                     M.gr.part[2], g_tally_downed, g_tally_enemies, M.gr.part[3], M.gr.part[4], M.gr.met_count, M.gr_hids, (int)grade_pay);
@@ -952,6 +955,11 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay + grade_pay,
                                          ammo_cost, repair, 0);
     }
+    if (!m->training)   /* the pilot career (career.h): the training isn't a sortie */
+        career_mission(m->id, m->name, success, g_together, g_kills,
+                       ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 101, g_time_ms, m->dust, bonus);
+    if (!m->training && career_letter)   /* mission grades -> the career (PERFECTIONIST: 5 S grades) */
+        career_grade(m->id, career_letter);
     g_kills = 0;
     g_tally_secs = g_tally_enemies = g_tally_downed = 0;
     /* The online standings: missions shipped with the game only
