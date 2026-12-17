@@ -72,7 +72,7 @@ units, an ace whose wingmen come for payback (`destroyed` trigger), a survival h
 defence (`defend` + `wave`) and a bounty run paid by the kill. New maps for our missions: PP 51 end to end, 58, 59, 63
 and Master of Arena 12. Each was flown headless (every unit made, triggers firing, the win reached with
 `ACR_UNITS_DOWN_EVERY`; C49's clock win with a shortened copy). Not owner-played yet. **Way back:** delete the eight
-files `data/missions/acr/c44-*.toml` .. `c51-*.toml` and put `test_gen1_mspec.c`'s count back to 40; nothing else
+files `data/missions/acr/c44-*.toml` .. `c51-*.toml` and take 8 off `test_gen1_mspec.c`'s count; nothing else
 uses them.
 
 Only C10, C20 and C37 have a clock (8:00), and C45 (6:00, 2026-12-17), the jobs that are a race: flyers heading for a hangar, a wreck to
@@ -273,6 +273,11 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     - Keys and doors (2026-12-10): when `"key", k, 0, 0, 0` (key line k, from 1, picked up: spec flag `key<k-1>`);
       do `"open", area, ...` (door game areas, as in the map's gimmicks.txt: unlocked with the pieces that move with
       them, spec action `unlock` with `"pieces"`; they open when run into; line "Door unlocked.").
+  - When `"lesson", n, 0, 0, 0` (2026-12-17, 1-8): the training overlay reached lesson flag n (spec flag
+    `lesson<n>`, raised from outside by `acr_gen1_mspec_set_flag`). Only the training raises them.
+  - `training = true` (2026-12-17): the new-player training (T1, `c0-training.toml`): not listed in MISSION SELECT
+    (the hub's MISSION > TRAINING flies it), no report, pay or bill, and the lesson overlay runs over it
+    ([../TRAINING.md](../TRAINING.md)). Built-in files are found by their `c<number>` name: T1 is `c0`.
   - `key = [x, y, z]` (up to 4, game axes as `start_at`): drawn as the import's option part 00, spinning, until you
     fly within 700 of it on x/z (event `k<n>`: flag `key<n>`, line "Key picked up."). `lock = [area, ...]` (up to
     16): those doors and the pieces moving with them are locked at load (spec action `lock`); run into one and it

@@ -15,8 +15,52 @@ C51 Bounty Gauntlet (5 rounds, 2,500 per kill). Details in docs/missions/CUSTOM.
 missions and checks each new one's keys.
 
 **Way back.** Delete `data/missions/acr/c44-*.toml` to `c51-*.toml`, the rows and paragraph in CUSTOM.md, and set the
-test's count back to 40 (drop its C44-C51 lines and the C45 clock line).
+test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
+## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
+
+**Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
+game better ... merge it all": an optional, skippable training covering movement, boosting, lock-on, weapons and
+energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time hints in the hub menus.
+
+**Now.** See docs/TRAINING.md.
+- Hub: MISSION > TRAINING (last row) flies `data/missions/acr/c0-training.toml` (T1, `training = true`) with the
+  lesson box (`src/platform/sdl3/tutorial.c`). Not in MISSION SELECT, no report or pay, booked as cleared.
+- Mission files: `training = true`, and the trigger `["lesson", n, ...]` waiting on spec flag `lesson<n>`
+  (`acr_gen1_mspec_set_flag`). test_gen1_mspec counts 41 built-in files (T1 first).
+- First-time tips over the hub, ASSEMBLY, PARTS SHOP, MISSION SELECT, ARENA and after the training (`tips.txt`).
+  Headless key scripts: set `ACR_NO_TIPS=1`, or add an `ok` after the NEW MAIL one.
+- `controls_pad_label` / `controls_key_label` / `controls_last_device` (controls.h) for prompts.
+- Pause in the training reads LEAVE TRAINING.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
+
+**Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
+ACR Ranker already fights every shared AC against every other (docs/RANKINGS.md); players only saw the result if
+they opened the arena's RANK column.
+
+**Now.**
+- **Rankings mail.** When the game gets a list whose ranks differ from the ones it saw last (on start, a fetch in
+  the background at start and every 30 minutes, or opening ARENA > COMMUNITY), a notice goes in MAIL > COMMUNITY
+  ARENA: your own ACs first ("SALT IN BRUNO'S HOPE TOOK YOUR #3 SPOT. YOUR CHARLIE IS NOW #5", "CLIMBED FROM #5 TO
+  #2"), the top 3 (UP / DOWN / NEW), the biggest moves and new arrivals, and the ranker's latest fights ("DELTA BEAT
+  ALPHA 3-1"). The NEW MAIL pop-up only when one of your ACs moved; otherwise MAIL glows. The same ranks again
+  write nothing. The first time: one "RANKINGS ARE LIVE" notice.
+- **Which ACs are yours:** the code the relay answers a SUBMIT with, and at start `POST /v1/arena/mine` (body
+  `player=<id>`: the save's player id, sent in the body, never the address) answers this player's codes in the list.
+  Kept in `community-mine.txt`; the ranks last seen in `community-ranks-seen.txt` (save folder).
+- **Relay:** the ranks upload takes `BOUT CODE_A CODE_B WA WB D` lines (the fights of that run); it keeps the
+  newest 30 (a pair once) and `/v1/community` lists up to 12 as `#bout` lines after the `#rank` lines (older games
+  skip them). Deployed by the Relay deploy workflow on merge.
+- **ACR Ranker:** sends this run's fights with the ranks, and when left open it runs again every 30 minutes
+  ("LEFT OPEN: NEXT RUN IN 29:12"), so new entries get ranked and the mail goes out without anyone pressing A.
+- Code: `src/gen1/acr_gen1_rank_news.{h,c}` (the notice, the snapshot, your codes; tests in
+  `tests/test_gen1_community.c`), `arena.c` (`arena_comm_online` / `arena_comm_idle` / `arena_comm_mine_add`),
+  `mail.c` (`mail_community_news`, saved as `cnews` records that older games skip), `ranker.c`, `relay/worker.js`.
+
+**Way back.** Revert this change. Older games and an older relay ignore what the other side adds (`#bout` lines,
+`BOUT` lines, `cnews` records); the two new files in the save folder can be deleted.
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue
@@ -37,6 +81,28 @@ match (host-run) engine already takes 16 ACs and co-op missions for 2-4 players 
 - Co-op missions for 4 were already in (MODE `CO-OP Cnn`, PLAYERS 2-4); unchanged.
 
 **Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 5).
+## 2026-12-17: [Gen2] Feel pass, part 3: AC2 Ravens' blade, shield and extension moves, full missile and cannon rules
+
+**Why.** Roadmap step 5 (feel pass), finishing the port of AC2's arena AI (part 2 left out the special moves, the
+extensions, missiles in full and the cannons that fire standing).
+
+**Now.** Behind `ACR_GEN2` only, for Ravens flown by AC2's own AI (AC2 ARENA, GEN 2 TEST on BALANCED):
+- **Blade** (SLUS_200.14 `0x133A40`): a lunge (forward + blade) once the target has sat within 50 m, 25 deg and 5 m of
+  height for the pilot's frames with the energy to spare; the jump slash from 40-300 m for the pilots who have it.
+- **Shield** (`0x133E70`): raised when a shot comes in or a bladed AC is close and facing it, with 40 % energy;
+  dropped at 20 % energy, or 30 frames after the threat has gone. Replaces ACR's own shield rule for these Ravens.
+- **Extensions** (`0x134368`): the AI presses L3 by the extension's plan (back booster away from a blade swing,
+  radar on after a second, interceptor against EWM-FIN-B00). ACR has no AC2 extensions yet, so nothing happens.
+- **Missiles** in full (`0x137790`): fire at once, then wait for one more lock each time, up to the most seen.
+- **Back cannons** (`0x137A90` / `0x137D68`): four-legged and caterpillar ACs fire them standing, like a gun; others
+  as before (the 10 m area margin now as in the game).
+- All of it checked against the game's own code in an emulator (`tools/gen2/emu_ai.py`: 18,500 cases, all equal).
+- acr-import writes `ai_left_kind`, `ai_arms_type`, `ai_ext_kind` into each AC2 `build.toml`, and each weapon's
+  `gen2_weapon_row` now reaches the battle (`acr_gen1_weapon.gen2_row`). An import from before works (blade or
+  shield from the parts it has; no extension plan); RE-IMPORT DISC for AC2 gets the rest.
+
+**Way back.** Revert this change: the AI falls back to part 2 (no special moves, no extension presses, the simple
+missile rule), and the shield goes back to ACR's rule.
 ## 2026-12-15: [Gen2] Feel pass, part 2: AC2 Ravens fly on AC2's own arena AI
 
 **Why.** Roadmap step 5 (feel pass): an arena Raven should fight the way it does in Armored Core 2. Until now its

@@ -2395,9 +2395,13 @@ int main(void) {
          * (owner's play-test, 2026-12-10: dropped). C35 Thirty ACs (2026-12-12); C36 Uplink:
          * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions).
          * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
-        /* C39-C43 (2026-12-15): AC pairs and squads of three; C44-C51 (2026-12-17): ambush, race,
-         * uplink, 4-on-4, ace, survival, defence and bounty missions */
-        EXPECT(acr_gen1_custom_count() == 48);
+        /* C39-C43 (2026-12-15): AC pairs and squads of three; T1 Training (2026-12-17, c0-training.toml,
+         * first by its file number): the new-player training, its targets brought in by "lesson" triggers */
+        EXPECT(acr_gen1_custom_count() == 49);   /* + C44-C51 (2026-12-17) */
+        EXPECT(acr_gen1_custom_get(0, &c) && !strcmp(c.id, "T1") && c.training && c.trigs == 4 &&
+               c.trig[0].when == ACR_GEN1_TRIG_LESSON && c.trig[0].v[0] == 1 && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.flags == 2 && !strcmp(spec.flag[0], "lesson1"));
+        /* C44-C51 (2026-12-17): ambush, race, uplink, 4-on-4, ace, survival, defence and bounty missions */
         EXPECT(acr_gen1_custom_find("C44", &c) && c.map == 176 && c.trigs == 7 && acr_gen1_pset_has(&c.later, 60));
         EXPECT(acr_gen1_custom_find("C45", &c) && c.map == 51 && c.capture_on && c.targets == 4);
         EXPECT(acr_gen1_custom_find("C46", &c) && c.map == 63 && c.uplink_on && acr_gen1_pset_has(&c.defend, 50));
@@ -2411,7 +2415,7 @@ int main(void) {
                c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
                acr_gen1_pset_has(&c.wave[0], 80));
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
-        for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
+        for (int i = 1, n = 0; i < acr_gen1_custom_count(); ++i) {   /* (0: T1 Training) */
             char want[16];
             do ++n; while (n == 8 || n == 17 || n == 21);
             snprintf(want, sizeof want, "C%d", n);
