@@ -425,7 +425,7 @@ static void messages(const battle_hud_state *s) {
 }
 
 /* Piece 7 (0x117D80): MISSION TIME, MM:SS in the middle digits. */
-static void clock(const battle_hud_state *s, col c) {
+static void mission_clock(const battle_hud_state *s, col c) {
     const int secs = (s->time_ms + 999) / 1000;
     char line[8];
     SDL_snprintf(line, sizeof line, "%02d", secs / 60 % 100);
@@ -559,7 +559,7 @@ void battle_hud_gen2_draw(const battle_hud_state *s, float hud_w, int frame) {
     energy(s, maker, c);
     weapons(s);
     messages(s);
-    if (s->time_ms >= 0) clock(s, c);
+    if (s->time_ms >= 0) mission_clock(s, c);
     heat(s, maker, c);
     speed(s, maker, c);
     over_boost(s, frame);
