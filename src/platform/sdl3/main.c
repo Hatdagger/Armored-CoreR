@@ -4405,7 +4405,9 @@ int main(int argc, char **argv) {
         /* Mission maps: their units join the fight (team 1, with the target AC; \
          * map 12's friendly units team 0, with the player). */                 \
         demo_units_use_custom(g_rogue_fight == 3 && missions_custom() ? missions_fly_id() : NULL); \
-        demo_units_join(&g_units, g_import_dir, g_stage_on && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo())) \
+        /* (our own big-match arenas 181, 182 are kitbash maps but no mission: plain fights) */ \
+        demo_units_join(&g_units, g_import_dir, g_stage_on && !stage_list_own_arena(g_stage_id) &&                       \
+                        (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo()))       \
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
         mission_hidden_parts(&battle);                                                    \

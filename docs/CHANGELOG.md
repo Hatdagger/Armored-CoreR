@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Big-match arenas (maps 181 Atoll Twelve, 182 Crossfire Quay)
+
+**Why.** Owner, 2026-12-17: "new and interesting arenas with increased player counts in mind".
+
+**Now.** Two arenas of our own, built at import time from AC1 map tiles (recipes `data/maps/acr/k181-*.toml`,
+`k182-*.toml`), sized for 8 to 16 ACs, their starts a ring clear of cover for teams and free-for-all. They are in
+the versus stage pickers (`stage_list_versus` 22 -> 24, `NET_MENU_STAGES` 24), not in the ranked Arena list. A fight
+on them starts no mission (`stage_list_own_arena`). Online: both players need this version (the stage list grew).
+Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Remove 181, 182 from `stage_list_versus` (counts back to 22), or revert the merge commit
+(`git revert -m 1 <merge>`). Built `stages/181`, `stages/182` folders stay in imports, unused.
 ## 2026-12-17: Warning lights on tall structures (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the map ambience slice.
