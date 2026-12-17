@@ -143,6 +143,8 @@ static int g_part_args;                   /* parts were given on the command lin
 #include "acr_import.h"
 #include "disc_pick.h"
 #include "emblem.h"
+#include "title.h"
+#include "stage_list.h"
 #include "tutorial.h"
 #include "../../render/acr_render.h"
 #include "../../render/acr_light.h"
@@ -1391,6 +1393,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
+#define MODE_TITLE      35   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
 static acr_gen1_ai_profile g_rogue_prof;
@@ -1413,6 +1416,15 @@ static int g_down_at[ACR_GEN1_MAX_FIGHTERS], g_downs;
 #define LOCAL_N() (g_rogue_fight == 4 && !g_net ? g_rogue_local : 2)
 static int g_spar_go = 0;                /* GARAGE > AI PILOT > SPAR: FIGHT was pressed (ai_pilot.h) */
 static int g_spar_back = MODE_AIPILOT;   /* where SPAR's fight goes back to: AI PILOT, or the AC1 workbench's TEST FIGHT */
+/* The title screen's films (title.h, docs/TITLE.md): g_rogue_fight 6 is a
+ * demo (g_title_movie 0) or the intro movie (1), two disc arena ACs both
+ * flown by their own pilots, booked nowhere. */
+static int g_title_go = 0;               /* 1: start a demo, 2: start the intro movie (next frame) */
+static int g_title_movie = 0;            /* the film on now is the movie */
+static int g_title_quit = 0;             /* a press during the film: back to the title */
+static Uint64 g_title_film_ms = 0;       /* when the film started (after its loading card) */
+static char g_title_name[2][48];         /* the two ACs' names, for the overlay */
+static uint16_t g_title_opts[2];         /* their option parts */
 static int g_ac1_picking = 0;            /* the AC1 workbench opened the file picker for the AC1 disc */
 /* AC1 workbench (owner, 2026-12-04): Nine-Ball, Hustler One's AC, fires its
  * WG-XP2000 pulse rifle with WG-HG512's stun (impact 4) and a tick sooner
@@ -3220,14 +3232,14 @@ static garage_action script_action(void) {
     if (!script_read) { script = SDL_getenv("ACR_KEYS"); script_read = 1; }
     if (!script || !*script || SDL_GetTicks() < wait_until) return GA_NONE;
     garage_action a = GA_NONE;
-    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info", "extra" };
+    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info", "extra", "start" };
     if (g_script_only >= 0 && SDL_strncmp(script, "wait", 4) && (*script == '2') != g_script_only)
         return GA_NONE;   /* the other player's: on their frame */
     g_script_who = 0;
     if (*script == '2') { g_script_who = 1; ++script; }   /* "2ok": player 2's (split screen) */
     if (!SDL_strncmp(script, "wait", 4)) wait_until = SDL_GetTicks() + 500;
     else
-        for (int k = 1; k < 11; ++k)
+        for (int k = 1; k < 12; ++k)
             if (!SDL_strncmp(script, k_names[k], SDL_strlen(k_names[k]))) { a = (garage_action)k; break; }
     script = SDL_strchr(script, ',');
     if (script) ++script;
@@ -4311,6 +4323,20 @@ int main(int argc, char **argv) {
         mode = MODE_ARENA;
         g_rank_go = 1;
     }
+    /* The title screen (title.h, docs/TITLE.md): at start, the intro movie
+     * and then the title, unless a test or the command line starts somewhere
+     * else. Key scripts (ACR_KEYS) start at the hub as before (ACR_TITLE=1
+     * gives them the title too); ACR_NO_TITLE=1 skips it. */
+    title_set_dir(dir);
+    title_set_fights_ok(arena_coop_count() >= 2);
+    if (mode == 0 && g_settings.title_screen && !g_direct_test && !g_rank && !g_split_session && !SDL_getenv("ACR_NO_TITLE") &&
+        (!SDL_getenv("ACR_KEYS") || SDL_getenv("ACR_TITLE")) && !SDL_getenv("ACR_MISSION")) {
+        mode = MODE_TITLE;
+        title_open(SDL_GetTicks(), 0);
+        if (g_settings.title_screen == 2 && arena_coop_count() >= 2 && !SDL_getenv("ACR_TITLE_NO_MOVIE")) g_title_go = 2;
+        if (SDL_getenv("ACR_TITLE_DEMO")) g_title_go = 1;   /* testing: the demo straight away */
+        SDL_Log("title: %s", g_title_go == 2 ? "the intro movie, then the title" : g_title_go ? "a demo" : "the title screen");
+    }
     while (running) {
         net_emblems_tick(net, party, net_info.local);   /* the players' emblems online (2026-12-15) */
         /* Android: split screen stacked on one screen turns the tablet upright (split_android.h) */
@@ -4323,7 +4349,9 @@ int main(int argc, char **argv) {
             g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
                          : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* the arena opponent's own */
                          : g_rogue_fight == 5 ? ai_pilot_spar_options()   /* SPAR: the AI build's */
+                         : g_rogue_fight == 6 ? g_title_opts[1]           /* the title's films: their own (title.h) */
                          : g_options[0];
+            if (g_rogue_fight == 6) g_options[0] = g_title_opts[0];
         }
         SDL_Event e;
         garage_command gcmd = GC_NONE;
@@ -4562,6 +4590,23 @@ int main(int argc, char **argv) {
             if (result_locked && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                                   e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN))
                 continue;   /* the result screen's first 2 seconds: presses ignored */
+            {   /* The title screen and its films (title.h): a button, key, click or tap */
+                const int press_ = (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                                   (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which != SDL_TOUCH_MOUSEID) ||
+                                   e.type == SDL_EVENT_FINGER_DOWN;
+                if (mode == MODE_TITLE) {
+                    if (press_ && title_press(SDL_GetTicks()) == TITLE_GO_HUB) {
+                        mode = 0; gui.screen = 0;
+                        sfx_ui(SFX_UI_OK);
+                        SDL_Log("title: START, to the hub");
+                    }
+                    continue;
+                }
+                if (mode == MODE_FIGHT && g_rogue_fight == 6) {   /* a demo or the movie: any press leaves it */
+                    if (press_) g_title_quit = 1;
+                    continue;
+                }
+            }
             if (mode == 0 && e.type == SDL_EVENT_DROP_FILE && e.drop.data && garage_emblem_open(&gui)) {
                 if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_autosave();   /* a PNG dropped on EMBLEM */
                 continue;
@@ -4845,6 +4890,15 @@ int main(int argc, char **argv) {
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                /* Start / T: the garage's own extra button (ASSEMBLY's test
+                 * fight, BUILDS' quick load; docs/CHANGELOG.md 2026-12-17) */
+                const int start_press = (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_T) ||
+                                        (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_START);
+                if (start_press && !vpick.open && gui.screen != 0) {
+                    const garage_command c = garage_input(&gui, &gdata, GA_START);
+                    if (c != GC_NONE) gcmd = c;
+                    continue;
+                }
                 if (vpick.open) {   /* the VERSUS picker / waiting box takes the input */
                     const vs_pick_result r_ = vs_pick_input(&vpick, ga);
                     if (r_ != VP_NONE) vpick_res = r_;
@@ -5318,6 +5372,15 @@ int main(int argc, char **argv) {
         if (mode == 1 && g_rogue_fight && !g_party) {   /* (a big match's co-op mission: no sortie to settle; Esc leaves) */
             if (round_over && !rogue_over_at) rogue_over_at = SDL_GetTicks();
             if (round_over && SDL_GetTicks() - rogue_over_at > (g_rogue_fight == 3 ? MISSION_END_MS : 4000)) rogue_done = 1;
+            if (g_rogue_fight == 6 && script_action() == GA_OK) g_title_quit = 1;   /* key scripts (ACR_TITLE=1) */
+            if (g_rogue_fight == 6 && !g_title_film_ms && !ui_transition_holding(SDL_GetTicks()))
+                g_title_film_ms = SDL_GetTicks();   /* the film's clock starts once its loading card is down */
+            if (g_rogue_fight == 6) {   /* the title's films (title.h): a press, the end of the film; the movie runs on past a KO */
+                if (g_title_movie && round_over && !g_title_quit) rogue_done = 0;
+                if (g_title_quit || (g_title_film_ms &&
+                                     SDL_GetTicks() - g_title_film_ms > (Uint64)(g_title_movie ? TITLE_MOVIE_MS : TITLE_DEMO_MS)))
+                    rogue_done = 1;
+            }
             /* Testing aid: ACR_ROGUE_AUTOWIN=1 counts every menu fight (Rogue
              * Arena, Arena, missions) as won a moment after it starts
              * (headless screen tests); =lose as lost. ACR_AUTOEND_MS sets the
@@ -5538,6 +5601,8 @@ int main(int argc, char **argv) {
                     g_rogue_local = 2;
                     g_rogue_ffa = 0;
                     pads_close_extra(pads);
+                } else if (g_rogue_fight == 6) {   /* the title's films: nothing booked, back to the title */
+                    SDL_Log("title: the %s ended (%s)", g_title_movie ? "movie" : "demo", g_title_quit ? "a press" : "its end");
                 } else if (g_rogue_fight == 5) {   /* SPAR: a line on the SPAR page, nothing booked */
                     if (g_spar_back == MODE_AC1WB) ac1wb_test_over(&wbui, res_);   /* the AC1 workbench's TEST FIGHT */
                     else ai_pilot_spar_over(&aui, res_);
@@ -5555,14 +5620,17 @@ int main(int argc, char **argv) {
                     }
                 }
                 g_team1_from = 2;
-                const int was_spar_ = g_rogue_fight == 5;
+                const int was_spar_ = g_rogue_fight == 5, was_title_ = g_rogue_fight == 6;
+                const int title_logo_up_ = was_title_ && g_title_movie && !g_title_quit;   /* the movie ran to its logo */
                 g_rogue_fight = 0;
+                g_title_movie = 0; g_title_quit = 0; g_title_film_ms = 0;
                 g_gen2_arena = 0;   /* [Gen2] */
                 g_round_start_ms = ROUND_MS; g_round_clock = 1;
                 g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                 g_paint_on[0] = g_paint_on[1] = 0;
                 rogue_over_at = 0;
-                mode = was_spar_ ? g_spar_back : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
+                mode = was_title_ ? MODE_TITLE : was_spar_ ? g_spar_back : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
+                if (was_title_) { title_open(SDL_GetTicks(), title_logo_up_); g_options[0] = g_options[1] = g_hangar.options; }
                 if (g_split_session && g_split_left[0]) {
                     /* The picker left (the fight ran on their save): both back to their hubs. */
                     g_split_coop = 0;
@@ -5572,7 +5640,7 @@ int main(int argc, char **argv) {
                     g_split_coop = 0;                           /* the partner left: the picker went on alone */
                     g_split_left[1] = 0;
                 }
-                if (was_arena_ || was_mission_ || was_spar_) {   /* the garage's own AC again (paint off) */
+                if (was_arena_ || was_mission_ || was_spar_ || was_title_) {   /* the garage's own AC again (paint off) */
                     int f_[SLOT_COUNT];
                     hangar_parts(f_);
                     LOAD_PLAYER_BUILD(f_);
@@ -5863,6 +5931,94 @@ int main(int argc, char **argv) {
                 prevs[0] = *P; prevs[1] = *T;
                 last = SDL_GetTicksNS();
                 rogue_over_at = give_up_until = 0;
+                mode = 1;
+            }
+        }
+        if (mode == MODE_TITLE) {   /* the title screen (title.h): idle, a demo or the movie */
+            if (pad_direction(pads[0], SDL_GetTicks()) != GA_NONE) title_poke(SDL_GetTicks());
+            const garage_action ts_a_ = script_action();
+            if (ts_a_ == GA_OK && title_press(SDL_GetTicks()) == TITLE_GO_HUB) {   /* key scripts (ACR_TITLE=1) */
+                mode = 0; gui.screen = 0;
+                SDL_Log("title: START, to the hub");
+            }
+            const title_command tc_ = title_tick(SDL_GetTicks());
+            if (tc_ == TITLE_GO_DEMO) g_title_go = 1;
+            if (tc_ == TITLE_GO_MOVIE) g_title_go = 2;
+        }
+        if (g_title_go) {
+            /* A demo or the intro movie: two of the disc's arena opponents,
+             * picked at random, on a random arena stage, each flown by its own
+             * pilot with its own colours and option parts (g_autopilot: the
+             * player's side flown by the AI too). g_rogue_fight 6 is booked
+             * nowhere and goes back to the title. */
+            const int film_ = g_title_go;
+            g_title_go = 0;
+            rogue_fight fa_, fb_;
+            uint16_t oa_ = 0, ob_ = 0;
+            int ok_ = 0;
+            const int n_ = arena_coop_count();
+            for (int try_ = 0; try_ < 8 && !ok_ && n_ >= 2; ++try_) {
+                int ia_ = SDL_rand(n_), ib_ = SDL_rand(n_ - 1);
+                if (ib_ >= ia_) ++ib_;
+                int aa_, ra_, ab_, rb_;
+                ok_ = arena_coop_at(ia_, &aa_, &ra_, NULL, 0) && arena_coop_at(ib_, &ab_, &rb_, NULL, 0) &&
+                      arena_coop_foe(aa_, ra_, &fa_, &oa_) && arena_coop_foe(ab_, rb_, &fb_, &ob_);
+            }
+            int stages_[STAGE_LIST_FIGHT_N], sn_ = 0;
+            for (int i_ = 0; i_ < STAGE_LIST_FIGHT_N; ++i_)
+                if (stage_list_fight[i_] > 0 && stage_list_have(dir, stage_list_fight[i_])) stages_[sn_++] = stage_list_fight[i_];
+            if (SDL_getenv("ACR_TITLE_STAGE")) { stages_[0] = SDL_atoi(SDL_getenv("ACR_TITLE_STAGE")); sn_ = 1; }   /* testing */
+            if (!ok_ || !sn_) {
+                SDL_Log("title: no %s (the import has too few arena opponents or stages)", film_ == 2 ? "movie" : "demo");
+                if (mode != MODE_TITLE) { mode = MODE_TITLE; title_open(SDL_GetTicks(), 0); }
+            } else {
+                const int stage_ = stages_[SDL_rand(sn_)];
+                memset(g_fight_emblem, 0, sizeof g_fight_emblem);
+                LOAD_PLAYER_BUILD(fa_.parts[1]);
+                memcpy(parts2, fb_.parts[1], sizeof parts2);
+                demo_load(dir, parts2, &ac_data[1], err, sizeof err);
+                g_paint_on[0] = 1; memcpy(g_paint[0], fa_.colours[1], sizeof g_paint[0]);
+                g_paint_on[1] = 1; memcpy(g_paint[1], fb_.colours[1], sizeof g_paint[1]);
+                g_net_paint_on[0] = g_net_paint_on[1] = 0;
+                SDL_strlcpy(g_title_name[0], fa_.name[1], sizeof g_title_name[0]);
+                SDL_strlcpy(g_title_name[1], fb_.name[1], sizeof g_title_name[1]);
+                for (int c_ = 0; c_ < 2; ++c_)
+                    for (char *q_ = g_title_name[c_]; *q_; ++q_) *q_ = (char)SDL_toupper((unsigned char)*q_);
+                g_title_opts[0] = oa_; g_title_opts[1] = ob_;
+                g_options[0] = oa_; g_options[1] = ob_;
+                g_rogue_prof = fb_.ai;
+                g_ai_mode = AI_ROGUE; g_autopilot = 1; two_players = 0;
+                human_plus = 0; g_plus2 = fb_.plus[1];
+                fight_world(0);
+                if (!stage_ready(stage_)) {
+                    demo_stage tmp;
+                    if (demo_stage_load(dir, stage_, &tmp)) {
+                        if (g_stage.ok) demo_stage_free(&g_stage);
+                        g_stage = tmp; g_test_boundary = 0;
+                        g_stage_id = stage_;
+                    }
+                }
+                g_stage_on = stage_ready(stage_);
+                def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
+                g_round_clock = 0;   /* no clock: the film ends itself */
+                g_round_start_ms = ROUND_MS;
+                g_rogue_fight = 6;
+                g_title_movie = film_ == 2;
+                g_title_quit = 0;
+                g_title_film_ms = 0;   /* (set once the loading card is down) */
+                set_rate(&clock, def, g_tick_rate);
+                set_rate(&clock, def2, g_tick_rate);
+                g_intro_arm = 0;   /* the films have their own shots */
+                SETUP_FIGHTERS();
+                {   /* fighter 0 flies on its own pilot too */
+                    acr_gen1_ai_init(&g_ai[0], &fa_.ai, (uint32_t)SDL_rand_bits() | 1u);
+                    acr_gen1_ai_init(&g_ai[1], &fb_.ai, (uint32_t)SDL_rand_bits() | 1u);
+                }
+                prevs[0] = *P; prevs[1] = *T;
+                last = SDL_GetTicksNS();
+                rogue_over_at = give_up_until = 0;
+                SDL_Log("title: %s, %s VS %s on stage %d", g_title_movie ? "the intro movie" : "a demo", g_title_name[0], g_title_name[1],
+                        stage_);
                 mode = 1;
             }
         }
@@ -6564,6 +6720,14 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
             save_loc_draw(&slui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_TITLE) {   /* the title screen (title.h) */
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 0, 0, 0);
+            title_draw(acr_render_hud(0, 0, pw, ph), pw, ph, SDL_GetTicks());
             MENU_PRESENT();
         }
         if (mode == MODE_SETTINGS) {
@@ -9385,6 +9549,63 @@ int main(int argc, char **argv) {
                         for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
                     } else g_intro_had[iv_] = 0;
                 }
+                /* The title's films (title.h): their set shots in place of the
+                 * fight camera, kept clear of the stage as the intro's are. */
+                if (g_rogue_fight == 6 && acr_gen1_battle_fighters(&battle) >= 2) {
+                    static Uint64 film_last_ns;
+                    const Uint64 fnow_ = SDL_GetTicksNS();
+                    const float fdt_ = film_last_ns ? (float)(fnow_ - film_last_ns) / 1e6f : 0.0f;
+                    film_last_ns = fnow_;
+                    const float ft_ = g_title_film_ms ? (float)(SDL_GetTicks() - g_title_film_ms) : 0.0f;
+                    title_cine_scene ts_;
+                    for (int k = 0; k < 2; ++k) {
+                        const acr_gen1_ac *q_ = &battle.f[k].ac, *qp_ = &prevs[k];
+                        float *o_ = k ? ts_.b : ts_.a;
+                        o_[0] = (qp_->sx + (q_->sx - qp_->sx) * a) / 64.0f;
+                        o_[1] = -(qp_->sy + (q_->sy - qp_->sy) * a) / 64.0f;
+                        o_[2] = (qp_->sz + (q_->sz - qp_->sz) * a) / 64.0f;
+                    }
+                    ts_.a_yaw = (float)battle.f[0].ac.syaw * (6.2831853f / 4096.0f);
+                    ts_.b_yaw = (float)battle.f[1].ac.syaw * (6.2831853f / 4096.0f);
+                    {   /* each new shot: the side of the two ACs where the stage leaves the clearer view */
+                        static int side_shot = -1, side_movie = -1;
+                        static float side_pick = 1.0f;
+                        const int si_ = title_cine_shot(ft_, g_title_movie);
+                        if (si_ != side_shot || side_movie != g_title_movie) {
+                            side_shot = si_; side_movie = g_title_movie;
+                            int best_ = -1;
+                            for (int sd_ = 0; sd_ < 2; ++sd_) {
+                                ts_.side = sd_ ? -1.0f : 1.0f;
+                                float re_[3], rl_[3], rs_[3];
+                                int free_ = 1024;
+                                for (int pt_ = 0; pt_ < 3 && g_stage_on; ++pt_) {   /* the start, the middle and the end of the shot */
+                                    if (!title_cine_raw(&ts_, ft_ + (float)pt_ * 2000.0f, g_title_movie, re_, rl_, rs_)) continue;
+                                    const int32_t sa_[3] = { (int32_t)rs_[0], (int32_t)-rs_[1], (int32_t)rs_[2] },
+                                                  sb_[3] = { (int32_t)re_[0], (int32_t)-re_[1], (int32_t)re_[2] };
+                                    int32_t hit_;
+                                    if (acr_gen1_stage_segment(&g_stage.collision, sa_, sb_, &hit_) && hit_ < free_) free_ = hit_;
+                                    if (intro_covered(&g_stage.collision, re_) && !intro_covered(&g_stage.collision, rs_)) free_ -= 200;
+                                }
+                                if (free_ > best_) { best_ = free_; side_pick = ts_.side; }
+                            }
+                        }
+                        ts_.side = side_pick;
+                    }
+                    float fe_[3], fl_[3], fs_[3];
+                    if (title_cine_camera(&ts_, ft_, g_title_movie, fdt_ > 100.0f ? 0.0f : fdt_, fe_, fl_, fs_)) {
+                        for (int c = 0; c < 3; ++c) { eye[c] = fe_[c]; look[c] = fl_[c]; }
+                        if (g_stage_on) {
+                            const acr_gen1_stage *cs_ = &g_stage.collision;
+                            cam_clip(cs_, fs_, eye);   /* walls and pillars between: pulled in toward the AC it shows */
+                            cam_push_out(cs_, eye, 60, 60);
+                            int32_t fy_;
+                            if (acr_gen1_stage_floor(cs_, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-fs_[1], &fy_) &&
+                                eye[1] < (float)-fy_ + 40.0f)
+                                eye[1] = (float)-fy_ + 40.0f;
+                        } else if (eye[1] < 40.0f) eye[1] = 40.0f;
+                        for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
+                    }
+                }
             }
             const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] };
             const float up[3] = { 0, 1, 0 };
@@ -9579,6 +9800,10 @@ int main(int argc, char **argv) {
         const float intro_t_ = (float)live_ms + (!g_paused ? a * (float)battle.step_ms : 0.0f);
         if (intro_now_) acr_hud_fade(0.0f);
         else if (g_intro_had[view & 1]) acr_hud_fade(fight_intro_ease(intro_t_ / (float)ACR_GEN1_READY_MS));
+        /* The title's films (title.h): no HUD in the movie, nor on the demo's set shots. */
+        if (g_rogue_fight == 6 &&
+            (g_title_movie || title_cine_on(g_title_film_ms ? (float)(SDL_GetTicks() - g_title_film_ms) : 0.0f, 0)))
+            acr_hud_fade(0.0f);
         const float rc_y = two_players ? 130.0f : g_vh - 80.0f;   /* right-hand column of the test readouts */
         const acr_gen1_stats *st = &ac_data[view].def.stats;
         {
@@ -9971,10 +10196,10 @@ int main(int argc, char **argv) {
                     }
                 }
                 fight_intro_draw(g_vw, intro_t_ + (float)ACR_GEN1_INTRO_MS, &ic_);
-            } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS)
+            } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS && !(g_rogue_fight == 6 && g_title_movie))
                 battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);
             /* Round over: each player's own result in their own view. */
-            if (round_over && g_rogue_fight != 3) {   /* (missions: no words, the fade to black instead) */
+            if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6) {   /* (missions: no words, the fade to black instead; the title's films: none) */
                 const int won = round_result == 1 + acr_gen1_battle_team(&battle, view), draw = round_result == 3;
                 battle_hud_word(g_vw, g_hud_frame, draw ? BATTLE_HUD_DRAW : won ? BATTLE_HUD_WIN : BATTLE_HUD_LOSE, 70,
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
@@ -10111,7 +10336,12 @@ int main(int argc, char **argv) {
             }
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 30.0f, 160, "A / ENTER: CHOOSE  START / ESC: BACK", 0, 140, 160, 170);
         }
-        if (round_over && g_rogue_fight != 3) {
+        if (mode == 1 && g_rogue_fight == 6) {   /* the title's films: the movie's bars and words, or DEMO (title.h) */
+            const float ft_ = g_title_film_ms ? (float)(SDL_GetTicks() - g_title_film_ms) : 0.0f;
+            if (g_title_movie) title_movie_draw(full_w, ft_, g_title_name[0], g_title_name[1], g_stage_on ? g_stage.name : "");
+            else title_demo_draw(full_w, ft_, g_title_name[0], g_title_name[1], g_stage_on ? g_stage.name : "");
+        }
+        if (round_over && g_rogue_fight != 3 && g_rogue_fight != 6) {
             /* The result itself is in each player's view; here, how it ended. */
             /* Only when a clock actually ran out (2026-12-01: fights with no
              * time limit - Arena, Rogue Arena, online co-op - start at 0 ms
@@ -10375,7 +10605,11 @@ int main(int argc, char **argv) {
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
         SDL_GetWindowSizeInPixels(g_frame_window, &spw, &sph);
-        if (shot && (SDL_GetTicksNS() - start_ns) / 1000000 >= (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000")) {
+        /* ACR_SHOT_EVERY=ms (with ACR_SHOT_SEQ): the frames that many ms apart, not in a row (the title's films) */
+        static int seq_i;
+        const Uint64 shot_every_ = SDL_getenv("ACR_SHOT_EVERY") ? (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_EVERY")) : 0;
+        if (shot && (SDL_GetTicksNS() - start_ns) / 1000000 >=
+                        (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000") + shot_every_ * (Uint64)seq_i) {
             SDL_Surface *img = SDL_CreateSurface(spw, sph, SDL_PIXELFORMAT_RGBA32);
             uint8_t *buf = img ? malloc((size_t)spw * (size_t)sph * 4) : NULL;
             if (buf) {
@@ -10385,7 +10619,6 @@ int main(int argc, char **argv) {
                            buf + (size_t)(sph - 1 - y) * (size_t)spw * 4, (size_t)spw * 4);
                 /* ACR_SHOT_SEQ=N with a %d in ACR_SHOT: N frames in a row
                  * (the reference shots in docs/feel/projectiles.md). */
-                static int seq_i;
                 const int seq_n = SDL_getenv("ACR_SHOT_SEQ") ? SDL_atoi(SDL_getenv("ACR_SHOT_SEQ")) : 0;
                 char seq_path[1024];
                 if (seq_n > 0) SDL_snprintf(seq_path, sizeof seq_path, shot, seq_i);

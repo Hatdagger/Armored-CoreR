@@ -12,7 +12,7 @@ the hub.
   at 1920x1080 about 7. Turning 4x anti-aliasing off doubled the frame rate. (The software renderer
   exaggerates both; a phone's graphics chip gains less, but the order is the same.)
 - **The hub costs more than a fight** (17 against 42 fps at 640x480): about half of it is the hangar's glow and
-  steam sprites, one draw each (`hangar3d.c`). Not changed yet.
+  steam sprites (`hangar3d.c`). Since 2026-12-17 they go in a few draws and are cut to the part that shows (below).
 - Loading is quick (start to hub under half a second after the first import), memory about 155 MB, the program
   about 2 MB compressed.
 
@@ -40,10 +40,19 @@ wins over FRAME RATE.
   entry points (very old desktop drivers) it falls back to full size.
 - `main.c` `frame_pace`: the FRAME RATE cap, after each swap.
 
+## Drawing changes (2026-12-17, same picture)
+
+- **Hangar sprites** (`hangar3d.c` `flush_sprites`): one draw per run of same-blend sprites (hub 796 -> 519 draws a
+  frame), each an octagon cut where its puff stops changing a pixel by half a colour step. Hub 56.4 -> 53.7 ms a
+  frame on the software renderer. The rest of the hub's cost is the hangar's solid faces and the glows' and steam's
+  real coverage; trimming the glows further would change the look.
+- **Stage in vertex buffers** (`acr_render_mesh_kept`, `src/render/acr_render_kept.inc`): the stage's faces are sent
+  to the graphics chip once, not every frame; again after an area moves. `ACR_NO_KEPT=1` turns it off (to compare).
+  The software renderer gains nothing from it; real chips, phones most, save the copy every frame.
+
 ## Ideas not done yet
 
-- Draw the hangar's sprites in one batch, and trim the large faint glows.
-- Keep the stages' triangles on the graphics chip (vertex buffers) instead of sending them every frame.
+- Everything else measured is fill (pixels drawn): 3D RESOLUTION 480P is the big lever on a weak device.
 
 ## Measuring
 
