@@ -312,6 +312,25 @@ static void test_arena_entry(const char *fixture) {
         EXPECT(acr_gen1_community_read(&s3, rl3, &g_cat) == 2);
         EXPECT(s3.e[1].ai_entry && !s3.e[1].pilot.present);
     }
+    EXPECT(s.e[0].emblem_pic == 0 && s.e[1].emblem_pic == 0);   /* no picture */
+    {   /* ghost pilots (2026-12-16): the picture goes up as emblem_picture, the
+         * list names it by its check in emblem_pic's place */
+        static acr_gen1_arena_entry ep;
+        ep = e;
+        ep.emblem_b64 = "RVcBAAAAAA==";
+        static char up[8192];
+        const size_t un = acr_gen1_arena_entry_write(&ep, "0123456789abcdef", up, sizeof up);
+        EXPECT(un > n && strstr(up, "stages = [27, 74]\nemblem_picture = \"RVcBAAAAAA==\"\n[pilot]\n"));
+        EXPECT(acr_gen1_arena_entry_read(up, &back) && back.emblem_pic == 0 && back.fights == 12);   /* (not the list's line) */
+        static acr_gen1_community s5;
+        static char rl5[16384];
+        strcpy(rl5, rl);
+        char *st = strstr(rl5, "stages = [27, 74]\n") + 18;
+        memmove(st + 24, st, strlen(st) + 1);
+        memcpy(st, "emblem_pic = \"00c0ffee\"\n", 24);
+        EXPECT(acr_gen1_community_read(&s5, rl5, &g_cat) == 2);
+        EXPECT(s5.e[1].emblem_pic == 0xc0ffeeu && s5.e[0].emblem_pic == 0 && s5.e[1].pilot.dist == 3300);
+    }
 }
 
 /* Live rankings (2026-12-16, docs/RANKINGS.md): the "#bout" lines and the

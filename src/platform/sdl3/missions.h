@@ -30,6 +30,9 @@ void missions_draw(float hud_w, int elapsed_ms);
 /* A key (SDL scancode) while MY MISSIONS' share-code keyboard is up: typed
  * into the code; 1 if taken (main.c then skips its own mapping). */
 int missions_key(int scancode);
+/* The save's player id for rating missions in the MISSION HUB (the same id
+ * shared builds carry; made on first use, then changed() saves it). */
+void missions_bind_player(char *(*id)(void), void (*changed)(void));
 /* The flown mission file's own radio line k (its k-th trigger's "say"
  * text), NULL if none (mission builder triggers). */
 const char *missions_own_line(int k);
