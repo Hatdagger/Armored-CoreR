@@ -81,7 +81,7 @@ static const char *const k_menu[M_COUNT] = {
     "ACR ARENA",
     "DEEP LEAGUE",
     "TRAINING",
-    "AC2 MISSIONS"
+    "AC2 MISSIONS",
     "PILOT CAREER",
     "CHALLENGES",
     "ACCESSIBILITY",
@@ -197,12 +197,11 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 #else
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
 #endif
-#if ACR_GEN2   /* [Gen2] AC2 MISSIONS under TRAINING, Gen 2 builds only */
-    { M_MISSIONS, M_MAIL, M_TRAINING, M_GEN2_MISSIONS, -1 },
+#if ACR_GEN2   /* [Gen2] AC2 MISSIONS last, Gen 2 builds only */
+    { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, M_CHALLENGES, M_GEN2_MISSIONS, -1 },
 #else
-    { M_MISSIONS, M_MAIL, M_TRAINING, -1 },   /* TRAINING last: older key scripts keep their rows */
-#endif
     { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, M_CHALLENGES, -1 },   /* new rows go last: older key scripts keep their rows */
+#endif
 };
 /* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
  * NETWORK becomes VERSUS and DISCONNECT is added. */
