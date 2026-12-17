@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: More fight effects (embers, sparks, shock ring, burning wrecks)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
+interesting. we have solid base and gameplay already". The fight-effects share of that ask.
+
+**Old behaviour.** A fireball was the disc's pictures only; a round landing gave one flash; a destroyed AC blew up
+in a chain of blasts, burned for about 3 s and then stood there; a destroyed mission unit was two fireballs.
+
+**Now.** With GRAPHICS > VISUALS on UPGRADED (the standard): embers out of every fireball; sparks (and grit off
+walls) where rounds land; a wisp of gun smoke; an AC's end throws shock rings over the floor, its plating and dust,
+then the wreck burns for 16 s and smoulders for the rest of the round; destroyed mission units throw wreckage and
+dark smoke. VISUALS ORIGINAL shows none of it. Looks only: fights, replays and online play are unchanged. Details
+and measured cost: docs/GRAPHICS.md, "MORE FIGHT EFFECTS". Left out on purpose: shell casings and scorch marks
+(owner skipped both, 2026-12-07).
+
+**Files.** `src/platform/sdl3/fx.{h,c}` (the "MORE EFFECTS" block and its five call sites), `main.c` (one
+`fx_set_more` line beside the other looks; test aids `ACR_KILL_AT`, `ACR_CAM_OFF`), `docs/GRAPHICS.md`.
+
+**Way back.**
+- **A player:** SYSTEM > SETTINGS > GRAPHICS > VISUALS: ORIGINAL (turns every upgraded look off, as before).
+- **Only these effects off, the other looks kept:** in `main.c` change the `fx_set_more(...)` line to
+  `fx_set_more(0);` (or run with `ACR_NO_MORE_FX=1`).
+- **Revert:** revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves or settings depends on it.
 ## 2026-12-17: Arena result flair (YOU WIN stamps, the prize counts up)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The Arena result window's share.
