@@ -77,6 +77,14 @@ static void story_skip(void) {   /* a chapter this import can't fly: X moves the
 }
 
 static missions_command story_list_input(garage_action a) {
+    /* An ending that was due but never seen (the game was closed on the
+     * report, or a save from before this arc's ending): the first press here
+     * shows it. */
+    if (story_end_arc() >= 0 && a != GA_CANCEL) {
+        M.story_end_due = 1; M.story_page = 0; M.story_ms = 0;
+        M.screen = MS_STORY_END;
+        return MC_NONE;
+    }
     if (a == GA_UP || a == GA_DOWN) {
         M.pos = step(M.pos, M.nvis, a);
         M.cur = M.nvis && M.vis[M.pos] >= 0 ? M.vis[M.pos] : 0;

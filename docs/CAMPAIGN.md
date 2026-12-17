@@ -23,6 +23,7 @@ built; this campaign doesn't follow it.
   first start and points to the folder.
 - After the report of an arc's last chapter (10 and 20): that arc's ending pages (A after a moment), then its bonus
   and an epilogue mail. With arc 1's ending a second mail, "Winter work", opens arc 2.
+- An ending that was due but not seen (the game closed on the report) shows on the first press in the folder.
 - The list scrolls (14 rows; MORE BELOW / MORE ABOVE). The line under it names the arc the cursor is in and how
   many of its chapters are cleared.
 - A chapter whose mission can't be flown with your import shows `NEEDS DISC`; X skips it.
