@@ -1,0 +1,66 @@
+# C59 Decapitation: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Twin Command (map 179, docs/maps/KITBASH.md): two H-shaped
+# command posts back to back across a strip of grass (west post round game
+# -15,000/7,500, east post round 15,000/-7,500, each with a raised block in
+# the middle), a landing pad by each. Murakumo runs the front from two
+# command MTs, one by each post's block: destroy both (`targets`). Losing the
+# first brings the other post's AC pair out.
+#
+# Unit x is the map file's (= -game x).
+
+id        = "C59"
+name      = "Decapitation"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 179
+reward    = 48000
+layout    = "none"
+fence     = 24000
+music     = 39
+intro     = "recon"    # the AC pair is held back, so not a rival intro
+par       = "4:00"
+hidden    = ["time 180", "ap 70"]
+
+enemy_damage = 50
+enemy_impact = 50
+
+# 50-51: the command MTs (prototype MTs), east of the west block, west of the east block
+unit = ["110:1", 11000, 0, 7500, 1024, 14000]
+unit = ["110:1", -11000, 0, -7500, 3072, 14000]
+targets = [50, 51]
+# 52-55: the west post's guards
+unit = ["16:2", 11000, 0, 4500, 1024]
+unit = ["16:2", 11000, 0, 10500, 1024]
+unit = ["55:1", 7500, 0, 7500, 1024]
+unit = ["16:1", 15000, 0, 14000, 2048]
+# 56-59: the east post's guards
+unit = ["16:2", -11000, 0, -4500, 3072]
+unit = ["16:2", -11000, 0, -10500, 3072]
+unit = ["55:1", -7500, 0, -7500, 3072]
+unit = ["16:1", -15000, 0, -14000, 2048]
+# 60-61: spider MTs on the grass strip between the posts
+unit = ["50:3", 0, 0, 4000, 2048]
+unit = ["50:3", 0, 0, -4000, 2048]
+
+# 62-63: the command guard AC pair, out when the first command MT falls
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]   # C2's card build (owner's UTUROA)
+squad_paint = [30, 30, 34, 56, 50, 10, 4, 4, 6, 30, 30, 30]  # Murakumo: grey and red
+squad_ap     = 55
+squad_damage = 45
+ac_unit = ["Adjutant", "SABRE", 4, 2, 0, 0, 20000, 2048, "BALANCED", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Orderly", "BATON", 3, 1, 2500, 0, 21000, 2048, "RUSH", 1]     # WG-MG500, WM-S40/2
+later = [62, 63]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Two command MTs, one at each post. Take out both."]
+trigger = ["destroyed", 50, 0, 0, 0, "spawn", 62, 63]
+trigger = ["destroyed", 51, 0, 0, 0, "spawn", 62, 63]
+trigger = ["after", 1, 2, 0, 0, "say", "Their guard ACs are out! They're coming for you."]
+trigger = ["after", 1, 3, 0, 0, "say", "Their guard ACs are out! They're coming for you."]
+
+win       = "destroy targets"
+
+pages = [
+  "Murakumo runs this front from\ntwo command posts at Twin\nCommand. Cut off the head and\nthe front falls apart.",
+  "Destroy the @1two command MTs@0,\none beside each post's middle\nblock. When the first falls, two\nguard ACs will come out.",
+  "Theater of operations: \n  Twin Command\nEnemy forces:\n  Command MT x2 (targets)\n  MT x6, energy MT x2\n  Spider MT x2, AC x2\nObjective: Destroy targets",
+]

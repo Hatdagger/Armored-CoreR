@@ -15,7 +15,7 @@ more boss showdowns with new patterns", building on the first set (C52-C54, belo
   `call1`..`call3`, raised by the CALL move).
 - HUD warnings `!! SNIPER LOCK !!`, `!! CIRCLING !!`, `!! REINFORCEMENTS !!` (`battle_hud.c`).
 - New missions C63 Long Shot (map 15), C64 Eye of the Storm (map 4), C65 Warden's Call (map 12), C66 Revenant
-  (map 19). `test_gen1_mspec.c` counts 56 mission files (64 once C55-C62 land), checks a HAWK's heavy shot, a
+  (map 19). `test_gen1_mspec.c` counts 64 mission files (with C52-C54 and C55-C62), checks a HAWK's heavy shot, a
   WARDEN's call flag and a CYCLONE's orbit distance. Not owner-played; songs picked unheard.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`): nothing in saves depends on it. To keep the code
@@ -42,6 +42,37 @@ story-style showdowns against an AC with unique patterns and its own music".
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`): nothing in saves depends on it. To keep the code
 and drop the missions: delete `data/missions/acr/c52-*.toml` to `c54-*.toml`, their table rows, and set the test's
 count back by 3 (drop its C52-C54 lines and the boss fight block). Tuning lives in `k_boss` (acr_gen1_battle.c).
+## 2026-12-16: Factions removed (allegiance, the war board, war pay)
+
+**Why.** Owner: "Let's drop the factions thing and parts unlocked progression (not counting the arena unlocks).
+Remove the winning factions thing".
+
+**Now.** Gone: the ALLEGIANCE page (src/platform/sdl3/allegiance.c/.h deleted), the side in the save (an old
+`allegiance` line is skipped and dropped on the next save), the WAR BOARD (X on the MISSIONS folders), war pay
+bonuses, Independents' +25% pay and +50% repair/ammo bills, WAR AID, "your side first" in the list, the side in
+mission results and in STANDINGS, the relay's `GET /v1/war`. `acr_gen1_faction.{h,c}` keeps only client names and
+colours. Kept: clients' colour tags, the LEFT / RIGHT client filter, per-client mission progression, the STANDINGS
+page (attempts, clear rate, fastest clears). The relay ignores `side`/`client`/`against` from older games and
+answers `best <time> - <pilot>` so they still read it. Parts-unlock progression: none was built (only planned as
+faction parts); arena prize unlocks are untouched. docs/FACTIONS.md is marked removed.
+
+**Way back.** Revert this PR (PR 434, merge commit 83bdcc6). Saves written in between have no `allegiance` line, so
+players pick a side again. Relay results stored in between have no side (NULL), which the old war board skips.
+## 2026-12-17: Four more of our own maps (177-180) and two missions on each (C55-C62)
+
+**Why.** Owner, 2026-12-17: "run 5 threads constantly"; the project chat asked for 3-4 more of our own maps built
+from disc map tiles at import time (as 170-176, docs/maps/KITBASH.md) with missions using our AI, AC unit squads and
+the newer mission keys.
+
+**Now.** New recipes `data/maps/acr/k177-rail-depot.toml` (AC1 108), `k178-battery-isles.toml` (AC1 102),
+`k179-twin-command.toml` (PP 62), `k180-frost-crossing.toml` (PP 63): built into each player's import on the next
+start, like 170-176. New missions `data/missions/acr/c55-*.toml` ... `c62-*.toml` (Depot Sweep, Last Train Out,
+Silence the Battery, Isle Hunters, Decapitation, Pad Defence, Frost Line Clash, Crossing Bounty), each with
+`par` / `hidden` (read once mission grades are on main, ignored before). Mission numbers C52-C54 are left to the
+open boss PR. No engine code changed; `tests/test_gen1_mspec.c` counts the new files.
+
+**Way back.** One map: delete its recipe and its two mission files (the built stage stays in imports, unused).
+All of it: `git revert -m 1 <this PR's merge commit>`.
 
 ## 2026-12-17: Eight new missions (C44-C51)
 

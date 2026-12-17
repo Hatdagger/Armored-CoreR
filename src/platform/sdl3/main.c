@@ -76,7 +76,6 @@
 #include "../../net/acr_replay.h"
 #include "../../net/acr_emblem_wire.h"
 #include "mail.h"
-#include "allegiance.h"
 #include "results.h"
 #include "raven_news.h"
 #include "ai_pilot.h"
@@ -3785,7 +3784,7 @@ int main(int argc, char **argv) {
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     ai_pilot_bind_player(aip_player_id, aip_player_changed);
-    results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (docs/FACTIONS.md) */
+    results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (STANDINGS) */
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     ac1wb_init(dir);                          /* the AC1 workbench: on only with its switch file (ac1_workbench.h) */
     ac1wb_bind(&g_hangar, &g_catalog);
@@ -4936,7 +4935,6 @@ int main(int argc, char **argv) {
                     if (r_ != VP_NONE) vpick_res = r_;
                     continue;
                 }
-                if (allegiance_input(ga)) continue;    /* ALLEGIANCE: the side is picked first (docs/FACTIONS.md) */
                 if (mail_notice_input(ga)) continue;   /* NEW MAIL waits for A */
                 if (tips_input(ga)) continue;          /* a first-time tip waits for A (tutorial.h) */
                 const garage_command c = garage_input(&gui, &gdata, ga);
@@ -6863,7 +6861,7 @@ int main(int argc, char **argv) {
             if (dir_action != GA_NONE && vpick.open) {
                 const vs_pick_result r_ = vs_pick_input(&vpick, dir_action);
                 if (r_ != VP_NONE) vpick_res = r_;
-            } else if (dir_action != GA_NONE && !allegiance_input(dir_action) && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
+            } else if (dir_action != GA_NONE && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
                 const garage_command c = garage_input(&gui, &gdata, dir_action);
                 if (c != GC_NONE) gcmd = c;
             }
@@ -8095,8 +8093,7 @@ int main(int argc, char **argv) {
             }
             garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
-            if (allegiance_pending()) allegiance_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* ALLEGIANCE over the hub */
-            else if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+            if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
             else if (!gui.rogue && !g_hubs2 && !vpick.open) {   /* first-time tips (tutorial.h) */
                 if (gui.screen == 0) { tips_want(TIP_HUB); if (missions_training_done()) tips_want(TIP_AFTER_TRAINING); }
                 else if (gui.screen == 1) tips_want(TIP_ASSEMBLY);

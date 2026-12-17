@@ -85,7 +85,7 @@ typedef struct acr_gen1_custom {
     char     id[ACR_GEN1_MISSION_ID];       /* "C1" */
     char     name[40];
     char     requester[40];
-    char     against[40];      /* `against`: whose interests the job hurts (docs/FACTIONS.md); "" = the client's rival */
+    char     against[40];      /* `against`: whose interests the job hurts (story only; the war that used it was removed 2026-12-16) */
     int32_t  reward;
     int16_t  map;                           /* mission map 0-19 */
     char     layout[12];                    /* "MOA-08": the spec its units and drop come from; "none" (PP maps): no own units */

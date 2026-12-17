@@ -61,6 +61,14 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C52 | Hailstorm | Murakumo Millennium | 3 (Destroy Cannon's plateau, inside the ring trench; a mound in the middle for cover) | destroy the boss: **Hailstone / SOLSTICE**, a missile artillery boss AC (pattern STORM); her two spotters (light AC units) come in at her phase 2 and are optional | none |
 | C53 | Pillar Waltz | Raven's Nest | 11 (Attack Terrorists's pillar hall) | destroy the boss: **Lacewing / MOTH**, a fast duelist boss AC (pattern PHANTOM), alone | none |
 | C54 | Last Bulwark | Raven's Nest | 19 (Final Mission's octagonal hall) | destroy the boss: **Barbican / GRANITE**, a tank-legged heavy gunner boss AC (pattern BASTION); two guard AC units come in at its phase 2 and are optional | none |
+| C55 | Depot Sweep | Murakumo Millennium | 177 (our Rail Depot: three lines, four goods sheds) | destroy all: tanks, MTs, spider MTs, a siege MT and missile trucks line by line through the sheds; an AC pair (Switchman / POINTS, Brakevan / COUPLER) comes in when you cross the main line (`area` trigger) | none |
+| C56 | Last Train Out | Chrome | 177 (our Rail Depot) | survive 3:00 (`"time", 180, "win"`) or destroy all: keep three freight trucks (`defend`) alive with an allied AC (Signal Box / LAMP); attacks from both ends on a clock, the last an AC pair; 700 C a kill | none |
+| C57 | Silence the Battery | Chrome | 178 (our Battery Isles: eight gun islands in shallow sea) | destroy targets: seven heavy MTs, one on each outer island; gunships, helicopters and hovers over the water | none |
+| C58 | Isle Hunters | Murakumo Millennium | 178 (our Battery Isles) | destroy all: a Chrome squad of three on the islands (Lighthouse / BEACON SNIPER on the north one), two gunships as a `wave`; an allied AC (Tidewater / NEAP) | none |
+| C59 | Decapitation | Chrome | 179 (our Twin Command: two H-shaped posts back to back) | destroy targets: two command MTs (prototype MTs, 14,000 AP), one by each post; losing either brings out a guard AC pair | none |
+| C60 | Pad Defence | Chrome | 179 (our Twin Command) | destroy all: keep two transports (`defend`) by the south-west pad alive with two allied ACs; helicopters, then three `wave`s down the grass strip: tanks, gunships, an AC squad of three | none |
+| C61 | Frost Line Clash | Murakumo Millennium | 180 (our Frost Crossing: a plated cross in a snowfield, a round hill in each corner) | destroy all: you and two allied ACs against a Chrome squad of three on the cross and a RESERVE pair on the north hills | none |
+| C62 | Crossing Bounty | Raven's Nest | 180 (our Frost Crossing) | destroy all in four rounds (`wave`s): energy MTs, siege MTs and missile trucks, gunships, a hunter AC pair with two AC1 walkers; 1,500 C a kill | none |
 | C63 | Long Shot | Raven's Nest | 15 (Destroy Giant Tank's desert, the hull in the middle) | destroy the boss: **Peregrine / GLINT**, a sniper boss AC (pattern HAWK, WG-RF/5); two decoy AC units come in at its phase 2 and are optional | none |
 | C64 | Eye of the Storm | Chrome | 4 (Recover Meteorite's basin, as C34) | destroy the boss: **Maelstrom / GYRE**, a circling skirmisher boss AC (pattern CYCLONE), alone | none |
 | C65 | Warden's Call | Murakumo Millennium | 12 (Assist MTs's underground city, C48's street spots) | destroy the boss: **Castellan / MARSHAL**, a four-legged commander boss AC (pattern WARDEN) that calls up to 3 waves (`call` triggers: 2 MTs, 2 guard AC units, an energy MT and a walker) | none |
@@ -106,10 +114,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - **The layout's own rules are dropped**: its radio, cutscenes, pickups, doors it unlocks, win and fail. The file's
   `win` and `time` take their place. The engine rules every mission shares stay (start sequence, out of area,
   enemies appearing as you reach their map section, AC destroyed = failed).
-- `requester = "Chrome"` is the client, and since 2026-12-12 also the job's side: a name holding Murakumo, Chrome,
-  Nest or Raven sorts the mission under that side (docs/FACTIONS.md). `against = "Murakumo Millennium"` (optional)
-  names whose interests the job hurts; without it a Murakumo job hurts Chrome and the other way round, and a Nest
-  job hurts nobody. Every built-in mission's client must be one of the three sides (test_gen1_missions checks).
+- `requester = "Chrome"` is the client: a name holding Murakumo, Chrome, Nest or Raven gets that client's colour tag
+  and LEFT / RIGHT filter in the list, and its own progression (`step` below). `against = "Murakumo Millennium"`
+  (optional) names whose interests the job hurts; it is story only since the faction war was removed (2026-12-16).
+  Every built-in mission's client must be one of the three (test_gen1_missions checks).
 - `remove = [n, ...]` leaves placements out (enemy placements are numbered from 4). A left-out placement counts as
   destroyed.
 - `enemy_reach = 200` (2026-12-08, C26): how far every enemy picks a target, as a percent of the disc's (100-250,
