@@ -2,22 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-17: [Gen2] AC2 story missions, part 2: enemies, radio and goals for the first four missions
+## 2026-12-17: [Gen2] AC2's own missile bodies on Gen 2 ACs
 
-**Why.** Gen 2 project, owner 2026-12-16/17: "do as much meaningful work as possible", queue item 1: make AC2's first
-story missions (Raven Test, MT Suppression, Eliminate Informer, Defend the Bridge) playable.
+**Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to AC2's weapon
+effects: Gen 2 ACs' missiles still flew as Master of Arena's missile.
 
-**Now.** Flying one of those four from MISSION > AC2 MISSIONS puts you alone on the map (no GEN 2 TEST opponent)
-against the mission's own enemies, at AC2's own places and with AC2's own AP, and plays the mission's own rules read
-from its script (src/gen2/acr_gen2_mrules.c): Raven Test's six MTs, then the leader once they are down; MT
-Suppression's ten MTs three times over (Blocks A, B, C at the script's own places; 30 down wins); Eliminate
-Informer: the LCC employee's car down wins; Defend the Bridge: all ten MTs down wins. The map's radio lines show at
-the script's moments, and success pays the mission's reward into the Gen 2 garage. The enemies' bodies are Master of Arena's MT and heavy MT (map 16, as ACR's own missions borrow
-them) until AC2's MT models and behaviour code are decoded; the other 33 missions still fly the map as before. Needs
-RE-IMPORT DISC for AC2 (part 1's import) and the Master of Arena import (map 16). Gen 1 builds are unchanged.
+**Now.** A missile fired by a Gen 2 AC is drawn as AC2's own missile from its weapon's shot record (the small dart
+for most launchers, the large body for the big one), pointed along its heading. The exhaust, smoke trail and blast
+stay Gen 1's (AC2's are not traced yet; docs/research/gen2-effects.md). Needs RE-IMPORT DISC for AC2 (the effects
+import). Gen 1 ACs and Gen 1 builds are unchanged.
 
-**Way back.** Revert the PR (`acr_gen2_mrules.{h,c}`, its test, and the `gen2_mission_*` lines in main.c).
-
+**Way back.** Revert the PR (the `g2m` lines in fx.c).
 ## 2026-12-17: [Gen2] AC2 mission maps' own unit models (MTs, Strung's AC) exported
 
 **Why.** Owner, 2026-12-16: much more Gen 2 progress; AC2's story missions still draw MoA's MT as a stand-in.
@@ -51,6 +46,25 @@ import. Which file is which comes from the game's map table and the stages' own 
 (src/gen2/acr_gen2_stage_names.h). Gen 1 builds are unchanged.
 
 **Way back.** Revert the PR (the header and its lines in stage_list.c and acr_stages_ac2.c).
+## 2026-12-17: [Gen2] Gen 2 garage: AC2's own new game, the AC in 3D, EXTENSION TP looked into
+
+**Why.** Three open points of the Gen 2 garage (Phase B step B2): a new Gen 2 garage started with ACR's test AC,
+0 credits and every part free; the garage had no picture of the AC; arms' EXTENSION TP was not decoded. Owner
+approved the work, 2026-12-17. Gen 2 builds only (ACR_GEN2).
+
+**Now.**
+- `acr_gen2_garage_new`: AC2's new game, read from its code (docs/research/gen2-garage.md "A new game"): 5,000 C
+  and only the starting AC's twelve parts (`acr_gen2_garage_ac_start`: ZHD-GE/OHR, ECM-XR00, EAN-S0, ZLN-XX0/TP,
+  EBT-GE, DOX-105, GPS-VA, RPS-MER/SA, ZWG-RF/37, ELS-2772, EWM-S602 right back, ZRS-554/BW left back). The EVERY
+  PART test switch starts off. Existing gen2-garage.toml saves are read as they are.
+- GEN 2 GARAGE draws the AC turning beside the pages on 16:9 screens, with the highlighted part tried on (ASSEMBLY
+  list, SHOP), built on its own thread into gen2/garage-preview-0/-1 (`gen2_garage_draw_back`,
+  `gen2_garage_draw_ac`). `acr_ac2_assemble` calls are now one at a time (a lock). `gen2_ac.c` keeps textures by
+  their PNG's bytes so rebuilt ACs reuse them.
+- EXTENSION TP: AC2's code never checks it when fitting, so every extension still fits every arm (doc only).
+
+**Way back.** Revert this change. For the old new-garage values alone: in `acr_gen2_garage_new` use
+`acr_gen2_garage_ac_default`, credits 0 and `all_parts = 1`. To hide the preview: make `preview_rect` return 0.
 ## 2026-12-17: [Gen2] AC2 story missions, part 3: AC2's own MT bodies
 
 **Why.** Gen 2 project: the first story missions (part 2) fought Master of Arena MTs as stand-ins.
@@ -63,6 +77,22 @@ models were not found). Needs RE-IMPORT DISC for AC2. Gen 1 builds are unchanged
 docs/research/gen2-missions.md "The units' own models".
 
 **Way back.** Revert the PR (`acr_ac2_stage_units`, `demo_units_*_look`, the `g_g2_look` lines in main.c).
+
+## 2026-12-17: [Gen2] AC2 story missions, part 2: enemies, radio and goals for the first four missions
+
+**Why.** Gen 2 project, owner 2026-12-16/17: "do as much meaningful work as possible", queue item 1: make AC2's first
+story missions (Raven Test, MT Suppression, Eliminate Informer, Defend the Bridge) playable.
+
+**Now.** Flying one of those four from MISSION > AC2 MISSIONS puts you alone on the map (no GEN 2 TEST opponent)
+against the mission's own enemies, at AC2's own places and with AC2's own AP, and plays the mission's own rules read
+from its script (src/gen2/acr_gen2_mrules.c): Raven Test's six MTs, then the leader once they are down; MT
+Suppression's ten MTs three times over (Blocks A, B, C at the script's own places; 30 down wins); Eliminate
+Informer: the LCC employee's car down wins; Defend the Bridge: all ten MTs down wins. The map's radio lines show at
+the script's moments, and success pays the mission's reward into the Gen 2 garage. The enemies' bodies are Master of Arena's MT and heavy MT (map 16, as ACR's own missions borrow
+them) until AC2's MT models and behaviour code are decoded; the other 33 missions still fly the map as before. Needs
+RE-IMPORT DISC for AC2 (part 1's import) and the Master of Arena import (map 16). Gen 1 builds are unchanged.
+
+**Way back.** Revert the PR (`acr_gen2_mrules.{h,c}`, its test, and the `gen2_mission_*` lines in main.c).
 
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
