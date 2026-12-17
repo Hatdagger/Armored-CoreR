@@ -13,6 +13,44 @@ Quay's recipe is v2 (eight pairs of small sheds on the apron; players' copies re
 
 **Way back.** Quay: delete the `# cover on the apron` lines and raise `version` to 3. Frost Crown: take 183 out of
 `stage_list_versus` (count back to 24) and delete its recipe. Or revert the merge commit (`git revert -m 1 <merge>`).
+## 2026-12-17: Victory camera (a won fight swings round to the front of your AC)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The victory moment's share.
+
+**Now.** In `src/platform/sdl3/main.c`, after the fight's cameras are worked out: when a round is over and this
+view's side won (Arena, versus, Rogue Arena; the winner's own view, AC still standing), the camera swings about
+150 degrees round the AC over 2.6 s to look at it from the front, backs off a little and comes down a little,
+kept out of walls and floors like the replay cameras. The picture only: the fight, replays and online play don't
+see it. Not in missions (they fade out), replays or photo mode.
+Checked headless only with the swing forced on during a test fight (the real trigger, a won round, was not
+reached headless): watch one real Arena win and one split-screen versus win.
+
+**Way back.** `ACR_NO_FLAIR=1` keeps the camera behind the AC, as before. Or revert the merge commit
+## 2026-12-17: Screen motion (messages being received, news ticker, career, challenges, arena lists)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+The information screens' share (the mail lists already had theirs, "Mail motion" below).
+
+**Now.** A shared helper, `src/platform/sdl3/ui_motion.{h,c}` (clock per screen, typed text, sweep, picture scan,
+signal bars, corner marks, count-up), used by:
+- **MAIL** (`mail.c`): an opened thread or mail is "received": the heading is spelled out with a RECEIVING / LINK mark
+  and signal bars at the top right, the page arrives line after line (900 letters a second, a full page in about a
+  second), build and sponsor pictures scan in, NEW blinks. Rows with unread mail show small signal bars.
+- **RAVEN NEWS ticker** (`raven_news.c`): every 5 to 9 seconds the feed glitches for 150 ms (a small jump, a ghost,
+  two streaks of static); an item's tag is lit as it enters; the label's edge flashes as an item reaches it; a glint
+  runs along the band's lower edge.
+- **PILOT CAREER** (`career.c`): the title is spelled out and underlined, the record's numbers count up row by row,
+  the sortie log and titles print line by line, title progress bars fill.
+- **CHALLENGES** (`challenges.c`): the two cards open one after the other, the bonus counts up, a ticking mark and a
+  draining bar by the clock, corner marks on the chosen card, the leaderboard comes in place by place.
+- **Arena ranking lists** (`arena.c` `draw_ladder`): rows slide in one after another, corner marks on your own row, a
+  mark runs under the chosen open challenge. When your rank has changed since the list was last up (same session),
+  your row travels from the old place, the number runs to the new rank and an arrow shows how far (2.6 s).
+- Drawn only: nothing saved, no key, layout or timing change. Every effect ends in about a second and leaves the
+  screen as before.
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: Big-match arenas (maps 181 Atoll Twelve, 182 Crossfire Quay)
 
 **Why.** Owner, 2026-12-17: "new and interesting arenas with increased player counts in mind".
