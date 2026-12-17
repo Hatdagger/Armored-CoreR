@@ -1,0 +1,44 @@
+# C47 Mirror Match: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch. Four against four on Project Phantasma's open snowfield
+# (map 58, Confrontation: a flat duel ground, no mission of ours there before).
+# You and three allied AC units (blue, `ally_paint`) against a rival team of
+# four on the same frame (one `squad_card` for both sides, as C35), in two
+# pairs with their own tactics. Mostly AC against AC, nothing else on the field.
+#
+# Facing 0 looks north (+z), 2048 south. The field is flat (floor 0, a few
+# low bumps 300-700); you drop in on the map's own start.
+
+id        = "C47"
+name      = "Mirror Match"
+requester = "Raven's Nest"
+map       = 58
+reward    = 50000
+layout    = "none"
+fence     = 18000
+
+squad_card  = [2, 12, 3, 11, 0, 255, 255, 255, 2, 5, 0, 0, 4]   # C41's heavy build
+squad_paint = [40, 36, 30, 12, 10, 8, 50, 40, 8, 20, 20, 20]    # the rival team: tan and gold
+ally_paint  = [10, 22, 44, 30, 36, 44, 8, 8, 8, 30, 30, 30]     # yours: blue and pale grey
+squad_ap     = 55
+squad_damage = 45
+
+# 50-52: your team, a line just ahead of your start
+ac_unit = ["Bluebell", "IRIS", 4, 2, -3000, 0, -1500, 0, "BALANCED", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Larkspur", "WREN", 3, 1, 3000, 0, -1500, 0, "FLANK", 1]      # WG-MG500, WM-S40/2
+ac_unit = ["Cornflower", "TEAL", 2, 4, 0, 0, -5000, 0, "COVER", 1]       # WG-MGA1, WM-MVG404
+allies = [50, 51, 52]
+# 53-56: the rival team, two pairs
+ac_unit = ["Goldcrest", "AMBER", 4, 2, -2000, 0, 12000, 2048, "RUSH", 2]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Brass Hound", "OCHRE", 3, 1, 2000, 0, 12000, 2048, "FLANK", 2]  # WG-MG500, WM-S40/2
+ac_unit = ["Sunspear", "TOPAZ", 24, 2, -3500, 0, 15500, 2048, "BALANCED", 3] # WG-RF/E energy rifle, WM-S60/4
+ac_unit = ["Far Gilt", "SAFFRON", 2, 4, 3500, 0, 16000, 2048, "SNIPER", 3]  # WG-MGA1, WM-MVG404
+
+trigger = ["time", 2, 0, 0, 0, "say", "Same frames, same parts. It comes down to the pilots."]
+
+win       = "destroy all"
+
+pages = [
+  "The Nest set up a team match on\nthe snowfield: our four against\nanother team of four, on the\nsame heavy frame.",
+  "Destroy @1all four@0 of the rival\nteam. Your three wingmen fly with\nyou; their pairs rush and circle,\nor hang back and snipe.",
+  "Theater of operations: \n  Snowfield\nAllies:\n  AC x3\nEnemy forces:\n  AC x4\nObjective: Destroy all ACs",
+]

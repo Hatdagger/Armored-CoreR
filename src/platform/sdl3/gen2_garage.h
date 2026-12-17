@@ -12,8 +12,10 @@
  *
  * Pages (L1 / R1): ASSEMBLY (slots; A opens the parts list, A fits),
  * OPTIONAL PARTS (A on / off), SHOP (LEFT / RIGHT the category, A buys,
- * X sells), AC DATA (store and load four ACs, the test switch for every
- * part, a new Gen 2 garage). B leaves. */
+ * X sells), EMBLEM (AC2's 40 preset emblems and the player's own
+ * pictures; A puts it on the AC's left shoulder, 2026-12-17), AC DATA
+ * (store and load four ACs, the test switch for every part, a new Gen 2
+ * garage). B leaves. */
 #ifndef GEN2_GARAGE_H
 #define GEN2_GARAGE_H
 
@@ -23,11 +25,12 @@
 void gen2_garage_init(const char *import_dir);
 
 typedef struct gen2_garage_ui {
-    int page;                   /* 0 ASSEMBLY, 1 OPTIONAL PARTS, 2 SHOP, 3 AC DATA */
+    int page;                   /* 0 ASSEMBLY, 1 OPTIONAL PARTS, 2 SHOP, 3 EMBLEM, 4 AC DATA */
     int slot, list_open, list, list_top;
     int opt;
     int shop_cat, shop, shop_top;
     int data;
+    int em_cur, em_top;         /* EMBLEM: the picked cell, the grid's first row */
     int confirm;                /* AC DATA: NEW GEN 2 GARAGE waits for its second A */
     char message[96];
     int message_bad;
@@ -46,5 +49,19 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w);
  * AC can't be built (an import from before B2: re-import the AC2 disc).
  * While the AC doesn't pass AC2's check, the last AC that did stays there. */
 const char *gen2_garage_active_dir(void);
+
+/* [Gen2] Phase B step B3, the AC2 ARENA flown in your Gen 2 AC:
+ * Its name (the AC as it stands in the garage; NULL with no Gen 2 garage yet:
+ * the test AC flies). */
+const char *gen2_garage_ac_name(void);
+/* NULL if it may sortie (or there is no Gen 2 garage: the test AC flies),
+ * else AC2's own reason ("LEG WEIGHT LIMIT EXCEEDED." ...): AC2 lets no AC
+ * out of the garage that fails its check. */
+const char *gen2_garage_sortie_check(void);
+/* The credits (0 with no Gen 2 garage yet). */
+long gen2_garage_credits(void);
+/* Pays an arena prize into the Gen 2 garage (AC2's cap: 9,999,999) and saves
+ * it; starts the Gen 2 garage if there is none yet. Returns what was added. */
+long gen2_garage_pay(long credits);
 
 #endif
