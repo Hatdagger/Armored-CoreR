@@ -1270,6 +1270,79 @@ static void ease(float *pos, float to, int elapsed_ms) {
     if (*pos - to < 0.002f && to - *pos < 0.002f) *pos = to;
 }
 
+/* ---- menu flair (2026-12-17, VISUALS = UPGRADED): things that move on
+ * the terminals. Thin lines in the CRT's own green, kept clear of the
+ * text. ORIGINAL draws none of them. ---- */
+
+/* The hub CRT's radar: a ring with a turning sweep and blips that light
+ * as the sweep passes and fade. Centre (x, y), radius r. */
+static void flair_radar(float x, float y, float r, unsigned ms) {
+    const float t = (float)ms / 1000.0f, ang = t * 1.6f;
+    for (int ring = 1; ring <= 2; ++ring) {
+        const float rr = r * (float)ring / 2.0f;
+        for (int i = 0; i < 24; ++i) {
+            const float a0 = (float)i * 6.2831853f / 24.0f, a1 = (float)(i + 1) * 6.2831853f / 24.0f;
+            acr_hud_line(x + SDL_cosf(a0) * rr, y + SDL_sinf(a0) * rr, x + SDL_cosf(a1) * rr, y + SDL_sinf(a1) * rr, 0x3f, 0x9f, 0x7e, 150);
+        }
+    }
+    acr_hud_line(x - r, y, x + r, y, 0x2f, 0x6b, 0x54, 120);
+    acr_hud_line(x, y - r, x, y + r, 0x2f, 0x6b, 0x54, 120);
+    for (int k = 0; k < 10; ++k) {   /* the sweep and its fading tail */
+        const float a = ang - (float)k * 0.07f;
+        acr_hud_line(x, y, x + SDL_cosf(a) * r, y + SDL_sinf(a) * r, 0xc8, 0xff, 0xe6, (uint8_t)(200 - k * 19));
+    }
+    static const float k_blip[5][2] = { { 0.9f, 0.62f }, { 2.4f, 0.80f }, { 3.6f, 0.35f }, { 4.7f, 0.70f }, { 5.6f, 0.50f } };
+    for (int i = 0; i < 5; ++i) {
+        /* each blip drifts slowly round; it is brightest just after the sweep */
+        const float ba = k_blip[i][0] + t * 0.03f * (float)(i + 1);
+        float since = SDL_fmodf(ang - ba, 6.2831853f);
+        if (since < 0) since += 6.2831853f;
+        const float glow = 1.0f - since / 6.2831853f;
+        const float bx = x + SDL_cosf(ba) * r * k_blip[i][1], by = y + SDL_sinf(ba) * r * k_blip[i][1];
+        const uint8_t a = (uint8_t)(40 + 215 * glow * glow);
+        acr_hud_rect(bx - 1.5f, by - 1.5f, 3, 3, i == 1 ? 0xff : 0xc8, i == 1 ? 0xd2 : 0xff, i == 1 ? 0x7a : 0xe6, a, 1);
+    }
+}
+
+/* The hub CRT's signal trace: a running waveform w wide around y. */
+static void flair_wave(float x, float y, float w, float amp, unsigned ms) {
+    const float t = (float)ms / 1000.0f;
+    enum { N = 48 };
+    float py = y;
+    for (int i = 0; i <= N; ++i) {
+        const float u = (float)i / N, ph = u * 14.0f - t * 3.0f;
+        float v = SDL_sinf(ph) * 0.35f + SDL_sinf(ph * 2.3f + 1.0f) * 0.2f;
+        const float beat = SDL_fmodf(u * 3.0f - t * 0.7f + 30.0f, 1.0f);   /* a spike that travels along */
+        if (beat < 0.06f) v += (beat < 0.03f ? beat : 0.06f - beat) / 0.03f * 1.2f;
+        const float ny = y - v * amp;
+        if (i) acr_hud_line(x + w * (float)(i - 1) / N, py, x + w * u, ny, 0x7f, 0xe4, 0xb6, (uint8_t)(90 + 150 * u));
+        py = ny;
+    }
+    acr_hud_line(x, y + amp + 2, x + w, y + amp + 2, 0x2f, 0x6b, 0x54, 160);
+}
+
+/* The garage's part scanner over the part window (x, y, w, h): corner
+ * brackets that breathe, a scan line running down with ticks at the sides. */
+static void flair_scan(float x, float y, float w, float h, unsigned ms) {
+    const float t = (float)ms / 1000.0f;
+    const uint8_t a = (uint8_t)(130 + 90 * SDL_sinf(t * 2.2f));
+    const float c = 10;
+    for (int k = 0; k < 4; ++k) {
+        const float px = k & 1 ? x + w : x, py = k & 2 ? y + h : y, dx = k & 1 ? -c : c, dy = k & 2 ? -c : c;
+        acr_hud_line(px, py, px + dx, py, 0x8f, 0xff, 0xa8, a);
+        acr_hud_line(px, py, px, py + dy, 0x8f, 0xff, 0xa8, a);
+    }
+    const float u = SDL_fmodf(t / 3.2f, 1.0f), sy = y + 2 + (h - 4) * u;
+    acr_hud_rect(x + 1, sy, w - 2, 1, 0x8f, 0xff, 0xa8, 60, 1);
+    acr_hud_rect(x + 1, sy - 6 > y ? sy - 6 : y, w - 2, sy - 6 > y ? 6 : sy - y, 0x8f, 0xff, 0xa8, 10, 1);
+    acr_hud_rect(x + 1, sy - 1, 7, 3, 0xc8, 0xff, 0xd0, 220, 1);
+    acr_hud_rect(x + w - 8, sy - 1, 7, 3, 0xc8, 0xff, 0xd0, 220, 1);
+    for (int i = 1; i < 8; ++i) {   /* a ruler down the left side */
+        const float ty = y + h * (float)i / 8.0f;
+        acr_hud_line(x + 1, ty, x + (i == 4 ? 7 : 4), ty, 0x4f, 0xaf, 0x6e, 150);
+    }
+}
+
 #define CRT_GREEN 0xc8, 0xff, 0xe6
 static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     const unsigned ms = (unsigned)ui->anim_ms;
@@ -1304,7 +1377,10 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int on = i == ui->xmb_col;
         const uint8_t r = on ? 0xc8 : 0x3f, g = on ? 0xff : 0x6f, b = on ? 0xe6 : 0x5e, a = on ? 255 : 191;
         const float isz = 34 * k;
-        if (on) hs_puff(x + w * 0.5f, icon_y + 4 + isz * 0.5f, isz * 0.9f, 120, 255, 190, 40);
+        if (on) {
+            const float br = g_settings.visuals ? 0.5f + 0.5f * SDL_sinf((float)ms * 0.004f) : 0.0f;   /* the chosen icon's glow breathes */
+            hs_puff(x + w * 0.5f, icon_y + 4 + isz * 0.5f, isz * (0.9f + 0.25f * br), 120, 255, 190, (uint8_t)(40 + 30 * br));
+        }
         hangar_icon(i, x + (w - isz) * 0.5f, icon_y + 4, isz, r, g, b, a);
         const float len = (float)SDL_strlen(k_col_name[i]);
         const float ts = len * 8.5f > 98 * k ? 98 * k / len : 8.5f, tw = len * ts;   /* long names (MULTIPLAYER) shrink to fit */
@@ -1347,6 +1423,13 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         hangar_icon(6 + j, fx + 10 * k + ind, y, 22 * k, r, g, b, a);
         const float tx = fx + 10 * k + ind + 22 * k + 8, ty = y + (22 * k - ts) * 0.5f;
         acr_hud_text_size(tx, ty, menu_name(id), ts, r, g, b, a);
+        if (on && avail && g_settings.visuals) {   /* a glint running along the chosen item, and its underline */
+            const float tw = (float)SDL_strlen(menu_name(id)) * ts;
+            const float su = SDL_fmodf((float)ms / 2600.0f, 1.0f) * 1.6f - 0.3f;
+            if (su > 0 && su < 1) acr_hud_rect(tx + tw * su - 5, ty - 1, 10, ts + 2, 0xc8, 0xff, 0xe6, 46, 1);
+            const float grow = ui->xmb_hold_ms < 250 ? (float)ui->xmb_hold_ms / 250.0f : 1.0f;
+            acr_hud_line(tx, ty + ts + 3, tx + tw * grow, ty + ts + 3, 0x7f, 0xe4, 0xb6, 200);
+        }
         if (!avail) {   /* crossed out */
             const float tw = (float)SDL_strlen(menu_name(id)) * ts, my = ty + ts * 0.5f;
             acr_hud_line(tx - 2, my, tx + tw + 2, my, r, g, b, a);
@@ -1409,6 +1492,11 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
             for (int l = 0; l < nrows; ++l)
                 acr_hud_text_size(bx + 10, by + 21 + l * 10, rows[l], rsize[l], 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
         }
+    }
+    if (g_settings.visuals) {   /* menu flair: the radar bottom left, the signal trace bottom right */
+        const float rr = ch * 0.17f;
+        flair_radar(cx + 14 + rr, cy + ch - 24 - rr, rr, ms);
+        flair_wave(cx + cw - 150, cy + ch - 26, 138, 7, ms);
     }
     if (ui->message_ms > 0) {
         ui->message_ms -= elapsed_ms;
@@ -1629,6 +1717,11 @@ static void pop_front(garage_ui *ui, float hud_w, const char *title, const char 
     pop_geo_get(hud_w, &g);
     acr_hud_text_size(g.wx + 12, g.wy + 9, title, 13, 0x11, 0x12, 0x10, 255);
     if (right) acr_hud_text_size(g.wx + g.ww - 12 - ptext_w(right, 11), g.wy + 10, right, 11, 0x11, 0x12, 0x10, 255);
+    if (g_settings.visuals && pop_screen(ui) && pop_booted(ui) && !ui->specs_open && !ui->bld_open) {   /* the part scanner */
+        float sx, sy, sw, sh;
+        cand_box(ui, hud_w, &sx, &sy, &sw, &sh);
+        flair_scan(sx, sy, sw, sh, (unsigned)ui->anim_ms);
+    }
     /* scanlines and the slow sweep */
     for (float y = g.cy + 1; y < g.cy + g.ch; y += 3) acr_hud_line(g.cx, y, g.cx + g.cw, y, 0, 0, 0, 70);
     const float u = (float)(ui->anim_ms % 4000) / 4000.0f, band = 30;

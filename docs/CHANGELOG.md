@@ -14,6 +14,17 @@ Changes big enough to need a way back. Newest first.
 - Drawn only; the fight, its timing, replays and online play are untouched.
 
 **Way back.** `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit (`git revert -m 1 <merge>`).
+## 2026-12-17: Menu flair (hub terminal radar and signal trace, garage part scanner)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the hub/garage/menus slice.
+
+**Now.** With VISUALS = UPGRADED, in `garage.c` (`flair_radar`, `flair_wave`, `flair_scan`): the hub terminal shows
+a small radar with a turning sweep and fading blips (bottom left) and a running signal trace (bottom right); the
+chosen column's icon glow breathes; the chosen item gets an underline that draws itself and a glint that runs along
+it. GARAGE > ASSEMBLY and SHOP: the part window has breathing corner brackets, a ruler and a scan line running down
+the part. Thin lines only, clear of every text; nothing is saved and no key or layout changes.
+
+**Way back.** VISUALS = ORIGINAL draws none of it. Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: Briefing flair (pages type themselves out, pictures scan in)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The briefing screens' share.
@@ -421,6 +432,21 @@ saved per AC (`emblem = "g:N"` in gen2-garage.toml, stored ACs keep theirs) and 
 
 **Way back.** Pick NONE on the EMBLEM page (the square isn't drawn). To take it out: revert the PR; older builds
 ignore the `emblem` keys and files.
+
+## 2026-12-17: [Gen2] Another Age's new parts in the Gen 2 garage
+
+**Why.** Owner approved the Gen 2 task list on 2026-12-17, item 13: Another Age's extra parts in the Gen 2 garage
+and shop, AC2 still the base (Gen 2 project). Item 14 (AA's arena) was dropped by the owner: AA has no arena.
+
+**Now.** acr-import reads an Armored Core 2: Another Age disc (or split folder) after AC2's and adds AA's new parts
+only: 23 of its 26 (2 heads, 4 legs, 3 insides, 9 back units, 4 right-arm weapons, 1 blade) to
+`gen2/ac2/shop-aa.toml`, with their models and AA's weapon rows under `gen2/ac2/src/G` (`aa-parts.txt`). The GEN 2
+GARAGE shop lists them after AC2's parts, marked "(AA)". AA's stat changes to AC2's own parts are not used.
+RE-IMPORT DISC with the AA disc says "ANOTHER AGE'S NEW PARTS IMPORTED" and closes the game. Details and what was
+left out: `docs/research/gen2-another-age.md`.
+
+**Way back.** Delete `gen2/ac2/shop-aa.toml` from the import folder (the shop goes back to AC2's parts; take AA
+parts off your Gen 2 AC first). To take it out: revert the PR.
 ## 2026-12-17: Stability sweep, batch 2 (Rogue preparation button label)
 
 **Why.** The sweep's second half (ACR Arena, Rogue Arena, split-screen and online versus, online co-op missions
