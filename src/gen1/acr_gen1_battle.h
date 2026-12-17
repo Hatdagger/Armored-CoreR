@@ -369,6 +369,7 @@ typedef struct acr_gen1_fighter {
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
     /* Modern controls (SP-MODERN fitted; see ACR_GEN1_MODERN_* below) */
     uint8_t  modern;
+    uint8_t  sees_units;   /* our AI takes a unit as its target too (hired wingmen, 2026-12-17; acr_gen1_ai_look) */
     uint8_t  hard_lock;                        /* on: the camera stays on the target (any distance) */
     uint16_t look_yaw;                         /* modern: the free camera's heading (world); the AC
                                                   turns toward it at its own turn rate */
@@ -769,6 +770,16 @@ typedef struct acr_gen1_unit {
     uint8_t  o_anim[5];
     uint8_t  o_speed[5];
     int16_t  o_alt;                            /* flyers: height over the ground they keep (world units) */
+    /* Unit tactics (2026-12-17, acr_gen1_battle.c "Unit tactics"; our
+     * mission files unless `ai = "classic"`): o_role 1 = a flanker (works
+     * round its target's side), o_flee ticks left falling back hurt (o_fled:
+     * it already did, once a fight), o_duck 1 = ducked out of sight while
+     * its gun reloads, o_focus 1 + the enemy a team-mate called it onto (a
+     * target id; 0 none) for o_alert more ticks, o_help_cd ticks before it
+     * calls for help again, o_ap_seen its AP at its last look (hits since;
+     * 0 = not looked yet). */
+    uint8_t  o_role, o_flee, o_fled, o_duck, o_alert, o_help_cd, o_focus;
+    int32_t  o_ap_seen;
     /* AC units (acr_gen1_battle.c "AC units"; a mission file's `ac_unit`
      * lines, 2026-12-10): an AC build played as a unit, with its own AP, its
      * hand and back weapons and its tactic, drawn by the platform with the
@@ -880,6 +891,11 @@ typedef struct acr_gen1_battle {
      * ACR_GEN1_EAC_WEAPONS, record r's slot k at [r x 3 + k]. NULL: enemy
      * ACs hold their fire (an import without the parts). */
     const acr_gen1_weapon *eac_w;
+    /* Unit tactics counters (acr_gen1_battle.c "Unit tactics"), for the
+     * mission watch log and tests: times units fell back hurt, called for
+     * help, ducked out of sight to reload, peeked back out, and team-mates
+     * that answered a call. */
+    struct { uint16_t flee, help, duck, peek, answered; } tactics;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {

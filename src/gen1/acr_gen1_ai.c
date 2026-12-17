@@ -206,7 +206,23 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
      * AC stands in and target_alive stays 0. */
     const int ti = acr_gen1_battle_target(b, me);
     const acr_gen1_fighter *f = &b->f[me], *t = &b->f[ti < 0 ? me : ti];
-    const acr_gen1_ac *a = &f->ac, *o = &t->ac;
+    const acr_gen1_ac *a = &f->ac;
+    /* A unit picked as the target (2026-12-17): only fighters that look at
+     * units (sees_units: hired wingmen, wingmen.h) take it; its body stands
+     * in for the target AC (where, how fast, its AP). Every other pilot
+     * still sees no target then, as before. */
+    acr_gen1_ac ub;
+    const acr_gen1_ac *o = &t->ac;
+    const int tany = f->sees_units ? acr_gen1_battle_target_any(b, me) : -1;
+    const acr_gen1_unit *tu = tany >= ACR_GEN1_MAX_FIGHTERS && tany - ACR_GEN1_MAX_FIGHTERS < b->units
+                              ? &b->unit[tany - ACR_GEN1_MAX_FIGHTERS] : NULL;
+    if (tu) {
+        memset(&ub, 0, sizeof ub);
+        ub.x = tu->x; ub.y = tu->y; ub.z = tu->z;
+        ub.vx = tu->x - tu->px; ub.vy = tu->y - tu->py; ub.vz = tu->z - tu->pz;
+        ub.yaw = tu->yaw;
+        o = &ub;
+    }
     memset(v, 0, sizeof *v);
     v->x = a->x / 64; v->y = a->y / 64; v->z = a->z / 64;
     v->yaw = a->yaw;
@@ -250,7 +266,7 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
     v->volley = (uint8_t)(f->volley_ticks != 0);
     v->swinging = (uint8_t)(f->swing != 0);
 
-    v->target_alive = (uint8_t)(ti >= 0 && t->ap > 0);
+    v->target_alive = (uint8_t)(tu ? tu->ap > 0 && !tu->down : ti >= 0 && t->ap > 0);
     const int64_t dx = (o->x - a->x) / 64, dy = (o->y - a->y) / 64, dz = (o->z - a->z) / 64;
     v->dist = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
     v->bearing = (int16_t)wrap((int32_t)angle_of(dx, dz) - a->yaw);
@@ -305,10 +321,10 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
     v->tx = o->x / 64; v->ty = o->y / 64; v->tz = o->z / 64;
     v->tvx = o->vx; v->tvy = o->vy; v->tvz = o->vz;
     v->tyaw = o->yaw;
-    v->target_ap = t->ap;
-    v->target_ap_max = t->ap_max;
+    v->target_ap = tu ? tu->ap : t->ap;
+    v->target_ap_max = tu ? tu->ap_max : t->ap_max;
     v->target_range = 4000;                       /* ai.md 5 +0x236: 4000 with none */
-    if (ti >= 0 && t->weapons && t->current < t->weapons) {
+    if (!tu && ti >= 0 && t->weapons && t->current < t->weapons) {
         const acr_gen1_weapon *w = &t->weapon[t->current];
         if (w->range > 0) v->target_range = w->range;
     }

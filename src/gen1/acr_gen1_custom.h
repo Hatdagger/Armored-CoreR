@@ -244,6 +244,7 @@ typedef struct acr_gen1_custom {
     /* `ai = "disc"`: the units play their disc's own kinds (as before
      * 2026-12-09), not our enemy AI; `unit` lines then stand still. */
     uint8_t  disc_ai;
+    uint8_t  classic_ai;      /* `ai = "classic"`: our enemy AI without the 2026-12-17 unit tactics */
     /* `training = true` (2026-12-17, docs/TRAINING.md): the new-player
      * training mission. Not listed in MISSIONS (MISSION > TRAINING on the
      * hub flies it), no report or pay, and the platform's lesson overlay

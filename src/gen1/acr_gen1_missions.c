@@ -659,7 +659,8 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
                 }
                 else if (!strcmp(key, "story_cleared"))
                     rec->story.cleared = (uint8_t)(v < 0 ? 0 : v > acr_gen1_story_count ? acr_gen1_story_count : v);
-                else if (!strcmp(key, "story_done")) rec->story.finished = v != 0;
+                else if (!strcmp(key, "story_done"))   /* arcs finished (0 / 1 before arc 2) */
+                    rec->story.finished = (uint8_t)(v < 0 ? 0 : v > ACR_GEN1_STORY_ARCS ? ACR_GEN1_STORY_ARCS : v);
                 else if (!strcmp(key, "story_read")) rec->story.read = (uint32_t)strtoul(p, NULL, 10);
                 else if (!strcmp(key, "sorties")) rec->sorties = count_of(p);
                 else if (!strcmp(key, "success")) rec->successes = count_of(p);
