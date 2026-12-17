@@ -55,7 +55,8 @@ jobs:
       - name: Install SDL3 build dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod*   # its 403s fail apt-get update (see xbox)
+          sudo apt-get update || sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev \
             wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev \
@@ -181,7 +182,10 @@ jobs:
 
       - name: Install nxdk prerequisites
         run: |
-          sudo apt-get update
+          # packages.microsoft.com (a runner extra we don't use) sometimes
+          # answers 403 and failed the whole step (2026-12-16): drop it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod*
+          sudo apt-get update || sudo apt-get update
           sudo apt-get install -y clang llvm lld bison flex cmake git
 
       - name: Get nxdk
@@ -237,6 +241,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle   # fewer downloads from Maven Central (its 429s failed main's build)
 
       - name: Get SDL (the release CMakeLists.txt uses) and its Gradle wrapper
         run: |
@@ -249,7 +254,13 @@ jobs:
         run: |
           export ACR_NDK_VERSION="$(basename "$ANDROID_NDK_LATEST_HOME")"
           echo "NDK $ACR_NDK_VERSION"
-          ./gradlew --no-daemon assembleRelease -PsdlDir="$RUNNER_TEMP/SDL" ${{ matrix.gradle_args }}
+          # Maven Central sometimes answers 429 (Too Many Requests) to a burst
+          # of dependency downloads (main, 2026-12-15): try up to three times.
+          for try in 1 2 3; do
+            ./gradlew --no-daemon assembleRelease -PsdlDir="$RUNNER_TEMP/SDL" ${{ matrix.gradle_args }} && break
+            [ "$try" = 3 ] && exit 1
+            echo "::warning::gradle failed (try $try), retrying in $((try * 45)) s"; sleep $((try * 45))
+          done
 
       - name: Collect
         run: |

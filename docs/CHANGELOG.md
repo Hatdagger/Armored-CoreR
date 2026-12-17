@@ -2,6 +2,42 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
+
+**Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
+the MoA, Project Phantasma and AC1 imports) and looked at the menus at 640x480.
+
+**Now.**
+- **C3 Crater Patrol failed at once.** Our missions' battle / rival intros boost you in from 9,000 behind your
+  start; on map 4 that point is outside both area boxes, so the mission ended "Out of area. Combat halted." before
+  you had the controls. `acr_gen1_mspec.c`: the out-of-area test waits while our intro holds the controls
+  (`run.skip_start` set and `run.control_at` still -1); `main.c` sets `control_at = -1` with `skip_start` so a
+  `no_start` spec waits too. Disc missions (no `skip_start`) are unchanged.
+- **Hub details box readable at 480p.** Next to a long entry name (COMMUNITY ARENA) the two info lines were shrunk
+  to fit, down to ~4 px a letter. They now stay at 6 or more and wrap at spaces; the box grows to fit (`garage.c`).
+- **CI:** the Android build retries Gradle up to 3 times and caches Gradle (Maven Central's 429s failed main on
+  2026-12-15 and PR 434); the Linux and Xbox jobs drop the runner's packages.microsoft.com source, whose 403 failed
+  apt-get update.
+
+**Way back.** Revert this change: the `intro_playing` test in `acr_gen1_mspec.c` and the two `control_at = -1`
+lines in `main.c`; the details-box block in `garage.c`; the retry / cache / rm lines in `.github/workflows/build.yml`.
+## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
+
+**Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
+game better ... merge it all": an optional, skippable training covering movement, boosting, lock-on, weapons and
+energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time hints in the hub menus.
+
+**Now.** See docs/TRAINING.md.
+- Hub: MISSION > TRAINING (last row) flies `data/missions/acr/c0-training.toml` (T1, `training = true`) with the
+  lesson box (`src/platform/sdl3/tutorial.c`). Not in MISSION SELECT, no report or pay, booked as cleared.
+- Mission files: `training = true`, and the trigger `["lesson", n, ...]` waiting on spec flag `lesson<n>`
+  (`acr_gen1_mspec_set_flag`). test_gen1_mspec counts 41 built-in files (T1 first).
+- First-time tips over the hub, ASSEMBLY, PARTS SHOP, MISSION SELECT, ARENA and after the training (`tips.txt`).
+  Headless key scripts: set `ACR_NO_TIPS=1`, or add an `ok` after the NEW MAIL one.
+- `controls_pad_label` / `controls_key_label` / `controls_last_device` (controls.h) for prompts.
+- Pause in the training reads LEAVE TRAINING.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
 ## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
 
 **Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on
@@ -23,23 +59,6 @@ AC2's VS stages; Gen 2 vs Gen 1 allowed (and unbalanced by design).
 **Way back.** Revert this change: `g_g2p` back to one struct, the garage's player switch and VERSUS AC row, the
 importer's VS stage range and the stage list's Gen 2 rows.
 
-## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
-
-**Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
-game better ... merge it all": an optional, skippable training covering movement, boosting, lock-on, weapons and
-energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time hints in the hub menus.
-
-**Now.** See docs/TRAINING.md.
-- Hub: MISSION > TRAINING (last row) flies `data/missions/acr/c0-training.toml` (T1, `training = true`) with the
-  lesson box (`src/platform/sdl3/tutorial.c`). Not in MISSION SELECT, no report or pay, booked as cleared.
-- Mission files: `training = true`, and the trigger `["lesson", n, ...]` waiting on spec flag `lesson<n>`
-  (`acr_gen1_mspec_set_flag`). test_gen1_mspec counts 41 built-in files (T1 first).
-- First-time tips over the hub, ASSEMBLY, PARTS SHOP, MISSION SELECT, ARENA and after the training (`tips.txt`).
-  Headless key scripts: set `ACR_NO_TIPS=1`, or add an `ok` after the NEW MAIL one.
-- `controls_pad_label` / `controls_key_label` / `controls_last_device` (controls.h) for prompts.
-- Pause in the training reads LEAVE TRAINING.
-
-**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
