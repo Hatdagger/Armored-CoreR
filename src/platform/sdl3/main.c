@@ -60,6 +60,7 @@
 #include "gen2_ac.h"
 #include "gen2_garage.h"
 #include "acr_gen2_link.h"
+#include "acr_gen2_vs.h"
 #include "acr_gen2_ai_link.h"
 #include "acr_gen2_body.h"
 #include "acr_gen2_acfile.h"
@@ -1130,8 +1131,15 @@ typedef struct gen2_pilot_s {
     int on;                    /* this fight's fighter is a pilot (set as the fight starts) */
     int index;                 /* the roster entry flown (-1: none) */
     int garage;                /* B4: the split screen player whose GEN 2 GARAGE AC it flies, + 1 (0: GEN 2 PILOT's pick) */
+    const char *net_dir;       /* B5, online versus: the AC built from that player's parts (gen2_garage_net_build) */
 } gen2_pilot_s;
 static gen2_pilot_s g_g2p[2] = { { .index = -1 }, { .index = -1 } };
+/* [Gen2] B5, online versus: the AC2 bodies run inside the rollback match
+ * (acr_gen2_vs.h; g_g2p[k] keeps the model, build and a copy of the match's
+ * link for drawing and the HUD). g_net_ob: our OVER BOOST, pressed since
+ * the last step went out. */
+static acr_gen2_vs_setup g_net_vs;
+static int g_net_ob;
 /* [Gen2] B3: also an AC2 ARENA fight (g_gen2_arena), flown in your GEN 2
  * GARAGE AC whatever GEN 2 PILOT picks, unless it says YOUR AC (arena.h
  * arena_set_gen2_pilot). */
@@ -1145,11 +1153,15 @@ static gen2_pilot_s g_g2p[2] = { { .index = -1 }, { .index = -1 } };
  * screen player's own GEN 2 GARAGE AC (g_g2p[who].garage). */
 static gen2_ac *gen2_pilot_model(int who) {
     gen2_pilot_s *const g = &g_g2p[who & 1];
-    if (!g->garage && !GEN2_PILOT_ON()) return NULL;
+    if (!g->garage && !g->net_dir && !GEN2_PILOT_ON()) return NULL;
     if (g->index < 0) {   /* a new fight: pick afresh */
         g->model = NULL;
         g->link_ok = 0;
-        if (g->garage) {
+        if (g->net_dir) {   /* B5: online, the player's AC as built on this PC */
+            g->index = 0;
+            g->model = gen2_ac_load_dir(g->net_dir);
+            if (!g->model) SDL_Log("gen 2: online: the AC in %s can't be read: the test AC", g->net_dir);
+        } else if (g->garage) {
             g->index = 0;
             const char *gd_ = gen2_garage_active_dir_of(g->garage - 1);
             if (gd_) g->model = gen2_ac_load_dir(gd_);
@@ -1196,7 +1208,7 @@ static void gen2_pilot_pick(int who) {
 
 /* Its weapons in place of your garage AC's (parts as gen2_opponent_parts). */
 static void gen2_pilot_parts(int who, const char *dir, int p[SLOT_COUNT]) {
-    if (!g_g2p[who & 1].garage && !GEN2_PILOT_ON()) return;
+    if (!g_g2p[who & 1].garage && !g_g2p[who & 1].net_dir && !GEN2_PILOT_ON()) return;
     gen2_pilot_ready(who);
     if (g_g2p[who & 1].file_ok) gen2_build_parts(&g_g2p[who & 1].file, dir, p);
 }
@@ -1217,13 +1229,33 @@ static void gen2_pilot_fit(int who, acr_gen1_fighter *f, const demo_ac *d) {
 
 /* [Gen2] B4: no pilots (a fight ended, or AC TEST went to two players). */
 static void gen2_pilot_off(void) {
-    for (int k = 0; k < 2; ++k) { g_g2p[k].on = g_g2p[k].live = 0; g_g2p[k].garage = 0; }
+    for (int k = 0; k < 2; ++k) { g_g2p[k].on = g_g2p[k].live = 0; g_g2p[k].garage = 0; g_g2p[k].net_dir = NULL; }
+    SDL_zero(g_net_vs);   /* B5 */
+    g_net_ob = 0;
 }
 
 /* OVER BOOST's pad button: R3, as AC2 has it; with DUAL ANALOG (R3 levels
  * the sight there) L3. */
 static int gen2_pilot_ob_button(int slot) {
     return controls_dual_analog(slot) ? SDL_GAMEPAD_BUTTON_LEFT_STICK : SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+}
+
+/* [Gen2] B5: the AC we fly in an online VERSUS: our GEN 2 GARAGE AC when its
+ * AC DATA > VERSUS AC says GEN 2 (as split screen), built in gen2/net-ac-2
+ * the way the other PC will build it; else none (on 0: our Gen 1 AC). */
+static void net_gen2_mine(net_gen2 *g) {
+    SDL_zerop(g);
+    if (!ACR_GEN2) return;
+    acr_gen2_garage_ac a;
+    if (!gen2_garage_net_mine(0, &a)) return;
+    const char *d = gen2_garage_net_build(2, &a);
+    if (!d) return;
+    g->on = 1;
+    _Static_assert(NET_GEN2_SLOTS == ACR_GEN2_SLOTS, "net_gen2 slots");
+    memcpy(g->slot, a.slot, sizeof g->slot);
+    g->options = a.options;
+    g->check = gen2_garage_ac_check(d);
+    SDL_strlcpy(g->name, a.name[0] ? a.name : "GEN 2 AC", sizeof g->name);
 }
 
 static demo_stage g_stage;   /* (defined below) */
@@ -4185,6 +4217,7 @@ int main(int argc, char **argv) {
     static int hub_pbuild_have = 0;                  /* hub_pparts holds the partner's latest 'B' */
     static int hub_pparts[NET_PARTS];                /* the partner's build ('B', sent with an offer or a join) */
     static uint8_t hub_ppaint[NET_PAINT];
+    static net_gen2 hub_pgen2;                       /* [Gen2] B5: the partner's Gen 2 AC (with their 'B') */
     static int hub_offered = 0;                      /* our arena / mission offer is open (the partner step waits) */
     static int hub_coop = 0;                         /* an online co-op fight is on: 2 the Arena, 3 a mission */
     static int hub_coop_go = 0, hub_coop_mine = 0;   /* launched: build it this frame; on our progress */
@@ -4192,7 +4225,7 @@ int main(int argc, char **argv) {
     #define HUB_QUIET_MS 20000   /* nothing from the partner this long: gone */
     /* Our build to the partner ('B': the parts and option mask, then the paint). */
     #define HUB_SEND_BUILD() do {                                                    \
-            uint8_t b_[1 + 4 * NET_PARTS + NET_PAINT];                               \
+            uint8_t b_[1 + 4 * NET_PARTS + NET_PAINT + NET_GEN2_BYTES];              \
             int f_[SLOT_COUNT];                                                      \
             hangar_parts(f_);                                                        \
             b_[0] = 'B';                                                             \
@@ -4201,7 +4234,13 @@ int main(int argc, char **argv) {
                 for (int j_ = 0; j_ < 4; ++j_) b_[1 + i_ * 4 + j_] = (uint8_t)(v_ >> (j_ * 8)); \
             }                                                                        \
             memcpy(b_ + 1 + 4 * NET_PARTS, g_hangar.paint, NET_PAINT);               \
-            HUB_SEND(b_, (int)sizeof b_);                                            \
+            int bn_ = 1 + 4 * NET_PARTS + NET_PAINT;                                 \
+            if (ACR_GEN2) {   /* [Gen2] B5: our Gen 2 AC, at the end */              \
+                net_gen2 g2_;                                                        \
+                net_gen2_mine(&g2_);                                                 \
+                bn_ += net_gen2_put(b_ + bn_, &g2_);                                 \
+            }                                                                        \
+            HUB_SEND(b_, bn_);                                                       \
         } while (0)
     /* We leave a fight the partner is still in: the match's goodbye (quick)
      * and a 'Q' menu message (sure to arrive). */
@@ -5413,7 +5452,11 @@ int main(int argc, char **argv) {
                 if (controls_key_pressed(&e, CK_SWITCH)) switch_pressed[0] = 1;
                 if (controls_key_pressed(&e, CK_BLADE)) blade_pressed[0] = 1;
                 if (controls_key_pressed(&e, CK_TARGET)) target_pressed[0] = 1;
-                if (modern_of(net_info.local)) {          /* SP-MODERN: its own fixed layout */
+                if (ACR_GEN2 && g_net_vs.on[net_info.local & 1] &&   /* [Gen2] B5: your AC2 AC's OVER BOOST (R3, or F12) */
+                    ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !back_held && e.gbutton.button == gen2_pilot_ob_button(0)) ||
+                     (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)))
+                    g_net_ob = 1;
+                else if (modern_of(net_info.local)) {          /* SP-MODERN: its own fixed layout */
                     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !back_held) {
                         if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH) switch_pressed[0] = 1;
                         if (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cruise_on[0] = !cruise_on[0];
@@ -5756,6 +5799,8 @@ int main(int argc, char **argv) {
                 net = NULL;
             }
             g_net = 0; SDL_zeroa(g_net_paint_on);
+            gen2_pilot_off();                           /* [Gen2] B5: no AC2 bodies after an online fight */
+            g_r3_overboost = 0;
             g_hangar_fighter = 0;
             battle.count = 0;                           /* back to the 1v1 test arena */
             two_players = SDL_getenv("ACR_TWO") != NULL;
@@ -8121,7 +8166,10 @@ int main(int argc, char **argv) {
             int hn_;
             while ((net || g_hubs2) && (hn_ = HUB_RECV(hub_msg_, (int)sizeof hub_msg_)) > 0) {
                 if ((hn_ == 1 && hub_msg_[0] == 'Q') || hub_msg_[0] == 'D') continue;   /* late from a fight we both left */
-                if (hub_msg_[0] == 'B' && hn_ == 1 + 4 * NET_PARTS + NET_PAINT) {   /* the partner's build */
+                if (hub_msg_[0] == 'B' && (hn_ == 1 + 4 * NET_PARTS + NET_PAINT ||
+                                           hn_ == 1 + 4 * NET_PARTS + NET_PAINT + NET_GEN2_BYTES)) {   /* the partner's build */
+                    SDL_zero(hub_pgen2);   /* [Gen2] B5: their Gen 2 AC, when sent */
+                    if (ACR_GEN2 && hn_ > 1 + 4 * NET_PARTS + NET_PAINT) net_gen2_get(hub_msg_ + 1 + 4 * NET_PARTS + NET_PAINT, &hub_pgen2);
                     for (int i_ = 0; i_ < NET_PARTS; ++i_) {
                         uint32_t v_ = 0;
                         for (int j_ = 0; j_ < 4; ++j_) v_ |= (uint32_t)hub_msg_[1 + i_ * 4 + j_] << (j_ * 8);
@@ -8237,6 +8285,12 @@ int main(int argc, char **argv) {
                             }
                             memcpy(net_info.paint[me_], g_hangar.paint, NET_PAINT);
                             memcpy(net_info.paint[1 - me_], hub_ppaint, NET_PAINT);
+                        }
+                        /* [Gen2] B5: each player's Gen 2 AC, if they fly one */
+                        SDL_zero(net_info.gen2);
+                        if (ACR_GEN2) {
+                            net_gen2_mine(&net_info.gen2[net_info.local]);
+                            if (hub_pbuild_have) net_info.gen2[1 - net_info.local] = hub_pgen2;
                         }
                         net_info.coop_ai = 0;
                         net_info.rogue = 0;
@@ -8991,6 +9045,47 @@ int main(int argc, char **argv) {
                         for (int i = 0; i < SLOT_COUNT; ++i) { parts[i] = net_info.parts[0][i]; parts2[i] = net_info.parts[1][i]; }
                         g_options[0] = (uint16_t)net_info.parts[0][SLOT_COUNT];
                         g_options[1] = (uint16_t)net_info.parts[1][SLOT_COUNT];
+                        /* [Gen2] B5: a player whose VERSUS AC is GEN 2 flies their
+                         * Gen 2 garage AC, built on this PC from their parts; its
+                         * AC2 body runs inside the match (acr_gen2_vs.h). */
+                        gen2_pilot_off();
+                        int gen2_bad_ = 0;
+                        if (ACR_GEN2 && net_info.coop_ai == 0) {
+                            for (int k_ = 0; k_ < 2; ++k_) {
+                                const net_gen2 *ng_ = &net_info.gen2[k_];
+                                if (!ng_->on) continue;
+                                acr_gen2_garage_ac ga_;
+                                SDL_zero(ga_);
+                                memcpy(ga_.slot, ng_->slot, sizeof ga_.slot);
+                                ga_.options = ng_->options;
+                                const char *gd_ = gen2_garage_net_build(k_ == net_info.local ? 2 : k_, &ga_);
+                                const uint32_t ck_ = gen2_garage_ac_check(gd_);
+                                if (!gd_ || ck_ != ng_->check) {
+                                    SDL_Log("netplay: player %d's Gen 2 AC builds differently here (check %08x, theirs %08x)",
+                                            k_ + 1, (unsigned)ck_, (unsigned)ng_->check);
+                                    gen2_bad_ = 1;
+                                    break;
+                                }
+                                if (ng_->name[0]) SDL_strlcpy(net_info.name[k_], ng_->name, sizeof net_info.name[k_]);   /* its Gen 2 name */
+                                gen2_pilot_pick(k_);
+                                g_g2p[k_].net_dir = gd_;
+                                g_g2p[k_].on = 1;
+                                gen2_pilot_parts(k_, dir, k_ ? parts2 : parts);   /* its AC2 weapons */
+                                g_net_vs.on[k_] = 1;
+                                g_net_vs.build[k_] = g_g2p[k_].file_ok ? g_g2p[k_].file.build : acr_gen2_test_build;
+                                g_net_vs.gait[k_] = g_g2p[k_].link.gait;
+                                SDL_Log("netplay: player %d flies a Gen 2 AC (%s)", k_ + 1,
+                                        g_g2p[k_].file_ok ? g_g2p[k_].file.name : "the test AC");
+                            }
+                        }
+                        if (gen2_bad_) {   /* the AC2 imports differ: no fight (both PCs must run the same one) */
+                            gen2_pilot_off();
+                            HUB_TELL_LEFT();
+                            mode = 0; gui.screen = 0;
+                            garage_say(&gui, "THE TWO PCS BUILD DIFFERENT GEN 2 ACS. IMPORT THE SAME ARMORED CORE 2 DISC ON BOTH.");
+                            continue;
+                        }
+                        acr_gen2_vs_init(&g_net_vs);
                         demo_load(dir, parts, &ac_data[0], err, sizeof err);
                         demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                         /* Co-op: the computer ACs fly copies of the players'
@@ -9077,6 +9172,7 @@ int main(int argc, char **argv) {
                                 acr_gen1_ai_preset(&rules.ai[k], net_info.ai_preset);
                             }
                         }
+                        if (ACR_GEN2 && acr_gen2_vs_any(&g_net_vs)) rules.ext = &g_net_vs.ext;   /* [Gen2] B5: the AC2 bodies */
                         acr_rb_init(&net_rb, net_info.local, net_info.delay, &net_start, &rules);
                         SDL_zero(g_sect);
                         g_sect.on = 1;
@@ -9560,6 +9656,7 @@ int main(int argc, char **argv) {
                 a.switch_target = (uint8_t)target_pressed[0];
                 a.hard_lock = (uint8_t)lock_pressed[0];
                 in2[0].quick = (uint8_t)quick_pressed[0];
+                in2[0].overboost = (uint8_t)g_net_ob;   /* [Gen2] B5 */
                 if (!acr_rb_tick(&net_rb, acr_rb_pack(&in2[0], &a))) {   /* waiting for them */
                     if (!net_wait_since) net_wait_since = now_ms;
                     break;
@@ -9567,6 +9664,8 @@ int main(int argc, char **argv) {
                 net_wait_since = 0;
                 ++ran;
                 switch_pressed[0] = blade_pressed[0] = target_pressed[0] = lock_pressed[0] = quick_pressed[0] = 0;
+                g_net_ob = 0;
+                in2[0].overboost = 0;
                 in2[0].boost_tapped = 0;
                 boost_released[0] = !in2[0].boost;
             }
@@ -9594,6 +9693,17 @@ int main(int argc, char **argv) {
             net_link_service(net, now_ms, 1);
             battle = net_rb.cur.b;
             if (ran) for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = before[k];
+            if (ACR_GEN2) {   /* [Gen2] B5: the AC2 bodies as the match has them, for drawing and the HUD; R3 is OVER BOOST */
+                const acr_gen2_vs_state *vs_ = acr_gen2_vs_of(&net_rb.cur);
+                g_r3_overboost = 0;
+                for (int k = 0; k < 2; ++k) {
+                    if (!vs_ || !g_net_vs.on[k] || !g_g2p[k].on) continue;
+                    g_g2p[k].link = vs_->link[k];
+                    g_g2p[k].link_ok = 1;
+                    g_g2p[k].live = vs_->live[k];
+                }
+                if (vs_ && g_net_vs.on[me & 1] && gen2_pilot_ob_button(0) == SDL_GAMEPAD_BUTTON_RIGHT_STICK) g_r3_overboost = 1;
+            }
             round_ms = net_rb.cur.round_ms;
             round_over = net_rb.cur.round_over;
             {   /* the game ticks the match moved on this frame, for the warning beeps */
@@ -9795,6 +9905,7 @@ int main(int argc, char **argv) {
                 /* [Gen2] B1: you fly an AC2 AC: your controls go to its AC2 body,
                  * R3 (pressed this step) to its overboost (gen2_pilot_*) */
                 acr_gen2_input g2p_in_[2];
+                int g2p_look_[2] = { 0, 0 };   /* [Gen2] B6: the view tilt, by AC2's rules (acr_gen2_link_look) */
                 SDL_zero(g2p_in_);
                 g_r3_overboost = 0;
                 for (int k_ = 0; k_ < 2; ++k_) {   /* B4: either split screen player may fly one */
@@ -9812,6 +9923,8 @@ int main(int argc, char **argv) {
                                                                  in2[0].move > 0);
                         }
                         g2p_in_[k_] = acr_gen2_link_input(&in2[k_], gp_->ob);
+                        g2p_look_[k_] = in2[k_].look;
+                        in2[k_].look = 0;
                         in2[k_].move = in2[k_].turn = in2[k_].strafe = 0;
                         in2[k_].boost = in2[k_].boost_tapped = in2[k_].cruise = 0;
                     } else gp_->link.synced = 0;
@@ -10125,6 +10238,7 @@ int main(int argc, char **argv) {
                     }
                     acr_gen2_link_step(&gp_->link, &battle.f[k_].ac, &g2p_in_[k_], g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
+                    acr_gen2_link_look(&gp_->link, &battle.f[k_].ac, g2p_look_[k_]);
                     battle.f[k_].gen2_shield_up = gp_->link.ac.shield_up;
                 }
                 /* Effects watch every step, not only every frame: a fast shot

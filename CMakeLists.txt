@@ -123,6 +123,7 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_sfx_ac2.c
     tools/acr_import/acr_stages_ac2.c
     tools/acr_import/acr_arena_ac2.c
+    tools/acr_import/acr_fx_ac2.c
     tools/acr_import/acr_stages_moa.c
     tools/acr_import/acr_units_moa.c
     tools/acr_import/acr_enemy_ac_moa.c
@@ -197,8 +198,22 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
+# [Gen2] Online versus runs these floats on both PCs (acr_gen2_vs.h): no
+# fused multiply-adds, so an ARM handheld and an x64 PC get the same bits.
+if(MSVC)
+    target_compile_options(acr_gen2_link PRIVATE /fp:precise)
+else()
+    target_compile_options(acr_gen2_link PRIVATE -ffp-contract=off)
+endif()
+# [Gen2] Online versus with Gen 2 ACs: AC2 bodies in rollback (Phase B step B5).
+add_executable(test_gen2_vs tests/test_gen2_vs.c)
+target_link_libraries(test_gen2_vs PRIVATE acr_gen2_link acr_net)
+if(NOT MSVC)
+    target_link_libraries(test_gen2_vs PRIVATE m)
+endif()
+add_test(NAME gen2_vs COMMAND test_gen2_vs)
 # [Gen2] AC2's own arena AI flying a Gen 2 body in the battle (feel pass).
 add_executable(test_gen2_ai_link tests/test_gen2_ai_link.c)
 target_link_libraries(test_gen2_ai_link PRIVATE acr_gen2_link)
@@ -220,6 +235,13 @@ add_test(NAME gen2_garage COMMAND test_gen2_garage)
 add_executable(test_gen2_fcs tests/test_gen2_fcs.c)
 target_link_libraries(test_gen2_fcs PRIVATE acr_gen2_link)
 add_test(NAME gen2_fcs COMMAND test_gen2_fcs)
+# [Gen2] AC2's weapon effects: curves and flipbook pictures (fx_gen2.c without the renderer).
+add_executable(test_fx_gen2 tests/test_fx_gen2.c src/platform/sdl3/fx_gen2.c)
+target_compile_definitions(test_fx_gen2 PRIVATE FX_GEN2_PURE=1)
+if(NOT MSVC)
+    target_link_libraries(test_fx_gen2 PRIVATE m)
+endif()
+add_test(NAME fx_gen2 COMMAND test_fx_gen2)
 # [Gen2] The AC2 arena roster reader (roadmap step 3), on made-up records.
 add_executable(test_gen2_arena tests/test_gen2_arena.c)
 target_link_libraries(test_gen2_arena PRIVATE acr_import_lib)
@@ -470,7 +492,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/fight_replay.c src/platform/sdl3/replay_file.c src/platform/sdl3/replay_list.c src/platform/sdl3/fight_cam.c src/platform/sdl3/end_cam.c src/platform/sdl3/photo_filter.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/quick_match.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
-                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/weather.c src/platform/sdl3/rogue_sound.c
+                   src/platform/sdl3/fx.c src/platform/sdl3/fx_gen2.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/weather.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/wingmen.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
