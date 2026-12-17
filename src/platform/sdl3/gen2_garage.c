@@ -456,7 +456,8 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w) {
     char line[96];
     const float w = 600, lx = hud_w * 0.5f - w * 0.5f, lw = 300, rx = lx + lw + 12, rw = w - lw - 12;
     ui_back(hud_w);
-    if (g_g.all_parts) SDL_strlcpy(line, "TEST: EVERY PART", sizeof line);
+    /* (B3: the AC2 ARENA pays in while the test switch is on too: shown both ways) */
+    if (g_g.all_parts) SDL_snprintf(line, sizeof line, "TEST: EVERY PART  %ld C", (long)g_g.credits);
     else SDL_snprintf(line, sizeof line, "%ld C", (long)g_g.credits);
     ui_header(hud_w, "GEN 2 GARAGE", k_page[ui->page], line);
     /* the page tabs */
