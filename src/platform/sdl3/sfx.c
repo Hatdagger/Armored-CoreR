@@ -955,6 +955,33 @@ static void g2_fighter(const acr_gen1_battle *b, const sfx_listen *l, int k, int
 }
 
 /* The computer's start and end lines for the listening AC. */
+/* [Gen2] AC2's own warning beeps for the listening AC2 AC, as the game's HUD
+ * warning loops play them (docs/research/gen2-sound.md "Warning beeps"):
+ * code 22 every 30 AC2 frames while the energy bar is out and charging (unit
+ * +0x10 bit 2), code 23 every 30 frames while AP is under a tenth of full
+ * (+0x10 bit 3, set by the damage code 0x140254), and code 27 every 60
+ * frames while a caution is up (+0x12 bit 0; ACR has the heat one: the
+ * temperature over 0.8 of its limit, 0x13A054). All at 80 (0x50), on the
+ * battle clock's beat (gp-0x4E30 % 30), so they keep one rhythm. Returns 0
+ * when the AC or the bank isn't AC2's, and Gen 1's beeps play instead. */
+static struct { float ms; } g_g2_warn[2];
+static int g2_warn_beeps(const acr_gen1_fighter *f) {
+    if (!f->gen2 || !g2_has(22) || !g2_has(23)) return 0;
+    const float beat = 500.0f;                            /* 30 AC2 frames */
+    const float was = g_g2_warn[g_side].ms, now = g_clock_ms;
+    g_g2_warn[g_side].ms = now;
+    if (now < was || now - was > 1000.0f) return 1;       /* a new fight or a pause: no burst */
+    const int half = (int)(now / beat) != (int)(was / beat);
+    const int whole = (int)(now / (2.0f * beat)) != (int)(was / (2.0f * beat));
+    const int charging = f->gen2_energy_on ? f->gen2_charging : 0;
+    const int ap_low = f->ap_max > 0 && (int64_t)f->ap * 10 < f->ap_max;
+    const int heat = f->gen2_temp_limit > 0 && !f->gen2_overheat
+                     && (int64_t)f->gen2_temp * 10 > (int64_t)f->gen2_temp_limit * 8;
+    if (half && charging) g2_play(22, 80);
+    if (half && ap_low) g2_play(23, 80);
+    if (whole && heat && g2_has(27)) g2_play(27, 80);
+    return 1;
+}
 static void g2_voice_round(const acr_gen1_battle *b, const sfx_listen *l, int me) {
     if (!g_g2_ok || l->gen2_voice < 0 || me >= acr_gen1_battle_fighters(b) || !b->f[me].gen2) return;
     g2_voice_load(l->gen2_voice);
@@ -1267,6 +1294,12 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
      * low AP at 90 (weight 5,000: they always get a voice), the red zone at
      * 100, over-drain at 90. */
     if (!l->round_over && b->f[me].ap > 0) {
+#if ACR_GEN2
+        if (g2_warn_beeps(&b->f[me])) {
+            if (l->beeps & BATTLE_WARN_BEEP_PERIMETER) play(S_PERIMETER, 90.0f / 127.0f, 0);
+            return;
+        }
+#endif
         if (l->beeps & BATTLE_WARN_BEEP_PERIMETER) play(S_PERIMETER, 90.0f / 127.0f, 0);
         if (l->beeps & BATTLE_WARN_BEEP_AP_LOW) play(S_AP_LOW, 90.0f / 127.0f, 0);
         if (l->beeps & BATTLE_WARN_BEEP_RED_ZONE) play(S_RED_ZONE, 100.0f / 127.0f, 0);
