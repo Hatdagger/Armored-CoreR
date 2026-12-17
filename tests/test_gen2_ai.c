@@ -132,12 +132,70 @@ static void test_repeats(void)
     EXPECT((all & 0x0009u) == 0);   /* only AC2's layout bits (no SELECT / START) */
 }
 
+
+/* The special moves and the extension (0x1339B8, 0x134368). */
+static void test_specials(void)
+{
+    static acr_gen2_ai ai;
+    acr_gen2_ai_world w;
+    /* the build bits and the arm's kind (0x145F30, 0x146FB8) */
+    EXPECT(acr_gen2_ai_build_flags(2, 0) & 0x20000u);          /* four legs fire cannons standing */
+    EXPECT(acr_gen2_ai_build_flags(1, 0) & 0x20000u);          /* caterpillar too */
+    EXPECT(!(acr_gen2_ai_build_flags(0, 0) & 0x20000u));       /* two legs kneel */
+    EXPECT(acr_gen2_ai_build_flags(0, 2) & 0x04000000u);       /* the jump slash */
+    EXPECT(acr_gen2_ai_arm_kind(ACR_GEN2_AI_NONE, 2) == 0);    /* blade arms */
+    EXPECT(acr_gen2_ai_arm_kind(ACR_GEN2_AI_NONE, 0) == 3);
+    EXPECT(acr_gen2_ai_arm_kind(1, 0) == 1 && acr_gen2_ai_arm_kind(7, 0) == 3);
+
+    /* a blade: the target 30 m ahead, level, the line clear: a lunge (forward + circle) */
+    make_world(&w, 0.0f, -30.0f);
+    w.self.left_kind = 0; w.self.arm = 0; w.self.ext_kind = ACR_GEN2_AI_NONE;
+    acr_gen2_ai_init(&ai, pilot, &w, 5);
+    EXPECT(ai.sp.type == 0 && ai.sp.plan == 1);
+    int blade = 0;
+    for (int f = 0; f < 20; ++f) blade |= (acr_gen2_ai_step(&ai, &w) & ACR_GEN2_PAD_BLADE) != 0;
+    EXPECT(blade);
+    /* out of reach (200 m): no swing */
+    make_world(&w, 0.0f, -200.0f);
+    w.self.left_kind = 0; w.self.arm = 0; w.self.ext_kind = ACR_GEN2_AI_NONE;
+    acr_gen2_ai_init(&ai, pilot, &w, 5);
+    blade = 0;
+    for (int f = 0; f < 60; ++f) blade |= (acr_gen2_ai_step(&ai, &w) & ACR_GEN2_PAD_BLADE) != 0;
+    EXPECT(!blade);
+
+    /* a shield: up when a shot comes in, down 30 frames after it has gone */
+    make_world(&w, 0.0f, -200.0f);
+    w.self.left_kind = 2; w.self.arm = 2; w.self.ext_kind = ACR_GEN2_AI_NONE;
+    acr_gen2_ai_init(&ai, pilot, &w, 5);
+    EXPECT(ai.sp.type == 2 && ai.sp.plan == 2);
+    w.shot.id = 1; w.shot.pos[2] = -40.0f; w.shot.vel[2] = 3.0f;
+    int up = -1;
+    for (int f = 0; f < 10 && up < 0; ++f)
+        if (acr_gen2_ai_step(&ai, &w) & ACR_GEN2_PAD_BLADE) up = f;
+    EXPECT(up >= 0);
+    w.self.shield_up = 1; w.shot.id = 0;
+    int down = -1;
+    for (int f = 0; f < 60 && down < 0; ++f)
+        if (acr_gen2_ai_step(&ai, &w) & ACR_GEN2_PAD_BLADE) down = f;
+    EXPECT(down >= 25 && down <= 35);
+
+    /* an extension of kind 2: switched on once, a second in */
+    make_world(&w, 0.0f, -200.0f);
+    w.self.left_kind = ACR_GEN2_AI_NONE; w.self.arm = 3; w.self.ext_kind = 2;
+    acr_gen2_ai_init(&ai, pilot, &w, 5);
+    int on = -1, presses = 0;
+    for (int f = 0; f < 200; ++f)
+        if (acr_gen2_ai_step(&ai, &w) & ACR_GEN2_PAD_EXT) { if (on < 0) on = f; ++presses; }
+    EXPECT(on == 61 && presses == 1);
+}
+
 int main(void)
 {
     make_pilot();
     test_turns();
     test_fires();
     test_repeats();
+    test_specials();
     if (failures) { printf("%d failures\n", failures); return 1; }
     printf("gen2 ai: ok\n");
     return 0;
