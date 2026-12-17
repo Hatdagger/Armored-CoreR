@@ -142,6 +142,7 @@ static int g_part_args;                   /* parts were given on the command lin
 #include "acr_import.h"
 #include "disc_pick.h"
 #include "emblem.h"
+#include "tutorial.h"
 #include "../../render/acr_render.h"
 #include "../../render/acr_light.h"
 
@@ -1394,6 +1395,7 @@ static int g_was_fight;                  /* the last frame drawn was the fight (
 static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[ACR_GEN1_MAX_FIGHTERS - 2];   /* Human PLUS levels of fighters 2 and up (Rogue Arena co-op: 2, 3; [2] until 2026-12-12, read past its end in big fights) */
+static int g_training_go = 0;            /* MISSION > TRAINING was picked: launch it next frame */
 static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR */
 /* The first fighter of team 1 in a fight of more than two (SETUP_FIGHTER):
  * 2 as co-op (players 0, 1 against the rest); 1 for a Rogue Arena solo
@@ -4513,6 +4515,12 @@ int main(int argc, char **argv) {
             const char *lm_ = launch_tried ? NULL : SDL_getenv("ACR_MISSION");
             launch_tried = 1;
             if (lm_ && missions_launch(lm_)) { mode = MODE_MISSIONS; mcmd = MC_SORTIE; }
+            /* MISSION > TRAINING (docs/TRAINING.md): straight into the training's sortie */
+            if (g_training_go) {
+                g_training_go = 0;
+                if (missions_launch(MISSIONS_TRAINING_ID)) { mode = MODE_MISSIONS; mcmd = MC_SORTIE; }
+                else garage_say(&gui, "THE TRAINING NEEDS MASTER OF ARENA IMPORTED.");
+            }
         }
         save_list_command lcmd = SL_NONE;
         garage_action net_action = GA_NONE;   /* the network screens' input this frame */
@@ -4660,6 +4668,7 @@ int main(int argc, char **argv) {
                     if (r_ != PG_NONE) pgr = r_;
                     continue;
                 }
+                if (tips_input(ga)) continue;
                 const arena_command ac = arena_input(ga);
                 if (ac != AC_NONE) acmd = ac;
                 continue;
@@ -4674,6 +4683,7 @@ int main(int argc, char **argv) {
                     if (r_ != PG_NONE) pgr = r_;
                     continue;
                 }
+                if (tips_input(ga)) continue;
                 const missions_command mc = missions_input(ga);
                 if (mc != MC_NONE) mcmd = mc;
                 continue;
@@ -4840,6 +4850,7 @@ int main(int argc, char **argv) {
                 }
                 if (allegiance_input(ga)) continue;    /* ALLEGIANCE: the side is picked first (docs/FACTIONS.md) */
                 if (mail_notice_input(ga)) continue;   /* NEW MAIL waits for A */
+                if (tips_input(ga)) continue;          /* a first-time tip waits for A (tutorial.h) */
                 const garage_command c = garage_input(&gui, &gdata, ga);
                 if (c != GC_NONE) gcmd = c;
                 continue;
@@ -5676,7 +5687,7 @@ int main(int argc, char **argv) {
         if (mode == MODE_ARENA) {
             garage_action d = pgate.open ? GA_NONE : pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE && !pgate.open) d = script_action();
-            if (d != GA_NONE) { const arena_command c = arena_input(d); if (c != AC_NONE) acmd = c; }
+            if (d != GA_NONE && !tips_input(d)) { const arena_command c = arena_input(d); if (c != AC_NONE) acmd = c; }
             if (acmd == AC_READY) hub_ready_req = 1;   /* the pinned listing (step 4): joined below */
             if (acmd == AC_PARTNER) {
                 partner_gate_open(&pgate, HUB_ON() ? 1 : 0, hub_linked ? "ARENA FIGHT (2V2)" : "ARENA FIGHT");
@@ -5856,7 +5867,7 @@ int main(int argc, char **argv) {
         if (mode == MODE_MISSIONS) {
             garage_action d = pgate.open ? GA_NONE : pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE && !pgate.open) d = script_action();
-            if (d != GA_NONE) { const missions_command c = missions_input(d); if (c != MC_NONE) mcmd = c; }
+            if (d != GA_NONE && !tips_input(d)) { const missions_command c = missions_input(d); if (c != MC_NONE) mcmd = c; }
             if (mcmd == MC_READY) hub_ready_req = 1;
             if (mcmd == MC_PARTNER) {
                 partner_gate_open(&pgate, HUB_ON() ? 1 : 0, "MISSION");
@@ -5906,6 +5917,7 @@ int main(int argc, char **argv) {
                 g_round_clock = limit_ > 0;
                 g_round_start_ms = limit_ > 0 ? limit_ : ROUND_MS;
                 g_rogue_fight = 3;
+                if (missions_training() && !g_split_coop) tutorial_start(); else tutorial_stop();
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(mf);
@@ -6586,6 +6598,7 @@ int main(int argc, char **argv) {
             g_screen_pw = pw; g_screen_ph = ph;
             stage_preview_set_screen(pw, ph);
             arena_draw(acr_render_hud(0, 0, pw, ph), elapsed);
+            if (!pgate.open && !g_hubs2) { tips_want(TIP_ARENA); tips_draw(acr_render_hud(0, 0, pw, ph)); }
             partner_gate_draw(&pgate, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
@@ -6601,6 +6614,7 @@ int main(int argc, char **argv) {
             g_screen_pw = pw; g_screen_ph = ph;
             stage_preview_set_screen(pw, ph);
             missions_draw(acr_render_hud(0, 0, pw, ph), elapsed);
+            if (!pgate.open && !g_hubs2 && mcmd != MC_SORTIE) { tips_want(TIP_MISSIONS); tips_draw(acr_render_hud(0, 0, pw, ph)); }
             partner_gate_draw(&pgate, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
@@ -6624,7 +6638,7 @@ int main(int argc, char **argv) {
             if (dir_action != GA_NONE && vpick.open) {
                 const vs_pick_result r_ = vs_pick_input(&vpick, dir_action);
                 if (r_ != VP_NONE) vpick_res = r_;
-            } else if (dir_action != GA_NONE && !allegiance_input(dir_action) && !mail_notice_input(dir_action)) {
+            } else if (dir_action != GA_NONE && !allegiance_input(dir_action) && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
                 const garage_command c = garage_input(&gui, &gdata, dir_action);
                 if (c != GC_NONE) gcmd = c;
             }
@@ -6648,6 +6662,10 @@ int main(int argc, char **argv) {
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
+            if (gcmd == GC_TRAINING) {   /* the new-player training (tutorial.h): flown alone */
+                if (g_hubs2 || HUB_ON() || g_net) garage_say(&gui, "THE TRAINING IS FLOWN ALONE. LEAVE THE LINK FIRST.");
+                else g_training_go = 1;
+            }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
             if (gcmd == GC_GEN2_GARAGE) {   /* [Gen2] B2: one player, on this PC only (its own save) */
@@ -7853,7 +7871,13 @@ int main(int argc, char **argv) {
             garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
             if (allegiance_pending()) allegiance_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* ALLEGIANCE over the hub */
-            else mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+            else if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+            else if (!gui.rogue && !g_hubs2 && !vpick.open) {   /* first-time tips (tutorial.h) */
+                if (gui.screen == 0) { tips_want(TIP_HUB); if (missions_training_done()) tips_want(TIP_AFTER_TRAINING); }
+                else if (gui.screen == 1) tips_want(TIP_ASSEMBLY);
+                else if (gui.screen == 2) tips_want(TIP_SHOP);
+                tips_draw(acr_render_hud(0, 0, pw, ph));
+            }
             goto present;
         }
         /* A screen above (the garage's hub, the net screens) can switch to a
@@ -8043,6 +8067,9 @@ int main(int argc, char **argv) {
         battle.step_ms = (uint16_t)(1000 / (g_tick_rate > 0 ? g_tick_rate : 22));
         battle.step_rate = def->step_rate;
         battle.gen1_rate = def->gen1_rate;
+        if (mode == 1 && g_rogue_fight == 3 && tutorial_on() && !round_over)   /* the training's lessons (game time) */
+            tutorial_frame(&battle, 0, (int)(ticks * battle.step_ms));
+        else if (tutorial_on() && (mode != 1 || g_rogue_fight != 3)) tutorial_stop();
         def->landing_guess = def2->landing_guess = (uint8_t)g_landing_anim;
         if (g_party) {
             /* A big match (host-run, acr_hostrun.h): the host runs it at its
@@ -10064,10 +10091,11 @@ int main(int argc, char **argv) {
         }
         if (g_rogue_fight && !round_over && SDL_GetTicks() < give_up_until)
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 29.0f, 180, "ESC AGAIN: GIVE UP (A LOSS)", 0, 255, 90, 70);
+        if (mode == 1 && g_rogue_fight == 3 && tutorial_on() && !round_over && !g_paused) tutorial_draw(full_w);
         if (g_paused && mode == 1) {   /* the pause menu */
             acr_hud_rect(0, 0, full_w, 480, 0, 0, 0, 150, 1);
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 6.0f, 92, "PAUSED", 1, 255, 255, 255);
-            const char *quit = g_rogue_fight == 3 ? "ABORT MISSION" : g_rogue_fight ? "GIVE UP (A LOSS)" : "QUIT";
+            const char *quit = g_rogue_fight == 3 ? (tutorial_on() ? "LEAVE TRAINING" : "ABORT MISSION") : g_rogue_fight ? "GIVE UP (A LOSS)" : "QUIT";
             const char *items[2] = { "RESUME", quit };
             for (int q = 0; q < 2; ++q) {
                 char row[48];

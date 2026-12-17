@@ -166,6 +166,7 @@ static int story_offers(const acr_gen1_mission_info *m) {
 /* Shown in its folder: on the story's list, or every one with the test
  * switch ACR_MISSIONS_ALL=1 (owner, 2026-12-02). */
 static int listed(const acr_gen1_mission_info *m) {
+    if (m->training) return 0;   /* the training: MISSION > TRAINING on the hub flies it (docs/TRAINING.md) */
     static int all = -1;
     if (all < 0) { const char *e = SDL_getenv("ACR_MISSIONS_ALL"); all = e && *e && *e != '0'; }
     return all || story_offers(m);
@@ -728,6 +729,12 @@ int missions_launch_variant(const char *id, int variant) {
 }
 
 const char *missions_fly_id(void) { return M.fly.id; }
+int missions_training(void) { return M.fly.custom && M.fly.training; }
+int missions_training_done(void) {
+    for (int i = 0; i < M.list.count; ++i)
+        if (M.list.m[i].training && (acr_gen1_mission_flags(&g_record, M.list.m[i].id) & ACR_GEN1_MISSION_DONE_BIT)) return 1;
+    return 0;
+}
 
 static int g_kills;
 void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
@@ -920,7 +927,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         SDL_Log("missions: %s won: the Final Mission starts at once", m->id);
         return 0;
     }
-    if (slot < 0 || acr_gen1_moa_has_report(slot)) {
+    if ((slot < 0 || acr_gen1_moa_has_report(slot)) && !m->training) {   /* (the training: no bill, no pay) */
         const int32_t price = M.h && M.cat ? acr_gen1_mission_ac_price(M.h, M.cat) : 0;
         const int32_t repair = acr_gen1_mission_repair_cost(ap_max, ap_left, price);
         /* A variant's bonus is its special addition (success only, as the game's). */
@@ -937,7 +944,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
     g_kills = 0;
     /* The online standings (factions stage 2): missions shipped with the
      * game only (results_add skips the rest), with the pilot's side. */
-    if ((m->own || m->custom) && !m->user && g_record.allegiance)
+    if ((m->own || m->custom) && !m->user && !m->training && g_record.allegiance)
         results_add(m->id, g_record.allegiance, acr_faction_of_client(m->requester), acr_faction_against(m->requester, m->against),
                     success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
                     M.h ? M.h->pilot_name : "");
@@ -967,7 +974,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         acr_gen1_moa_marks_of(&g_record, mk);
         if (acr_gen1_moa_ending_due(&g_record.moa, mk)) { M.ending_ms = 0; M.screen = MS_ENDING; }
     }
-    if (slot < 0 || acr_gen1_moa_has_report(slot)) {
+    if ((slot < 0 || acr_gen1_moa_has_report(slot)) && !m->training) {
         /* The report's picture: 63 or 64 after a success (the game picks one at
          * random, rand() <= 0x4000 -> 64), 65 after a failure. */
         M.report_pic = success ? (SDL_rand(2) ? 1 : 0) : 2;

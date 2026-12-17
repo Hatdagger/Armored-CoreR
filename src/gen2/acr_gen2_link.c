@@ -11,7 +11,8 @@ const acr_gen2_build acr_gen2_test_build = {
     {1, 348, 0}, {1, 153, 201}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {1, 405, 6}, {0, 0, 0},
     0, 88, 7630, 162, 140, 906, 0, 0, 10, 109, 10,   /* legs */
     2460, 20000, 3600,  9800, 4350,  9947, 34000, 4500,  0x0000, 0,
-    0, 6, 6, 0, 0   /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
+    0, 6, 6, 0, 0,  /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
+    0, 255, 0, 255  /* no shield; for AC2's AI: no left-arm part, hands, no extension */
 };
 
 /* B 453 by the walk table (gen2-movement.md): loops of 30 units in 64 frames,
@@ -36,6 +37,10 @@ void acr_gen2_link_init(acr_gen2_link *l, const acr_gen2_tuning *t, const acr_ge
     l->gait = *g;
     acr_gen2_compile(t, b, &l->stats);
     acr_gen2_move_init(&l->ac, &l->stats);
+    l->pilot_kind = b->pilot_kind;
+    l->ai_left_kind = b->ai_left_kind;
+    l->ai_arms_type = b->ai_arms_type;
+    l->ai_ext_kind = b->ai_ext_kind;
 }
 
 static uint16_t yaw_to_gen1(float yaw)
