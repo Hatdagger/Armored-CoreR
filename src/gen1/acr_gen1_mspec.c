@@ -1857,7 +1857,12 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
      * ending is asked for (M+0x10, 0x80052630). So a mission's own rule
      * wins: mission 1's sea (height past 256 is also under boxes 1 and 2)
      * ends with its COM 158, not with "Out of area". */
-    if (!m->end_ticks && !run->frozen && !m->own_area) {
+    /* Not while our own missions' intro still has the controls (skip_start
+     * set, control_at not yet): the battle / rival intros boost you in from
+     * 9,000 behind your start, which can be outside both boxes (C3 Crater
+     * Patrol failed "Out of area" before you could move, 2026-12-17). */
+    const int intro_playing = run->skip_start && run->control_at < 0;
+    if (!m->end_ticks && !run->frozen && !m->own_area && !intro_playing) {
         int32_t p[3];
         if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
             say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);
