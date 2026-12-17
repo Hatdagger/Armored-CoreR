@@ -1278,21 +1278,52 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         float bx = fx + 220 * k;
         const float label_end = fx + 10 * k + (float)indent_of(id) * 14 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;
         if (label_end > bx) bx = label_end;
-        const float by = sub_y - 2 * k, bw = cx + cw - 8 - bx, bh = 54 * k;
+        const float by = sub_y - 2 * k, bw = cx + cw - 8 - bx;
         if (bw > 120) {
-            acr_hud_rect(bx, by, bw, bh, 10, 30, 24, (uint8_t)(178 * f), 1);
-            acr_hud_line(bx, by, bx, by + bh, 0x2f, 0x6b, 0x54, (uint8_t)(255 * f));
-            acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
-            /* fitted to the box: up to 7 HUD units a letter */
+            /* The two info lines, fitted to the box: up to 7 HUD units a
+             * letter, but never under 6 (a 480p CRT can't show smaller,
+             * 2026-12-17: next to a long name like COMMUNITY ARENA they had
+             * shrunk to ~4 and were unreadable). A line that won't fit at 6
+             * wraps at its spaces onto extra lines, and the box grows. */
+            static const char *const k_wb_info[2] = { "AC1 WORKBENCH: BUILD AND PILOT", "THE 15 AC1 RAVENS (PRIVATE)." };
+            char rows[6][64];
+            float rsize[6];
+            int nrows = 0;
             for (int l = 0; l < 2; ++l) {
-                static const char *const k_wb_info[2] = { "AC1 WORKBENCH: BUILD AND PILOT", "THE 15 AC1 RAVENS (PRIVATE)." };
                 const char *t = id == M_P2_SCREEN || id == M_P2_SOUND ? g_out_info[id == M_P2_SOUND][l]
                               : id == M_AR_AC1 && ac1wb_on() ? k_wb_info[l] : k_menu_info[id][l];
                 if (!t || !t[0]) continue;
                 float ts = (bw - 20) / (float)SDL_strlen(t);
                 if (ts > 7) ts = 7;
-                acr_hud_text_size(bx + 10, by + 21 + l * 10, t, ts, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
+                if (ts >= 6 || nrows >= 5) {
+                    SDL_strlcpy(rows[nrows], t, sizeof rows[nrows]);
+                    rsize[nrows++] = ts < 6 ? 6 : ts;
+                    continue;
+                }
+                const int fit = (int)((bw - 20) / 6.0f);   /* letters a row at size 6 */
+                const char *p = t;
+                while (*p && nrows < 6) {
+                    while (*p == ' ') ++p;
+                    int len = (int)SDL_strlen(p);
+                    if (len > fit) {
+                        int cut = fit;
+                        while (cut > 0 && p[cut] != ' ') --cut;
+                        len = cut > 0 ? cut : fit;
+                    }
+                    if (len > 63) len = 63;
+                    SDL_memcpy(rows[nrows], p, (size_t)len);
+                    rows[nrows][len] = 0;
+                    rsize[nrows++] = 6;
+                    p += len;
+                }
             }
+            float bh = 54 * k;
+            if (21 + nrows * 10 + 6 > bh) bh = (float)(21 + nrows * 10 + 6);
+            acr_hud_rect(bx, by, bw, bh, 10, 30, 24, (uint8_t)(178 * f), 1);
+            acr_hud_line(bx, by, bx, by + bh, 0x2f, 0x6b, 0x54, (uint8_t)(255 * f));
+            acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
+            for (int l = 0; l < nrows; ++l)
+                acr_hud_text_size(bx + 10, by + 21 + l * 10, rows[l], rsize[l], 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
         }
     }
     if (ui->message_ms > 0) {
