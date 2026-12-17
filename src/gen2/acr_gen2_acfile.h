@@ -28,7 +28,16 @@ typedef struct acr_gen2_acfile {
     int back_l_part, back_r_part;   /* Gen 1 back parts of its back units, -1 none */
     int arms_part;              /* Gen 1 weapon arms part of its weapon arms (their gun), -1 none */
     acr_gen2_fcs fcs;           /* its FCS's lock classes (fcs.ok 0: an import from before) */
+    /* [Gen2] its head's computer (head w13 low byte, build.toml
+     * head_computer): low nibble the type (0 rough, 1 standard, 2 detailed),
+     * bit 4 a male voice; -1: an import from before (the voice is then the
+     * standard female one). acr_gen2_acfile_voice gives the voice bank. */
+    int head_computer;
 } acr_gen2_acfile;
+
+/* [Gen2] The computer voice an AC's head speaks with, 0-5 (gen2/ac2/voice/N,
+ * AC2DATA.BIN 2906 + N): type x 2 + male, as the game picks it (0x108200). */
+int acr_gen2_acfile_voice(const acr_gen2_acfile *a);
 
 /* Reads build.toml's text. 1 when every number the compile and the body
  * need was there; 0 leaves *out zeroed apart from what was read. */

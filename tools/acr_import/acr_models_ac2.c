@@ -1,6 +1,7 @@
 /* Armored Core 2 part models (Gen 2): format notes in docs/research/gen2-models.md
  * and gen2-archive.md. */
 #include "acr_models_ac2.h"
+#include "acr_sfx_ac2.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -1983,8 +1984,11 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
         fprintf(f, "armour_%s = [%u, %u, %u]\n", arm[i], (unsigned)w[i][7], (unsigned)w[i][8], (unsigned)w[i][9]);
     fprintf(f, "legs_def_stability = %u   # legs w16\nhead_auto_balancer = %u   # head w12\n"
                "core_heat_limit = %u      # core w12\nradiator_cooling = %u\nradiator_forced = %u   # radiator w7, w8\n"
-               "generator_calorific = %u  # generator w10\n",
-            (unsigned)L[16], (unsigned)H[12], (unsigned)C[12], (unsigned)R[7], (unsigned)R[8], (unsigned)G[10]);
+               "generator_calorific = %u  # generator w10\n"
+               "head_computer = %u   # [Gen2] head w13 low byte: low nibble computer type (0 rough, 1 standard,\n"
+               "                    # 2 detailed), next the voice (1 male): which computer voice speaks\n",
+            (unsigned)L[16], (unsigned)H[12], (unsigned)C[12], (unsigned)R[7], (unsigned)R[8], (unsigned)G[10],
+            (unsigned)(H[13] & 0xFF));
     if (fcs && fcs->ok) {   /* [Gen2] its FCS: lock range, box and time per weapon lock class */
         fprintf(f, "\n# FCS lock classes (record +0x90): [range m, pitch box, yaw box, inner pitch, inner yaw (degrees),\n"
                    "# lock time (frames)]; class 0 missiles, 1 rifles / hand guns, 2 rockets / cannons, 3 the rest\n");
@@ -2619,6 +2623,9 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
     return ok;
 }
 
+/* [Gen2] acr_sfx_ac2's reader: a file as src_read gives it. */
+static uint8_t *sfx_read(void *ctx, uint32_t id, size_t *bytes) { return src_read((ac2_src *)ctx, id, bytes); }
+
 /* [Gen2] AC2's weapon, hit and boost effects (disc files 1, 2, 3 and 10) into
  * gen2/ac2/fx. Missing files only leave the effects out: Gen 2 ACs then keep
  * Gen 1's effects. */
@@ -2735,6 +2742,11 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     free(tri);
     free(p);
     if (ok) export_stages(a, out_dir);   /* [Gen2] the arena's stages (roadmap step 1) */
+    if (ok) {   /* [Gen2] the fight's sounds and the computer voices (acr_sfx_ac2.h) */
+        char why[256] = "";
+        if (!acr_ac2_sfx_export(sfx_read, a, out_dir, why, sizeof why))
+            fprintf(stderr, "Armored Core 2 sounds left out: %s\n", why);
+    }
     if (ok) export_fx(a, out_dir);       /* [Gen2] weapon and hit effects */
     return ok;
 }

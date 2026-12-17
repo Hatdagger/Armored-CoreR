@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen 2] Armored Core 2's own fight sounds and computer voice
+
+**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 10: AC2's sound effects and voice lines from the disc).
+
+**Now.** acr-import exports AC2's battle sound bank, its sound-code table, each weapon's shot sound and the English
+computer voice (gen2/ac2/sfx, gen2/ac2/voice). In `ACR_GEN2` builds AC2 ACs play AC2's sounds (booster, overboost,
+blade, landings, footsteps, shield, shots, missile loops, destruction, the AC2 FCS's lock beeps) and, when you fly
+one, its computer speaks the start and end lines and the temperature warning. Gen 1 ACs and Gen 1 builds are
+unchanged. docs/research/gen2-sound.md.
+
+**Way back.** Revert the PR (acr_sfx_ac2.{h,c}, the Gen 2 section of sfx.c, the `gen2` fields of `sfx_listen`).
+Without a re-import the files are missing and AC2 ACs simply keep Gen 1's sounds.
+
 ## 2026-12-17: [Gen2] AC2's own stage names
 
 **Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to the AC2 arena

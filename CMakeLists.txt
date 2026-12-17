@@ -120,6 +120,7 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_motion_moa.c
     tools/acr_import/acr_models_moa.c
     tools/acr_import/acr_models_ac2.c
+    tools/acr_import/acr_sfx_ac2.c
     tools/acr_import/acr_stages_ac2.c
     tools/acr_import/acr_arena_ac2.c
     tools/acr_import/acr_fx_ac2.c
