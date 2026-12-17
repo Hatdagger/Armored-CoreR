@@ -55,6 +55,7 @@ enum {
     M_AR_ACR2,                /* ARENA > DEEP LEAGUE: our second 49 (2026-12-15) */
     M_TRAINING,               /* MISSION > TRAINING: the new-player training (2026-12-17, docs/TRAINING.md) */
     M_CAREER,                 /* MISSION > PILOT CAREER: lifetime record, sortie log, titles (2026-12-17, docs/CAREER.md) */
+    M_CHALLENGES,             /* MISSION > CHALLENGES: daily and weekly challenges (2026-12-17, docs/CHALLENGES.md) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -77,7 +78,8 @@ static const char *const k_menu[M_COUNT] = {
     "ACR ARENA",
     "DEEP LEAGUE",
     "TRAINING",
-    "PILOT CAREER"
+    "PILOT CAREER",
+    "CHALLENGES"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -137,6 +139,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
     [M_TRAINING] = { "LEARN THE CONTROLS: MOVING, BOOST,", "ENERGY, LOCK-ON, WEAPONS. NO COST." },
+    [M_CHALLENGES] = { "A MISSION WITH A TWIST EACH DAY AND", "WEEK. BONUS PAY AND A LEADERBOARD." },
     [M_CAREER] = { "YOUR RECORD: WINS, KILLS, SORTIE LOG", "AND TITLES YOU HAVE EARNED." },
     [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
     [M_AI_PILOT] = { "AN AI PILOT THAT FIGHTS LIKE YOU,", "TRAINED ON YOUR VERSUS AND ARENA FIGHTS." },
@@ -185,7 +188,7 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 #else
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
 #endif
-    { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, -1 },   /* new rows go last: older key scripts keep their rows */
+    { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, M_CHALLENGES, -1 },   /* new rows go last: older key scripts keep their rows */
 };
 /* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
  * NETWORK becomes VERSUS and DISCONNECT is added. */
@@ -664,6 +667,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
         case M_TRAINING: return GC_TRAINING;
+        case M_CHALLENGES: return GC_CHALLENGES;
         case M_CAREER: return GC_CAREER;
         case M_CONTROLS: return GC_CONTROLS;
         case M_VIDEO: return GC_VIDEO;

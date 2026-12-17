@@ -58,6 +58,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     src/gen1/acr_gen1_custom.c
+    src/gen1/acr_gen1_challenge.c
     src/gen1/acr_gen1_roster.c
     src/gen1/acr_gen1_roster_data.c
     src/gen1/acr_gen1_eac.c
@@ -307,6 +308,9 @@ add_test(NAME gen1_community COMMAND test_gen1_community ${CMAKE_CURRENT_SOURCE_
 add_executable(test_gen1_rank tests/test_gen1_rank.c)
 target_link_libraries(test_gen1_rank PRIVATE acr_gen1)
 add_test(NAME gen1_rank COMMAND test_gen1_rank)
+add_executable(test_gen1_challenge tests/test_gen1_challenge.c)
+target_link_libraries(test_gen1_challenge PRIVATE acr_gen1)
+add_test(NAME gen1_challenge COMMAND test_gen1_challenge)
 add_executable(test_gen1_garage tests/test_gen1_garage.c)
 target_link_libraries(test_gen1_garage PRIVATE acr_gen1)
 add_test(NAME gen1_garage COMMAND test_gen1_garage)
@@ -438,6 +442,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
                    src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c src/platform/sdl3/career.c
+                   src/platform/sdl3/challenges.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).
