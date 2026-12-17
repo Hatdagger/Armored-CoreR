@@ -93,6 +93,7 @@
 #include "fight_intro.h"
 #include "fight_replay.h"   /* watching a fight again (docs/REPLAYS.md) */
 #include "fight_cam.h"
+#include "end_cam.h"
 #include "photo_filter.h"
 #include "mission_intro.h"
 #include "hud_look.h"
@@ -1631,6 +1632,8 @@ static void intro_team_names(const acr_gen1_battle *b, int team, char *name, siz
 static acr_gen1_ai g_ai[ACR_GEN1_MAX_FIGHTERS];
 static unsigned g_ai_round = 0;
 #define MISSION_FADE_MS 1500   /* a mission's end: the fade to black after it is decided */
+static Uint64 g_endcam_t0;   /* the fight ended then (end_cam.h), 0 while it runs */
+static int g_endcam_ko;      /* ... with an AC down */
 #define MISSION_END_MS  2600   /* ... and on to the debrief (black for the last 1.1 s) */
 static int g_autopilot = 0;              /* player 1 flown by the AI too (AI against AI) */
 
@@ -4372,6 +4375,8 @@ int main(int argc, char **argv) {
         f_->current = 0;                                                              \
         if (i_ == 0 && SDL_getenv("ACR_AP_PCT"))     /* testing: start at N% of AP */   \
             f_->ap = f_->ap_max * SDL_clamp(SDL_atoi(SDL_getenv("ACR_AP_PCT")), 1, 100) / 100; \
+        if (i_ == 1 && SDL_getenv("ACR_AP_PCT2"))    /* testing: the opponent's (end_cam.h's kill shot) */ \
+            f_->ap = f_->ap_max * SDL_clamp(SDL_atoi(SDL_getenv("ACR_AP_PCT2")), 1, 100) / 100; \
         if (i_ == 0 && SDL_getenv("ACR_WEAPON") &&    /* testing: start on weapon N */  \
             SDL_atoi(SDL_getenv("ACR_WEAPON")) < f_->weapons)                           \
             f_->current = (uint8_t)SDL_atoi(SDL_getenv("ACR_WEAPON"));                  \
@@ -9255,8 +9260,19 @@ int main(int argc, char **argv) {
         const Uint64 now = SDL_GetTicksNS();
         /* paused, or the loading card still up (ui_style.c; not online, where the
          * other PC keeps time): the fight stands still */
+        /* The end of a fight (end_cam.h): since when (real time), and whether an
+         * AC went down (a knock-out, not a clock or the area's edge). */
+        if (!round_over || mode != MODE_FIGHT) { g_endcam_t0 = 0; g_endcam_ko = 0; }
+        else if (!g_endcam_t0) {
+            g_endcam_t0 = SDL_GetTicks();
+            for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle); ++k_) g_endcam_ko |= battle.f[k_].ap <= 0;
+        }
+        /* ... the last kill in slow motion: fewer steps of the same fight, so not
+         * online (the other PC keeps time), the rankings' runs or the title's films. */
+        const int end_slow_ = g_endcam_t0 && g_endcam_ko && !g_net && !g_party && !g_rank && g_rogue_fight != 6 &&
+                              end_cam_on(g_settings.visuals) && SDL_GetTicks() - g_endcam_t0 < ECAM_SLOW_MS;
         uint32_t ticks = g_paused || fcam_replay_on() || (!g_net && ui_transition_holding(SDL_GetTicks())) ? 0
-                       : acr_clock_advance(&clock, now - last);
+                       : acr_clock_advance(&clock, end_slow_ ? (now - last) * ECAM_SLOW_NUM / ECAM_SLOW_DEN : now - last);
         /* rankings: as many steps a frame as the PC can run (the round ends the batch) */
         if (g_rank && mode == 1) ticks = 4000;
         last = now;
@@ -10821,6 +10837,53 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+            /* The end of the fight (end_cam.h): the last kill, then this view's own
+             * result - the winner from the front and low, the camera lifting away
+             * from the loser. Only the picture (online too). A mission: no kill shot
+             * (its ending is short and the last target may be anything). */
+            if (round_over && g_endcam_t0 && end_cam_on(g_settings.visuals) && !fcam_hides_hud() &&
+                g_rogue_fight != 6 && !g_rank) {
+                const float t_ms_ = (float)(SDL_GetTicks() - g_endcam_t0);
+                const int team_ = acr_gen1_battle_team(&battle, view);
+                const int won_ = g_rogue_fight == 3 && !g_party && battle.mission.result
+                               ? battle.mission.result == ACR_GEN1_MISSION_DONE : round_result == 1 + team_;
+                /* the AC that went down on the other side: this view's target first */
+                int down_ = -1;
+                if (won_ && g_endcam_ko && g_rogue_fight != 3 && t_ms_ < (float)ECAM_KILL_MS) {
+                    if (tgi < acr_gen1_battle_fighters(&battle) && battle.f[tgi].ap <= 0 &&
+                        acr_gen1_battle_team(&battle, tgi) != team_) down_ = tgi;
+                    for (int k_ = 0; down_ < 0 && k_ < acr_gen1_battle_fighters(&battle); ++k_)
+                        if (battle.f[k_].ap <= 0 && acr_gen1_battle_team(&battle, k_) != team_) down_ = k_;
+                }
+                const float own_[3] = { px, py, pz };
+                float sub_[3] = { px, py, pz }, syaw_ = yaw;
+                if (down_ >= 0) {
+                    const acr_gen1_ac *q_ = &battle.f[down_].ac, *qp_ = &prevs[down_];
+                    sub_[0] = (qp_->sx + (q_->sx - qp_->sx) * a) / 64.0f;
+                    sub_[1] = -(qp_->sy + (q_->sy - qp_->sy) * a) / 64.0f;
+                    sub_[2] = (qp_->sz + (q_->sz - qp_->sz) * a) / 64.0f;
+                    syaw_ = (float)q_->syaw * (6.2831853f / 4096.0f);
+                }
+                /* the winner's shot starts its own clock after the kill's */
+                const int shot_ = down_ >= 0 ? ECAM_KILL : won_ ? ECAM_WIN : ECAM_LOSE;
+                const float t_s_ = (shot_ == ECAM_WIN && g_endcam_ko && g_rogue_fight != 3 ? t_ms_ - (float)ECAM_KILL_MS : t_ms_) / 1000.0f;
+                float ee_[3], el_[3], ef_[3];
+                end_cam_shot(shot_, t_s_ < 0.0f ? 0.0f : t_s_, sub_, syaw_, own_, ee_, el_, ef_);
+                if (g_stage_on) {
+                    const acr_gen1_stage *cs_ = &g_stage.collision;
+                    cam_clip(cs_, ef_, ee_);   /* walls and pillars between: pulled in toward the AC it shows */
+                    cam_push_out(cs_, ee_, 60, 60);
+                    int32_t fy_;
+                    if (acr_gen1_stage_floor(cs_, (int32_t)ee_[0], (int32_t)ee_[2], (int32_t)-ef_[1], &fy_) &&
+                        ee_[1] < (float)-fy_ + 40.0f)
+                        ee_[1] = (float)-fy_ + 40.0f;
+                } else if (ee_[1] < 40.0f) ee_[1] = 40.0f;
+                const float k_ = end_cam_blend(t_ms_);   /* out of the fight camera */
+                for (int c = 0; c < 3; ++c) {
+                    eye[c] += (ee_[c] - eye[c]) * k_; look[c] += (el_[c] - look[c]) * k_;
+                    sky_eye[c] = eye[c];
+                }
+            }
             /* The replay's and photo mode's cameras (fight_cam.h): kept out of walls
              * and floors except the free camera, which goes where it is flown. */
             if (fcam_hides_hud()) {
@@ -11496,6 +11559,9 @@ int main(int argc, char **argv) {
             if (!round_over) s_end_t0 = 0;
             else if (!s_end_t0) s_end_t0 = SDL_GetTicks();
             const int end_ms_ = round_over ? (int)SDL_min(SDL_GetTicks() - s_end_t0, (Uint64)600000) : -1;
+            /* The end camera (end_cam.h) shows the ACs behind the band: it clears once the word is in. */
+            battle_hud_end_banner_shade(round_over && end_cam_on(g_settings.visuals) && g_rogue_fight != 3 && !g_rank
+                                        ? 150 - SDL_clamp((end_ms_ - 500) / 6, 0, 105) : 150);
             /* A mission of ours or the disc's, flown alone or split: its result over the fade to black. */
             if (round_over && g_rogue_fight == 3 && !g_party && !fcam_hides_hud() &&
                 (battle.mission.result == ACR_GEN1_MISSION_DONE || battle.mission.result == ACR_GEN1_MISSION_FAILED)) {
