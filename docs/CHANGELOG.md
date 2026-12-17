@@ -18,6 +18,35 @@ fill empty seats with labelled AI wingmen, and let the host hire their own picks
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Without a revert: set the row to 0 (old two-player
 co-op), unmark favourites (seed picks as before). In code: `SPLIT_COOP_WINGS_LOAD` with `n_` 0, and don't fill
 `ps.wing` in main.c.
+## 2026-12-17: Results flair (the grade stamp lands, numbers count up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+This is the results screens' share (other changes cover fights, the hub and maps). No CRT filters.
+
+**Now.**
+- MISSION GRADE: each row's points count up while a bar fills under it (gold when the part is full); the bonus pay
+  and the score count up; the letter stamps down with a frame, a flash, two rings running out, a short jolt of the
+  pane and the menu OK sound; S (six) and A (three) keep glinting; NEW BEST! blinks. The show now waits for the
+  RETURNING card to clear instead of running under it. A: SHOW ALL still jumps to the end.
+- INCOME AND EXPENSE REPORT: each number counts up to its value as its row comes in (the disc shows it at once).
+- All in `src/platform/sdl3/missions.c` (`draw_grade`, `draw_report`, `flair_ease`). Nothing saved, no pay changed.
+
+**Way back.** `ACR_NO_FLAIR=1` in the environment draws both screens still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: QUICK MATCH online, with an AI filling in when nobody comes
+
+**Why.** Owner, 2026-12-16/17: autonomous improvement work ("run 5 threads constantly"). Finding someone online
+took hosting, waiting and picking; an empty lobby list meant no game at all.
+
+**Now.** (docs/NETPLAY.md#quick-match) NETWORK > LOBBIES > QUICK MATCH: VERSUS / CO-OP. Joins a waiting quick
+lobby of the same kind, else hosts one (relay lobby mode 4 / 5, no relay change) and waits 30 s; two players
+pressing at once meet (the larger lobby id joins the smaller). Found: the direct online match, no hubs. Nobody:
+an offline fight against an AI ghost pilot (a Community Arena player's AI, else an arena AC) or, for co-op, with an
+AI wingman against 2 AI ACs; all labelled "(AI)", booked nowhere, never recorded for AI pilot training. Also: the
+NETWORK screen's message no longer vanishes at once after a fight (the time away counted as screen time).
+
+**Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
+`arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
