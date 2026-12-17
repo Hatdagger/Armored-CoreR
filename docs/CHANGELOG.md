@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Big-match arena 183 Frost Crown, cover on Crossfire Quay's apron
+
+**Why.** Follow-up to the big-match arenas the same day: the Quay's starts were a long walk from any cover, and
+a third arena of another style (hills as high ground) from another disc set.
+
+**Now.** `data/maps/acr/k183-frost-crown.toml` (PP 63's hill five times on open snow, ring starts 25,500); the
+Quay's recipe is v2 (eight pairs of small sheds on the apron; players' copies rebuild on the next start).
+`stage_list_versus` 24 -> 25, `NET_MENU_STAGES` 25, `stage_list_own_arena` 181-183. Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Quay: delete the `# cover on the apron` lines and raise `version` to 3. Frost Crown: take 183 out of
+`stage_list_versus` (count back to 24) and delete its recipe. Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: Victory camera (a won fight swings round to the front of your AC)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The victory moment's share.
