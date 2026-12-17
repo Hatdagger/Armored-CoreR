@@ -1416,7 +1416,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
 #define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
-#define MODE_TITLE      35   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
+#define MODE_TITLE      37   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
 static acr_gen1_ai_profile g_rogue_prof;
@@ -3652,6 +3652,12 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
 
 /* ---- Saved replays (replay_file.h, replay_list.h, docs/REPLAYS.md) ---- */
 #define MODE_REPLAYS    36   /* DATA > REPLAYS: the saved replays (replay_list.c) */
+/* Every screen needs its own number. On 2026-12-17 two merges both took 35
+ * and the title screen drew PILOT CAREER (docs/CHANGELOG.md). Add new
+ * screens to this check. */
+_Static_assert(MODE_CAREER != MODE_TITLE && MODE_CAREER != MODE_REPLAYS && MODE_TITLE != MODE_REPLAYS &&
+               MODE_GEN2_GARAGE != MODE_CAREER && MODE_SAVES != MODE_TWO_GAP,
+               "two screens share a MODE_ number");
 static replay_list g_rlist;
 static int g_replay_go;          /* DATA > REPLAYS > WATCH: watch g_rlist.path */
 static int g_replay_watching;    /* the fight on screen is a replay file's (leaves to DATA > REPLAYS) */
