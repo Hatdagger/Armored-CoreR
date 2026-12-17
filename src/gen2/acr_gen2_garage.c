@@ -378,6 +378,15 @@ int acr_gen2_sell(const acr_gen2_shop *s, acr_gen2_garage *g, uint16_t f) {
     return ACR_GEN2_SHOP_OK;
 }
 
+int32_t acr_gen2_garage_earn(acr_gen2_garage *g, int64_t amount) {
+    if (amount <= 0) return 0;
+    const int64_t before = g->credits;
+    int64_t c = before + amount;
+    if (c > ACR_GEN2_CREDITS_MAX) c = before > ACR_GEN2_CREDITS_MAX ? before : ACR_GEN2_CREDITS_MAX;
+    g->credits = (int32_t)c;
+    return (int32_t)(c - before);
+}
+
 /* ---- the save file ---- */
 
 typedef struct out_buf { char *p; int size, len, over; } out_buf;

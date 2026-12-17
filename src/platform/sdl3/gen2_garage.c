@@ -116,6 +116,38 @@ const char *gen2_garage_active_dir(void) {
     return dir;
 }
 
+/* ---- the AC2 ARENA (B3) ---- */
+
+const char *gen2_garage_ac_name(void) {
+    if (!g_import[0] || !shop_load()) return NULL;
+    garage_load();
+    if (!g_have_save) return NULL;
+    return g_g.ac.name[0] ? g_g.ac.name : "GEN 2 AC";
+}
+
+const char *gen2_garage_sortie_check(void) {
+    if (!g_import[0] || !shop_load()) return NULL;
+    garage_load();
+    if (!g_have_save) return NULL;
+    const int fit = acr_gen2_fit_check(&g_shop, &g_g.ac);
+    return fit == ACR_GEN2_FIT_OK ? NULL : acr_gen2_fit_message(fit);
+}
+
+long gen2_garage_credits(void) {
+    if (!g_import[0]) return 0;
+    garage_load();
+    return g_have_save ? (long)g_g.credits : 0;
+}
+
+long gen2_garage_pay(long credits) {
+    if (!g_import[0] || credits <= 0) return 0;
+    garage_load();   /* none yet: a new garage (acr_gen2_garage_new), saved below */
+    const int32_t added = acr_gen2_garage_earn(&g_g, credits);
+    garage_save();
+    SDL_Log("gen 2 garage: %ld credits paid in, %ld now", (long)added, (long)g_g.credits);
+    return added;
+}
+
 /* ---- the screen ---- */
 
 enum { PG_ASSEMBLY, PG_OPTIONS, PG_SHOP, PG_DATA, PAGES };
@@ -435,7 +467,8 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w) {
     char line[96];
     const float w = 600, lx = hud_w * 0.5f - w * 0.5f, lw = 300, rx = lx + lw + 12, rw = w - lw - 12;
     ui_back(hud_w);
-    if (g_g.all_parts) SDL_strlcpy(line, "TEST: EVERY PART", sizeof line);
+    /* (B3: the AC2 ARENA pays in while the test switch is on too: shown both ways) */
+    if (g_g.all_parts) SDL_snprintf(line, sizeof line, "TEST: EVERY PART  %ld C", (long)g_g.credits);
     else SDL_snprintf(line, sizeof line, "%ld C", (long)g_g.credits);
     ui_header(hud_w, "GEN 2 GARAGE", k_page[ui->page], line);
     /* the page tabs */
