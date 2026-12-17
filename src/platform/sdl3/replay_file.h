@@ -35,6 +35,7 @@ typedef struct rf_fighter {
     int parts[SLOT_COUNT];
     uint8_t paint[4][4][3];        /* CHANGE COLOR paint, 0..63 (as online play sends it) */
     int painted;                   /* 0: the parts' own colours */
+    int on_stage;                  /* its figures walked on the stage (else the open floor's rules) */
 } rf_fighter;
 
 typedef struct rf_info {

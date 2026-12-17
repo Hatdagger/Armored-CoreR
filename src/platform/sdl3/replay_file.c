@@ -118,6 +118,7 @@ int rf_write(const char *path, const rf_info *in, const acr_gen1_ac_def *const d
             SDL_strlcat(parts, one, sizeof parts);
         }
         put_line(&o, "parts %d %s", k, parts);
+        put_line(&o, "onstage %d %d", k, f->on_stage);
         if (f->painted) {
             char hex[4 * 4 * 3 * 2 + 1];
             const uint8_t *p = &f->paint[0][0][0];
@@ -179,7 +180,8 @@ static size_t parse_head(const char *t, size_t n, rf_info *info) {
         const char *v = sp + 1;
         int k = -1;
         const char *rest = v;
-        if (!SDL_strcmp(line, "ac") || !SDL_strcmp(line, "pilot") || !SDL_strcmp(line, "parts") || !SDL_strcmp(line, "paint")) {
+        if (!SDL_strcmp(line, "ac") || !SDL_strcmp(line, "pilot") || !SDL_strcmp(line, "parts") || !SDL_strcmp(line, "paint") ||
+            !SDL_strcmp(line, "onstage")) {
             k = SDL_atoi(v);
             rest = SDL_strchr(v, ' ');
             rest = rest ? rest + 1 : "";
@@ -199,6 +201,7 @@ static size_t parse_head(const char *t, size_t n, rf_info *info) {
         else if (!SDL_strcmp(line, "result")) info->result = SDL_atoi(v);
         else if (!SDL_strcmp(line, "ac")) SDL_strlcpy(info->f[k].name, rest, sizeof info->f[k].name);
         else if (!SDL_strcmp(line, "pilot")) SDL_strlcpy(info->f[k].pilot, rest, sizeof info->f[k].pilot);
+        else if (!SDL_strcmp(line, "onstage")) info->f[k].on_stage = SDL_atoi(rest) != 0;
         else if (!SDL_strcmp(line, "parts")) {
             char *q = (char *)rest;
             for (int s = 0; s < SLOT_COUNT; ++s) {

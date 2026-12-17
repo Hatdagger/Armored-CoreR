@@ -3605,6 +3605,7 @@ static int replay_save(const acr_gen1_battle *live, int *const pp[], const demo_
             for (char *c = f->pilot; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
             if (!f->name[0]) SDL_snprintf(f->name, sizeof f->name, "AC %d", k + 1);
             memcpy(f->parts, pp[k], sizeof f->parts);
+            f->on_stage = ac[k].def.stage != NULL;
             replay_paint_of(k, f->paint);
             f->painted = 1;
         }
@@ -6204,7 +6205,7 @@ int main(int argc, char **argv) {
                 if (ri_.stage > 0 && !g_stage_on) { ok_ = 0; why_ = "THIS REPLAY'S STAGE ISN'T IN YOUR DISC IMPORT."; }
             }
             if (ok_) {
-                for (int k_ = 0; k_ < n_; ++k_) ac_data[k_].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                for (int k_ = 0; k_ < n_; ++k_) ac_data[k_].def.stage = g_stage_on && ri_.f[k_].on_stage ? &g_stage.collision : NULL;
                 {   /* the clock as usual; the ACs' own rates come from the file (on their parts' figures as loaded) */
                     acr_gen1_ac_def rate_ = *def;
                     set_rate(&clock, &rate_, g_tick_rate);
