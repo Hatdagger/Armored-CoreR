@@ -2015,6 +2015,23 @@ int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options) {
     return 0;
 }
 
+/* QUICK MATCH's AI ghost (quick_match.h): a Community Arena player's AI
+ * (their build, paint and trained pilot), picked by `pick`; 0 when this PC
+ * has no list. Its name ends "(AI)". Nothing is booked. */
+int arena_quick_ghost(uint32_t pick, rogue_fight *out, uint16_t *options, char *pilot, size_t pilot_size) {
+    if (A.comm.count <= 0) return 0;
+    const int i = (int)(pick % (uint32_t)A.comm.count);
+    const acr_gen1_rogue_foe *f = &A.comm_foe[i];
+    SDL_zero(*out);
+    for (int s = 0; s < SLOT_COUNT; ++s) out->parts[1][s] = f->parts[s];
+    memcpy(out->colours[1], f->colours, sizeof out->colours[1]);
+    out->ai = f->ai;
+    SDL_snprintf(out->name[1], sizeof out->name[1], "%.20s", A.comm.e[i].b.ac_name);
+    if (pilot) SDL_snprintf(pilot, pilot_size, "%.16s (AI)", A.comm.e[i].b.pilot_name);
+    if (options) *options = f->options;
+    return 1;
+}
+
 int arena_beaten(int a, int disc_rank) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || disc_rank < 1 || disc_rank > ACR_GEN1_ARENA_PLACES) return 0;
     const int places = A.s.a[a].places;

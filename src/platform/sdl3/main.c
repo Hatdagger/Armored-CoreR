@@ -114,6 +114,7 @@ static int g_hud_frame_arg;   /* --hud-wide given: it wins over SETTINGS > VIDEO
 #include "hangar3d.h"
 #include "net_brief_ui.h"
 #include "net_lobby.h"
+#include "quick_match.h"
 #include "../../net/acr_rollback.h"
 #include "../../net/acr_hostrun.h"
 #include "net_party.h"
@@ -1417,7 +1418,7 @@ static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[ACR_GEN1_MAX_FIGHTERS - 2];   /* Human PLUS levels of fighters 2 and up (Rogue Arena co-op: 2, 3; [2] until 2026-12-12, read past its end in big fights) */
 static int g_training_go = 0;            /* MISSION > TRAINING was picked: launch it next frame */
-static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR */
+static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR, 6 title films, 7 QUICK MATCH's AI fill-in */
 /* The first fighter of team 1 in a fight of more than two (SETUP_FIGHTER):
  * 2 as co-op (players 0, 1 against the rest); 1 for a Rogue Arena solo
  * bonus round, the player against fighters 1 and 2 (2026-12-15). */
@@ -3467,6 +3468,13 @@ static void net_sect_read(net_link *l) {
 
 /* What the open link hosts (for its OPEN LOBBIES listing, net_lobby.h). */
 static int g_open_mode, g_open_stage;
+/* QUICK MATCH (quick_match.h): the kind of the online quick match under way
+ * (QUICK_VS / QUICK_COOP; 0 none). Its link starts the match straight away
+ * (no hubs). g_quick_go: start the AI fill-in fight next frame (the kind);
+ * g_quick_fight: the AI fight on now (g_rogue_fight 7), g_quick_opts1 its
+ * fighter 1's option parts. */
+static int g_quick_net, g_quick_go, g_quick_fight;
+static uint16_t g_quick_opts1;
 
 /* NETWORK > HOST > SHOW ON LAN off (net_menu.host_lan). */
 static int g_net_lan_hidden;
@@ -4621,6 +4629,7 @@ int main(int argc, char **argv) {
                          : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* the arena opponent's own */
                          : g_rogue_fight == 5 ? ai_pilot_spar_options()   /* SPAR: the AI build's */
                          : g_rogue_fight == 6 ? g_title_opts[1]           /* the title's films: their own (title.h) */
+                         : g_rogue_fight == 7 ? g_quick_opts1             /* QUICK MATCH's AI: its own */
                          : g_options[0];
             if (g_rogue_fight == 6) g_options[0] = g_title_opts[0];
         }
@@ -5934,6 +5943,11 @@ int main(int argc, char **argv) {
                     g_rogue_local = 2;
                     g_rogue_ffa = 0;
                     pads_close_extra(pads);
+                } else if (g_rogue_fight == 7) {   /* QUICK MATCH's AI fill-in: nothing booked, back to NETWORK */
+                    SDL_Log("quick match: AI fight over, result %d (nothing booked)", res_);
+                    net_menu_say(&nmenu, quick_result_line(g_quick_fight, res_));
+                    battle.count = 0;
+                    for (int k_ = 1; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) g_paint_on[k_] = 0;
                 } else if (g_rogue_fight == 6) {   /* the title's films: nothing booked, back to the title */
                     SDL_Log("title: the %s ended (%s)", g_title_movie ? "movie" : "demo", g_title_quit ? "a press" : "its end");
                 } else if (g_rogue_fight == 5 && g_replay_watching) {   /* a replay file watched: nothing booked */
@@ -5961,7 +5975,8 @@ int main(int argc, char **argv) {
                     }
                 }
                 g_team1_from = 2;
-                const int was_spar_ = g_rogue_fight == 5, was_title_ = g_rogue_fight == 6;
+                const int was_spar_ = g_rogue_fight == 5, was_title_ = g_rogue_fight == 6, was_quick_ = g_rogue_fight == 7;
+                g_quick_fight = 0;
                 const int title_logo_up_ = was_title_ && g_title_movie && !g_title_quit;   /* the movie ran to its logo */
                 g_rogue_fight = 0;
                 g_title_movie = 0; g_title_quit = 0; g_title_film_ms = 0;
@@ -5974,7 +5989,7 @@ int main(int argc, char **argv) {
                 g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                 g_paint_on[0] = g_paint_on[1] = 0;
                 rogue_over_at = 0;
-                mode = was_title_ ? MODE_TITLE : was_spar_ ? g_spar_back : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
+                mode = was_quick_ ? 2 : was_title_ ? MODE_TITLE : was_spar_ ? g_spar_back : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
                 if (was_title_) { title_open(SDL_GetTicks(), title_logo_up_); g_options[0] = g_options[1] = g_hangar.options; }
                 if (g_split_session && g_split_left[0]) {
                     /* The picker left (the fight ran on their save): both back to their hubs. */
@@ -5985,7 +6000,7 @@ int main(int argc, char **argv) {
                     g_split_coop = 0;                           /* the partner left: the picker went on alone */
                     g_split_left[1] = 0;
                 }
-                if (was_arena_ || was_mission_ || was_spar_ || was_title_) {   /* the garage's own AC again (paint off) */
+                if (was_arena_ || was_mission_ || was_spar_ || was_title_ || was_quick_) {   /* the garage's own AC again (paint off) */
                     int f_[SLOT_COUNT];
                     hangar_parts(f_);
                     LOAD_PLAYER_BUILD(f_);
@@ -6418,6 +6433,118 @@ int main(int argc, char **argv) {
                 prevs[0] = *P; prevs[1] = *T;
                 last = SDL_GetTicksNS();
                 rogue_over_at = give_up_until = 0;
+                mode = 1;
+            }
+        }
+        if (g_quick_go) {
+            /* QUICK MATCH's AI fill-in (quick_match.h): nobody came online in
+             * time. VERSUS: the garage's AC against an AI ghost pilot (a
+             * Community Arena player's build and trained AI when this PC has
+             * the list, else an arena AC), CO-OP: with an AI wingman
+             * (fighter 1, team 0) against 2 AI ACs, as online co-op. Two
+             * minutes, as online. Every AI is labelled "(AI)". g_rogue_fight 7
+             * is booked nowhere and never recorded for AI pilot training (the
+             * recorder takes g_rogue_fight 0 or 2 only; co-op has 4 ACs). */
+            const int qk_ = g_quick_go;
+            g_quick_go = 0;
+            rogue_fight qf_[3];
+            uint16_t qo_[3] = { 0, 0, 0 };
+            char qac_[3][48], qpilot_[3][48];
+            SDL_zeroa(qf_);
+            int got_ = 0, ghost_ = 0;
+            if (qk_ == QUICK_VS && !SDL_getenv("ACR_QUICK_NO_GHOST") &&
+                arena_quick_ghost((uint32_t)SDL_rand_bits(), &qf_[0], &qo_[0], qpilot_[0], sizeof qpilot_[0])) {
+                SDL_strlcpy(qac_[0], qf_[0].name[1], sizeof qac_[0]);
+                got_ = 1;
+                ghost_ = 1;
+            }
+            const int need_ = qk_ == QUICK_COOP ? 3 : 1;
+            const int n_ = arena_coop_count();
+            int picked_[3] = { -1, -1, -1 };
+            for (int try_ = 0; try_ < 32 && got_ < need_ && n_ >= need_; ++try_) {
+                const int i_ = SDL_rand(n_);
+                if (i_ == picked_[0] || i_ == picked_[1]) continue;
+                int a_, r_;
+                if (!arena_coop_at(i_, &a_, &r_, NULL, 0) || !arena_coop_foe(a_, r_, &qf_[got_], &qo_[got_])) continue;
+                char both_[48];   /* "AC / PILOT" */
+                SDL_strlcpy(both_, qf_[got_].name[1], sizeof both_);
+                char *cut_ = SDL_strstr(both_, " / ");
+                if (cut_) *cut_ = 0;
+                SDL_strlcpy(qac_[got_], both_, sizeof qac_[got_]);
+                SDL_snprintf(qpilot_[got_], sizeof qpilot_[got_], "%.24s (AI)", cut_ ? cut_ + 3 : "PILOT");
+                if (qk_ == QUICK_COOP && got_ == 0)
+                    SDL_snprintf(qpilot_[0], sizeof qpilot_[0], "WINGMAN %.16s (AI)", cut_ ? cut_ + 3 : "");
+                picked_[got_++] = i_;
+            }
+            for (int k_ = 0; k_ < 3; ++k_)
+                for (char *q_ = qpilot_[k_]; k_ < got_ && *q_; ++q_) *q_ = (char)SDL_toupper((unsigned char)*q_);
+            int stages_[STAGE_LIST_FIGHT_N], sn_ = 0;
+            for (int i_ = 0; i_ < STAGE_LIST_FIGHT_N; ++i_)
+                if (stage_list_fight[i_] > 0 && stage_list_have(dir, stage_list_fight[i_])) stages_[sn_++] = stage_list_fight[i_];
+            if (SDL_getenv("ACR_QUICK_STAGE")) { stages_[0] = SDL_atoi(SDL_getenv("ACR_QUICK_STAGE")); sn_ = 1; }   /* testing */
+            if (got_ < need_ || !sn_) {
+                SDL_Log("quick match: no AI to fill in (the import has too few arena ACs or stages)");
+                net_menu_say(&nmenu, "QUICK MATCH: NOBODY CAME, AND THIS IMPORT HAS NO ARENA ACS FOR AN AI.");
+            } else {
+                const int stage_ = stages_[SDL_rand(sn_)];
+                int hp_[SLOT_COUNT];
+                hangar_parts(hp_);
+                memset(g_fight_emblem, 0, sizeof g_fight_emblem);
+                LOAD_PLAYER_BUILD(hp_);
+                memcpy(parts2, qf_[0].parts[1], sizeof parts2);
+                demo_load(dir, parts2, &ac_data[1], err, sizeof err);
+                g_paint_on[0] = 0;   /* the player's AC keeps its CHANGE COLOR paint */
+                g_paint_on[1] = 1; memcpy(g_paint[1], qf_[0].colours[1], sizeof g_paint[1]);
+                g_net_paint_on[1] = 0;
+                g_quick_opts1 = qo_[0];
+                g_rogue_prof = qf_[0].ai;
+                g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
+                human_plus = 0; g_plus2 = 0;
+                SDL_zeroa(g_plus_ai);
+                fight_world(0);
+                if (!stage_ready(stage_)) {
+                    demo_stage tmp;
+                    if (demo_stage_load(dir, stage_, &tmp)) {
+                        if (g_stage.ok) demo_stage_free(&g_stage);
+                        g_stage = tmp; g_test_boundary = 0;
+                        g_stage_id = stage_;
+                    }
+                }
+                g_stage_on = stage_ready(stage_);
+                def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
+                g_round_clock = 1;   /* two minutes, as online */
+                g_round_start_ms = ROUND_MS;
+                g_rogue_fight = 7;
+                g_quick_fight = qk_;
+                g_team1_from = 2;
+                battle.count = 0;
+                if (qk_ == QUICK_COOP) {   /* you and the wingman (team 0) against fighters 2 and 3 */
+                    battle.count = 4;
+                    for (int k_ = 0; k_ < 2; ++k_) {
+                        memcpy(parts_ai[k_], qf_[1 + k_].parts[1], sizeof parts_ai[k_]);
+                        demo_load(dir, parts_ai[k_], &ac_data[2 + k_], err, sizeof err);
+                        g_paint_on[2 + k_] = 1; memcpy(g_paint[2 + k_], qf_[1 + k_].colours[1], sizeof g_paint[2 + k_]);
+                        set_rate(&clock, &ac_data[2 + k_].def, g_tick_rate);
+                        ac_data[2 + k_].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                    }
+                }
+                set_rate(&clock, def, g_tick_rate);
+                set_rate(&clock, def2, g_tick_rate);
+                g_intro_arm = intro_wanted();
+                g_intro_mode = qk_ == QUICK_COOP ? "QUICK CO-OP: AI WINGMAN" : ghost_ ? "QUICK MATCH: AI GHOST" : "QUICK MATCH: VS AI";
+                intro_clear_names();
+                intro_name(0, g_hangar.ac_name, g_hangar.pilot_name);
+                for (int k_ = 0; k_ < need_; ++k_) intro_name(1 + k_, qac_[k_], qpilot_[k_]);
+                SETUP_FIGHTERS();
+                for (int k_ = 2; k_ < acr_gen1_battle_fighters(&battle); ++k_)
+                    acr_gen1_ai_init(&g_ai[k_], &qf_[k_ - 1].ai, 0x1234u + (uint32_t)k_ * 977u + (uint32_t)(++g_ai_round) * 7919u);
+                prevs[0] = *P; prevs[1] = *T;
+                for (int k_ = 2; k_ < acr_gen1_battle_fighters(&battle); ++k_) prevs[k_] = battle.f[k_].ac;
+                last = SDL_GetTicksNS();
+                rogue_over_at = give_up_until = 0;
+                SDL_Log("quick match: AI fill-in, %s: %s / %s%s%s on stage %d", qk_ == QUICK_COOP ? "co-op" : "versus",
+                        qac_[0], qpilot_[0], qk_ == QUICK_COOP ? " with you against " : "",
+                        qk_ == QUICK_COOP ? qac_[1] : "", stage_);
                 mode = 1;
             }
         }
@@ -7520,6 +7647,10 @@ int main(int argc, char **argv) {
                 garage_say(&gui, g_split_out.screen_pick > 0 ? "SPLIT SCREEN: PLAYER 2'S HUB IS ON THEIR SCREEN."
                                                        : "SPLIT SCREEN: PLAYER 2'S HUB IS ON THE RIGHT.");
             }
+            {   /* testing: ACR_QUICK=vs|coop opens NETWORK from the hub once (its QUICK MATCH is pressed there) */
+                static int quick_hub_done_;
+                if (SDL_getenv("ACR_QUICK") && !quick_hub_done_ && mode == 0 && gcmd == GC_NONE) { quick_hub_done_ = 1; gcmd = GC_ONLINE; }
+            }
             if (gcmd == GC_LAN || gcmd == GC_ONLINE || gcmd == GC_NETWORK) {
                 /* LAN and ONLINE are one NETWORK screen now (tabs: LOBBIES / HOST / JOIN). */
                 if (gcmd == GC_ONLINE || gcmd == GC_LAN) { nmenu.tab = NET_TAB_LOBBIES; nmenu.row = 0; }
@@ -8004,10 +8135,31 @@ int main(int argc, char **argv) {
             lobby_host_end();
             lobby_join_end();
         }
+        /* QUICK MATCH (quick_match.h): host our own quick lobby (a random
+         * stage this import has; not on the LAN list: LAN players would go to
+         * the hubs), or the AI fill-in when the link can't open. */
+        #define QUICK_HOST_OPEN() do {                                                       \
+            int own_[SLOT_COUNT], st_[NET_MENU_STAGES], sn_ = 0;                             \
+            hangar_parts(own_);                                                              \
+            for (int i_ = 0; i_ < NET_MENU_STAGES; ++i_)                                     \
+                if (nmenu.stage_ok[i_] && net_menu_stage_at(i_) > 0) st_[sn_++] = net_menu_stage_at(i_); \
+            net_status[0] = 0;                                                               \
+            net_online = 1;                                                                  \
+            g_net_lan_hidden = 1;                                                            \
+            g_net_host_listed = 1;                                                           \
+            net = net_open(dir, NULL, 1, sn_ ? st_[SDL_rand(sn_)] : 0, nmenu.delay,           \
+                           quick_kind() == QUICK_COOP ? 2 : 0, ACR_GEN1_AI_BALANCED, own_, net_status, sizeof net_status); \
+            net_open_ms = now_ms;                                                            \
+            net_readback = 0;                                                                \
+            brief_msg[0] = 0;                                                                \
+            if (net) { mode = 3; SDL_Log("quick match: no one waiting, hosting a quick lobby"); } \
+            else { g_quick_go = quick_kind(); quick_end(); g_quick_net = 0; mode = 2; }       \
+        } while (0)
         if (mode >= MODE_NET_FIRST && mode <= MODE_NET_LAST) {
             const Uint64 now_ms = SDL_GetTicks();
             static Uint64 net_last_ms;
-            const int elapsed = net_last_ms ? (int)(now_ms - net_last_ms) : 0;
+            /* (a gap, such as a fight in between, isn't screen time: a message said on return stays up) */
+            const int elapsed = net_last_ms && now_ms - net_last_ms < 250 ? (int)(now_ms - net_last_ms) : 0;
             net_last_ms = now_ms;
             if (net_action == GA_NONE && (mode == 2 || mode == 5)) net_action = pad_direction(pads[0], now_ms);   /* menu + briefing editor */
             if (net_action == GA_NONE) net_action = script_action();
@@ -8017,7 +8169,34 @@ int main(int argc, char **argv) {
                 nmenu.lobby_state = lobby_browse(now_ms, dir, update_build_number(), nmenu.lobbies, NET_MENU_LOBBIES, &nmenu.lobby_n);
                 net_menu_merge(&nmenu);
                 char join_to[256];
-                const net_menu_command c = net_menu_input(&nmenu, net_action, net_action_keys, join_to, sizeof join_to);
+                net_menu_command c = NM_NONE;
+                if (quick_step() == QS_LOOK) {   /* QUICK MATCH looking: only B / Esc */
+                    if (net_action == GA_CANCEL) { quick_end(); g_quick_net = 0; net_menu_say(&nmenu, "QUICK MATCH CANCELLED."); }
+                } else c = net_menu_input(&nmenu, net_action, net_action_keys, join_to, sizeof join_to);
+                {   /* testing: ACR_QUICK=vs|coop presses QUICK MATCH once the screen is up */
+                    static int quick_env_done_;
+                    const char *qe_ = SDL_getenv("ACR_QUICK");
+                    if (qe_ && !quick_env_done_ && c == NM_NONE) {
+                        quick_env_done_ = 1;
+                        nmenu.quick = SDL_strcmp(qe_, "coop") ? QUICK_VS : QUICK_COOP;
+                        c = NM_QUICK;
+                    }
+                }
+                if (c == NM_QUICK) { quick_begin(nmenu.quick, now_ms); g_quick_net = nmenu.quick; }
+                if (quick_step() == QS_LOOK) {
+                    net_found qp_;
+                    const quick_action qa_ = quick_look(now_ms, nmenu.lobby_state, nmenu.lobbies, nmenu.lobby_n, &qp_);
+                    if (qa_ == QA_JOIN) {   /* someone is waiting: as picking their lobby */
+                        SDL_strlcpy(join_to, qp_.addr, sizeof join_to);
+                        nmenu.join_lobby = qp_.id;
+                        nmenu.quick = qp_.quick;
+                        c = NM_JOIN_LOBBY;
+                        quick_set_step(QS_JOIN, now_ms);
+                        SDL_Log("quick match: joining %s's quick lobby %08x", qp_.name, (unsigned)qp_.id);
+                    }
+                    if (qa_ == QA_HOST) { quick_set_step(QS_HOST, now_ms); QUICK_HOST_OPEN(); }
+                    if (qa_ == QA_AI) { g_quick_go = quick_kind(); quick_end(); g_quick_net = 0; }
+                }
                 if (c == NM_BACK) { mode = 0; gui.screen = 0; SDL_StopTextInput(window); }
                 if (c == NM_JOIN_BRIEF) {
                     brief_edit_start(&bedit, ACR_BRIEF_OFFER);
@@ -8034,11 +8213,13 @@ int main(int argc, char **argv) {
                     SDL_strlcpy(brief_join, join_to, sizeof brief_join);
                     net_status[0] = 0;
                     net_online = 1;
+                    g_quick_net = nmenu.quick;   /* a quick lobby: the match starts straight away (no hubs) */
                     net = net_open(dir, brief_join, 1, 0, 0, 0, 0, own, net_status, sizeof net_status);
                     net_open_ms = now_ms;
                     brief_msg[0] = 0;
                     if (net) lobby_join_begin(nmenu.join_lobby);
                     SDL_Log("netplay: joining lobby %08x at %s", (unsigned)nmenu.join_lobby, brief_join);
+                    if (!net && quick_step()) { g_quick_go = quick_kind(); quick_end(); g_quick_net = 0; mode = 2; }
                     mode = net ? 3 : 4;
                 }
                 if (c == NM_PARTY_HOST || c == NM_PARTY_JOIN) {   /* a big match (net_party.h) */
@@ -8116,7 +8297,7 @@ int main(int argc, char **argv) {
                     if (lan[0]) SDL_snprintf(li.lan, sizeof li.lan, "%s:%d", lan, g_net_port);
                     li.name = g_hangar.ac_name;
                     li.pilot = g_hangar.pilot_name;
-                    li.mode = g_open_mode;
+                    li.mode = g_quick_net ? QUICK_LOBBY_MODE(g_quick_net) : g_open_mode;   /* a quick lobby: 4 / 5 */
                     li.stage = g_open_stage;
                     li.build = update_build_number();
                     li.import_dir = dir;
@@ -8133,6 +8314,34 @@ int main(int argc, char **argv) {
                     }
                 }
                 if (!g_net_host && lobby_joining()) lobby_join_poll(stun == 1 ? &me : NULL, g_hangar.pilot_name);
+            }
+            if (mode == 3 && net && quick_step() == QS_HOST) {
+                /* QUICK MATCH hosting: another quick host of our kind with a smaller
+                 * lobby id is joined (two pressed at once); the wait over: the AI. */
+                nmenu.lobby_state = lobby_browse(now_ms, dir, update_build_number(), nmenu.lobbies, NET_MENU_LOBBIES, &nmenu.lobby_n);
+                net_found qp_;
+                const quick_action qa_ = quick_host_tick(now_ms, lobby_host_id(), nmenu.lobbies, nmenu.lobby_n, &qp_);
+                if (qa_ != QA_NONE) { lobby_host_end(); net_link_close(net); net = NULL; mode = 2; }
+                if (qa_ == QA_AI) { SDL_Log("quick match: nobody came, an AI steps in"); g_quick_go = quick_kind(); quick_end(); g_quick_net = 0; }
+                if (qa_ == QA_JOIN) {
+                    int own_[SLOT_COUNT];
+                    hangar_parts(own_);
+                    SDL_strlcpy(lobby_name, qp_.name, sizeof lobby_name);
+                    SDL_strlcpy(brief_join, qp_.addr, sizeof brief_join);
+                    net_status[0] = 0;
+                    net_online = 1;
+                    net = net_open(dir, brief_join, 1, 0, 0, 0, 0, own_, net_status, sizeof net_status);
+                    net_open_ms = now_ms;
+                    quick_set_step(QS_JOIN, now_ms);
+                    SDL_Log("quick match: another quick host (%08x) was first: joining it", (unsigned)qp_.id);
+                    if (net) { lobby_join_begin(qp_.id); mode = 3; }
+                    else { g_quick_go = quick_kind(); quick_end(); g_quick_net = 0; }
+                }
+            } else if (mode == 3 && net && quick_step() == QS_JOIN) {
+                const quick_action qa_ = quick_join_tick(now_ms, lobby_join_state() < 0);
+                if (qa_ != QA_NONE) { lobby_join_end(); net_link_close(net); net = NULL; mode = 2; }
+                if (qa_ == QA_AI) { SDL_Log("quick match: the join didn't work in time, an AI steps in"); g_quick_go = quick_kind(); quick_end(); g_quick_net = 0; }
+                if (qa_ == QA_HOST) { SDL_Log("quick match: that lobby didn't answer, hosting instead"); quick_set_step(QS_HOST, now_ms); QUICK_HOST_OPEN(); }
             }
             if (mode == 3 && net && net_online) {
                 /* Copying a code, and player 1 opening the read-back editor. */
@@ -8428,12 +8637,22 @@ int main(int argc, char **argv) {
                     lobby_join_end();
                     net_link_close(net);
                     net = NULL;
+                    if (quick_step()) net_menu_say(&nmenu, "QUICK MATCH CANCELLED.");
+                    quick_end(); g_quick_net = 0;
                     if (g_direct_test) running = 0;
                     mode = 2;
                 } else {
                     const int st = hub_launch ? NET_STARTED : net_link_connect(net, now_ms, &net_info, net_status, sizeof net_status);
-                    if (st == NET_STARTED) { lobby_host_end(); lobby_join_end(); }   /* off the list: the match is on */
-                    if (st == NET_FAILED) {
+                    if (st == NET_STARTED) { lobby_host_end(); lobby_join_end(); quick_end(); }   /* off the list: the match is on */
+                    if (st == NET_FAILED && quick_step()) {   /* QUICK MATCH: the AI steps in instead */
+                        SDL_Log("quick match: %s: an AI steps in", net_link_error(net));
+                        lobby_host_end();
+                        lobby_join_end();
+                        net_link_close(net);
+                        net = NULL;
+                        g_quick_go = quick_kind(); quick_end(); g_quick_net = 0;
+                        mode = 2;
+                    } else if (st == NET_FAILED) {
                         SDL_Log("netplay: %s", net_link_error(net));
                         SDL_snprintf(net_status, sizeof net_status, "%s", net_link_error(net));
                         lobby_host_end();
@@ -8454,7 +8673,7 @@ int main(int argc, char **argv) {
                         mode = MODE_ROGUE;
                         net_link_touch(net, SDL_GetTicks());
                         continue;
-                    } else if (st == NET_STARTED && !hub_launch) {
+                    } else if (st == NET_STARTED && !hub_launch && !g_quick_net) {
                         /* Connected (multiplayer step 3): each player to their own
                          * hub, the link kept open; fights start from invites. */
                         SDL_Log("netplay: linked, you are player %d (%s and %s): to the hub", net_info.local + 1,
@@ -8476,6 +8695,9 @@ int main(int argc, char **argv) {
                         continue;
                     } else if (st == NET_STARTED) {
                         hub_launch = 0;
+                        const int quick_ = g_quick_net;   /* QUICK MATCH online: the direct match, labelled so */
+                        g_quick_net = 0;
+                        if (quick_) SDL_Log("quick match: found a pilot online, %s", net_info.coop_ai ? "co-op" : "versus");
                         g_partner_quit_fight = 0;
                         /* The match starts: both PCs build the same one. Player 1
                          * is the host's garage build, player 2 the guest's, on the
@@ -8559,7 +8781,7 @@ int main(int argc, char **argv) {
                         rules.arena_half = g_stage_on ? 0 : ARENA;
                         if (net_info.intro) {   /* the intro: the host's FIGHT INTRO, the first round */
                             rules.intro_ms = ACR_GEN1_INTRO_MS;
-                            g_intro_mode = coop ? "ONLINE CO-OP" : "ONLINE VERSUS";
+                            g_intro_mode = quick_ ? (coop ? "QUICK CO-OP" : "QUICK MATCH") : coop ? "ONLINE CO-OP" : "ONLINE VERSUS";
                             intro_clear_names();
                             for (int k_ = 0; k_ < 2; ++k_) intro_name(k_, net_info.name[k_], net_info.pilot[k_]);
                         }
@@ -8601,7 +8823,11 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
             const float hud_w = acr_render_hud(0, 0, pw, ph);
-            if (mode == 2) {
+            if (mode == 2 && quick_step() == QS_LOOK) {
+                char text[600];
+                quick_text(text, sizeof text, now_ms, "", "");
+                net_menu_draw_status(hud_w, "QUICK MATCH", text);
+            } else if (mode == 2) {
                 nmenu.build = update_build_number();
                 if (net_menu_big_arena(&nmenu))   /* the co-op Arena's opponent, by name */
                     arena_coop_at(nmenu.big_foe, NULL, NULL, nmenu.big_foe_label, sizeof nmenu.big_foe_label);
@@ -8614,7 +8840,13 @@ int main(int argc, char **argv) {
                 char lobby_line[120];
                 int lobby_good = 0;
                 lobby_host_line(lobby_line, sizeof lobby_line, &lobby_good);
-                if (g_net_host) brief_draw_host(hud_w, stun, &me, net_readback, (int)((now_ms - net_open_ms) / 1000), brief_msg,
+                if (quick_step() == QS_HOST || quick_step() == QS_JOIN) {
+                    char text[800];
+                    quick_text(text, sizeof text, now_ms, quick_step() == QS_HOST ? lobby_line : net_status,
+                               quick_step() == QS_JOIN ? (lobby_name[0] ? lobby_name : "A PILOT") : "");
+                    net_menu_draw_status(hud_w, "QUICK MATCH", text);
+                }
+                else if (g_net_host) brief_draw_host(hud_w, stun, &me, net_readback, (int)((now_ms - net_open_ms) / 1000), brief_msg,
                                                 net_link_router(net, NULL), lobby_line, lobby_good);
                 else if (lobby_joining()) {
                     char text[1800];
@@ -9150,7 +9382,7 @@ int main(int argc, char **argv) {
             }
             /* Rogue Arena co-op on this PC: the pair flies itself (after the players: 2-4 of them). */
             for (int k = LOCAL_N(); (g_rogue_fight == 4 || g_split_coop || g_big || (g_rogue_fight == 3 && missions_squad()) ||
-                             (g_rogue_fight == 1 && battle.count > 2)) && live_ms >= 0 &&
+                             (g_rogue_fight == 1 && battle.count > 2) || g_rogue_fight == 7) && live_ms >= 0 &&
                             k < acr_gen1_battle_fighters(&battle); ++k) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
