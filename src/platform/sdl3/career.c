@@ -1,5 +1,6 @@
 /* MISSION > PILOT CAREER (career.h, docs/CAREER.md). */
 #include "career.h"
+#include "arena.h"
 #include "mail.h"
 #include "pref_path.h"
 #include "ui_style.h"
@@ -158,9 +159,55 @@ void career_grade(const char *id, char grade) {
     save();
 }
 
+/* ---- arena season titles (docs/SEASONS.md) ----
+ * Listed after the career's own titles on the TITLES page; the one worn is
+ * kept by its text in career-season-title.txt beside career.txt. */
+#define SEASON_TITLES 24
+static char g_st[SEASON_TITLES][64];
+static int g_nst;
+static char g_st_worn[64];
+static int g_st_loaded;
+
+static void st_path(char *out, size_t size) {
+    char p[1200];
+    path_of(p, sizeof p);
+    char *dot = SDL_strrchr(p, '.');
+    if (dot) *dot = 0;
+    SDL_snprintf(out, size, "%s-season-title.txt", p);
+}
+static void st_refresh(void) {
+    g_nst = arena_season_titles(g_st, SEASON_TITLES);
+    if (!g_st_loaded) {
+        g_st_loaded = 1;
+        char path[1300];
+        st_path(path, sizeof path);
+        char *t = (char *)SDL_LoadFile(path, NULL);
+        if (t) {
+            SDL_strlcpy(g_st_worn, t, sizeof g_st_worn);
+            for (char *c = g_st_worn; *c; ++c) if (*c == '\n' || *c == '\r') { *c = 0; break; }
+            SDL_free(t);
+        }
+    }
+}
+static void st_wear(const char *title) {
+    SDL_strlcpy(g_st_worn, title ? title : "", sizeof g_st_worn);
+    char path[1300];
+    st_path(path, sizeof path);
+    if (g_st_worn[0]) SDL_SaveFile(path, g_st_worn, SDL_strlen(g_st_worn));
+    else SDL_RemovePath(path);
+}
+/* The season title worn, if it is still one of the titles won; else NULL. */
+static const char *st_worn(void) {
+    st_refresh();
+    if (!g_st_worn[0]) return NULL;
+    for (int i = 0; i < g_nst; ++i) if (!SDL_strcmp(g_st[i], g_st_worn)) return g_st[i];
+    return NULL;
+}
+
 const char *career_title(void) {
     load();
-    return acr_career_title_name(acr_career_shown_title(&g_c));
+    const char *s = st_worn();
+    return s ? s : acr_career_title_name(acr_career_shown_title(&g_c));
 }
 
 /* ---- the page ---- */
@@ -183,7 +230,8 @@ int career_input(career_ui *ui, garage_action a) {
     if (a == GA_CANCEL) return 1;
     if (a == GA_LEFT || a == GA_PREV_TAB) { ui->tab = (ui->tab + TABS - 1) % TABS; ui->cur = ui->top = 0; return 0; }
     if (a == GA_RIGHT || a == GA_NEXT_TAB) { ui->tab = (ui->tab + 1) % TABS; ui->cur = ui->top = 0; return 0; }
-    const int n = ui->tab == TAB_LOG ? g_c.n : ui->tab == TAB_TITLES ? acr_career_titles() : 0;
+    if (ui->tab == TAB_TITLES) st_refresh();
+    const int n = ui->tab == TAB_LOG ? g_c.n : ui->tab == TAB_TITLES ? acr_career_titles() + g_nst : 0;
     const int rows = ui->tab == TAB_LOG ? LOG_ROWS : TITLE_ROWS;
     if (n && (a == GA_UP || a == GA_DOWN)) {
         ui->cur = (ui->cur + (a == GA_UP ? n - 1 : 1)) % n;
@@ -192,9 +240,14 @@ int career_input(career_ui *ui, garage_action a) {
     }
     if (a == GA_OK && ui->tab == TAB_TITLES) {
         const int t = ui->cur;
-        if (!(acr_career_earned(&g_c) >> t & 1u)) tell(ui, "NOT EARNED YET.");
-        else if (g_c.worn == t) { g_c.worn = -1; save(); tell(ui, "TITLE: THE LATEST ONE YOU EARN."); }
-        else { g_c.worn = t; save(); tell(ui, "TITLE WORN."); }
+        if (t >= acr_career_titles()) {   /* an arena season title */
+            const char *st = g_st[t - acr_career_titles()];
+            if (st_worn() == st) { st_wear(NULL); tell(ui, "SEASON TITLE TAKEN OFF."); }
+            else { st_wear(st); tell(ui, "SEASON TITLE WORN."); }
+        }
+        else if (!(acr_career_earned(&g_c) >> t & 1u)) tell(ui, "NOT EARNED YET.");
+        else if (g_c.worn == t && !st_worn()) { g_c.worn = -1; save(); tell(ui, "TITLE: THE LATEST ONE YOU EARN."); }
+        else { g_c.worn = t; save(); st_wear(NULL); tell(ui, "TITLE WORN."); }
     }
     return 0;
 }
@@ -301,13 +354,24 @@ static void draw_log(career_ui *ui, float lx, float w) {
 static void draw_titles(career_ui *ui, float lx, float w) {
     const float x = lx + 20;
     const uint32_t e = acr_career_earned(&g_c);
-    const int shown = acr_career_shown_title(&g_c), n = acr_career_titles();
+    st_refresh();
+    const char *sworn = st_worn();
+    const int base = acr_career_titles(), n = base + g_nst;
+    const int shown = sworn ? -1 : acr_career_shown_title(&g_c);
     char v[48];
     for (int r = 0; r < TITLE_ROWS && ui->top + r < n; ++r) {
         const int t = ui->top + r;
         const float y = 92 + (float)r * 26;
-        const int sel = t == ui->cur, got = (e >> t & 1u) != 0;
+        const int sel = t == ui->cur, got = t < base && (e >> t & 1u) != 0;
         if (sel) ui_select(lx + 8, y - 6, w - 16, 24);
+        if (t >= base) {   /* an arena season title: always earned */
+            const char *st = g_st[t - base];
+            if (st == sworn) text(x, y, "*", 12, 255, 214, 90);
+            if (sel) text(x + 18, y, st, 12, UI_HILITE);
+            else text(x + 18, y, st, 12, UI_WHITE);
+            text_right(lx + w - 24, y, st == sworn ? "WORN" : "SEASON", 11, UI_GOOD);
+            continue;
+        }
         if (t == shown) text(x, y, "*", 12, 255, 214, 90);
         if (sel) text(x + 18, y, acr_career_title_name(t), 12, UI_HILITE);
         else if (got) text(x + 18, y, acr_career_title_name(t), 12, UI_WHITE);
@@ -324,6 +388,11 @@ static void draw_titles(career_ui *ui, float lx, float w) {
         }
     }
     acr_hud_rect(lx + 20, 384, w - 40, 1, 0x5a, 0x57, 0x50, 255, 1);
+    if (ui->cur >= base) {
+        text(x, 394, "WON IN AN ARENA SEASON (ARENA > Y: SEASON).", 11, UI_WHITE);
+        text(x, 414, g_st[ui->cur - base] == sworn ? "A: STOP WEARING" : "A: WEAR THIS TITLE", 10, UI_WHITE);
+        return;
+    }
     text(x, 394, acr_career_title_about(ui->cur), 11, UI_WHITE);
     text(x, 414, (e >> ui->cur & 1u) ? (g_c.worn == ui->cur ? "A: STOP WEARING (SHOW THE LATEST)" : "A: WEAR THIS TITLE")
                                      : "NOT EARNED YET.", 10, UI_DIM);
