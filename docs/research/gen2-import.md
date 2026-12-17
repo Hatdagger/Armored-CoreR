@@ -26,6 +26,8 @@ node, mesh by mesh, pixel by pixel and key by key against the old import; every 
   `acr_png_decode` / `acr_inflate_zlib` (src/model/acr_png.c), which always had a full inflate.
 - **Compressed garage sources.** `gen2/ac2/src/<group>/NNNNN.z` = u32 size (little endian), then a zlib stream of
   the disc file. `src_read` inflates it; an older import's plain `NNNNN.bin` still reads, and a re-import removes it.
+  The Another Age import, which scans the AC2 import's B and F copies as byte streams (`aa_stream_split`), reads
+  `.z` copies too (inflated one file at a time); checked to give the same AA parts as from plain copies.
 - **No unused files.** Assembled ACs (test AC, the AI opponents, arena Ravens, the garage's AC) were written as
   `ac.obj` + `ac.mtl` + loose PNGs as well as `ac.glb`; the game reads only `ac.glb` (gen2_ac.c), whose textures are
   inside. Now only `ac.glb` is kept (the PNGs are written, read into it and removed). `parts/<kind>/` keeps
