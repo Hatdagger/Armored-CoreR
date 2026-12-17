@@ -1,0 +1,76 @@
+# C56 Last Train Out: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Rail Depot (map 177). A survival job: three of our freight
+# trucks wait on the main line (game z 0) for the last train. Attacks come in
+# from both ends of the yard on a clock (time triggers); a "time", 180, "win"
+# trigger ends it, and wiping out every attacker wins too. No clock on screen
+# (owner rule: clocks only for races); the radio counts down.
+#
+# Unit x is the map file's (= -game x); trigger boxes and start_at are game axes.
+
+id        = "C56"
+name      = "Last Train Out"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 177
+reward    = 46000
+layout    = "none"
+fence     = 24000
+start_at  = [0, 0, -4000, 0]    # by the trucks, facing north
+music     = 39
+intro     = "battle"   # your side and theirs
+par       = "3:00"
+hidden    = ["ap 50", "kills 10"]
+
+enemy_damage = 50
+enemy_impact = 50
+kill_pay     = 700
+
+# 50-52: our three freight trucks on the main line; 53: our AC
+unit = ["13:2", 5000, 0, 0, 1024, 14000]
+unit = ["13:2", 0, 0, 0, 1024, 14000]
+unit = ["13:2", -5000, 0, 0, 1024, 14000]
+squad_card  = [0, 2, 2, 1, 0, 255, 41, 255, 3, 2, 0, 0, 0]   # C42's card build
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]    # ours: blue
+squad_paint = [30, 30, 34, 56, 50, 10, 4, 4, 6, 30, 30, 30]  # Murakumo: grey and red
+squad_ap     = 50
+squad_damage = 45
+ac_unit = ["Signal Box", "LAMP", 4, 4, 0, 0, -2500, 0, "COVER", 1]   # WG-AR1000 rifle, WM-MVG404
+allies = [50, 51, 52, 53]
+defend = [50, 51, 52]
+
+# 54-57: first attack, from the west end along the south sheds
+unit = ["16:2", 22000, 0, -6000, 1024]
+unit = ["16:2", 22000, 0, -9000, 1024]
+unit = ["16:2", 23000, 0, -7500, 1024]
+unit = ["16:1", 23500, 0, -4000, 1024]
+# 58-61: second (0:40): spider MTs from the east end
+unit = ["50:3", -22000, 0, 6000, 3072]
+unit = ["50:3", -22000, 0, 9000, 3072]
+unit = ["50:3", -23000, 0, -6000, 3072]
+unit = ["50:3", -23000, 0, -9000, 3072]
+# 62-65: third (1:20): flying gunships down the north line, heavy MTs from the west
+unit = ["57:5", -6000, -1500, 22000, 2048]
+unit = ["57:5", 6000, -1500, 22000, 2048]
+unit = ["16:1", 23000, 0, 3000, 1024]
+unit = ["16:1", 23000, 0, -3000, 1024]
+# 66-67: last (2:00): a Murakumo AC pair from the south line
+ac_unit = ["Derail", "SHUNT", 3, 1, -2000, 0, -22000, 0, "RUSH", 2]   # WG-MG500, WM-S40/2
+ac_unit = ["Sleeper", "BALLAST", 2, 2, 2000, 0, -22500, 0, "FLANK", 2]  # WG-MGA1, WM-S60/4
+
+later = [58, 59, 60, 61, 62, 63, 64, 65, 66, 67]
+trigger = ["time", 2, 0, 0, 0, "say", "Train's three minutes out. Keep those trucks in one piece."]
+trigger = ["time", 40, 0, 0, 0, "spawn", 58, 59, 60, 61]
+trigger = ["time", 41, 0, 0, 0, "say", "Spider MTs at the east end!"]
+trigger = ["time", 80, 0, 0, 0, "spawn", 62, 63, 64, 65]
+trigger = ["time", 81, 0, 0, 0, "say", "Gunships over the north line. Heavy MTs from the west!"]
+trigger = ["time", 120, 0, 0, 0, "spawn", 66, 67]
+trigger = ["time", 121, 0, 0, 0, "say", "Two ACs behind you on the south line. One more minute!"]
+trigger = ["time", 180, 0, 0, 0, "win"]
+
+win       = "destroy all"
+
+pages = [
+  "Our last freight trucks are on\nthe main line at the Rail Depot.\nThe train that takes them out is\nthree minutes away.",
+  "Hold the yard for @1three minutes@0\nand keep @1all three trucks@0 alive.\nMurakumo will come from both ends\nof the yard. 700 C per kill.",
+  "Theater of operations: \n  Rail Depot\nAllies:\n  AC x1, truck x3\nEnemy forces:\n  MT x6, Spider MT x4\n  Gunship x2, AC x2\nObjective: Hold for 3:00\n  Protect: freight trucks",
+]

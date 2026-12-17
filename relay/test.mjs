@@ -1,5 +1,5 @@
 // Checks the relay's rules with the storage in memory: node relay/test.mjs
-import worker, { _TRAIT_RULES, _PHRASES } from './worker.js';
+import worker, { _TRAIT_RULES, _PHRASES, _emblemWireOk, _emblemCheck } from './worker.js';
 import { localD1 } from './d1_local.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -352,6 +352,51 @@ ok((await arena(ae.slice(0, ae.indexOf('ACRBUILD')))).status === 400, 'no build'
 ok((await arena('ACRARENA 1\n' + 'x'.repeat(9000))).status === 413, 'too big');
 ok((await call('POST', '/v1/builds', { body: ae })).status === 400, 'an entry is not a shared build');
 ok((await arena(ae.replace('PILOT AC', 'FUCK AC'))).status === 403, 'word filter on entries');
+// Ghost pilots (2026-12-16): an entry's own emblem picture is kept apart, named in the list by its check.
+{
+  const pack = (side, colours, runs) => Uint8Array.from([0x45, 0x57, 1, side === 128 ? 1 : 0, 0, colours - 1,
+    ...Array.from({ length: colours * 4 }, (_, i) => (i * 37) & 255), ...runs]);
+  const runsOf = (n, idx) => { const o = []; for (let left = n; left > 0; left -= 128) o.push(Math.min(left, 128) - 1, idx); return o; };
+  const good = pack(64, 2, [...runsOf(2048, 0), 130, 1, 0, 1, ...runsOf(2045, 1)]);
+  ok(_emblemWireOk(good) && _emblemWireOk(good).side === 64, 'a whole 64 x 64 picture reads');
+  ok(!_emblemWireOk(good.slice(0, -1)) && !_emblemWireOk(Uint8Array.from([...good, 0])), 'cut short or with bytes over: refused');
+  ok(!_emblemWireOk(pack(64, 2, [...runsOf(4096, 2)])), 'an index past the palette: refused');
+  ok(!_emblemWireOk(pack(64, 2, [...runsOf(4097, 0)])), 'more pixels than the picture: refused');
+  ok(_emblemWireOk(pack(128, 1, runsOf(16384, 0))), 'a 128 x 128 picture reads');
+  const b64 = Buffer.from(good).toString('base64');
+  const chk = _emblemCheck(good).toString(16).padStart(8, '0');
+  const withPic = (t, b) => t.replace('[pilot]\n', 'emblem_picture = "' + b + '"\n[pilot]\n');
+  const ghost = withPlayer(entryText, '7777bbbb7777bbbb');
+  r = await arena(withPic(ghost, b64));
+  ok(r.status === 200, 'an entry with its emblem picture: taken');
+  const gc = kv(r.text).code;
+  let gl = (await call('GET', '/v1/community')).text.split('%%\n').find((e) => e.includes('code=' + gc));
+  ok(gl && gl.includes('emblem_pic = "' + chk + '"\n[pilot]') && !gl.includes('emblem_picture') && !gl.includes(b64.slice(0, 20)),
+    'listed with the picture\'s check, not the picture');
+  r = await call('GET', '/v1/emblems/' + gc);
+  ok(r.status === 200 && kv(r.text).emblem === b64, 'the picture by the entry\'s code');
+  ok((await call('GET', '/v1/emblems/' + ac1)).status === 404, 'an entry without one: 404');
+  ok((await arena(withPic(ghost, b64.slice(0, -4)))).status === 400, 'a cut picture: refused');
+  ok((await arena(withPic(ghost, 'not*base64'))).status === 400, 'not base64: refused');
+  ok((await arena(withPic(ghost, Buffer.from(new Uint8Array(30000)).toString('base64')))).status === 413, 'too big a picture: refused');
+  ok((await arena(withPic(ghost, Buffer.from(new Uint8Array(25000)).toString('base64')))).status === 400, 'past 24 KB: refused');
+  ok((await arena(ghost.replace('[pilot]\n', 'emblem_pic = "deadbeef"\n[pilot]\n'))).status === 200, 'a made-up check from a player: taken, but dropped');
+  gl = (await call('GET', '/v1/community')).text.split('%%\n').find((e) => e.includes('code=' + gc));
+  ok(gl && !gl.includes('emblem_pic') && (await call('GET', '/v1/emblems/' + gc)).status === 404, 'a new entry without a picture drops the old one');
+  await arena(withPic(ghost, b64));
+  ok((await call('GET', '/v1/emblems/' + gc)).status === 200, 'sent again: back');
+  // The owner sees it and can remove the picture alone.
+  let a = await adm('GET', 'builds/' + gc);
+  ok(a.status === 200 && a.j.picture === b64, 'the admin page gets the picture');
+  a = await adm('POST', 'builds/' + gc + '/nopicture');
+  ok(a.status === 200 && (await call('GET', '/v1/emblems/' + gc)).status === 404, 'REMOVE PICTURE: gone');
+  gl = (await call('GET', '/v1/community')).text.split('%%\n').find((e) => e.includes('code=' + gc));
+  ok(gl && !gl.includes('emblem_pic'), '... and out of the list, the entry still in');
+  await arena(withPic(ghost, b64));
+  await adm('POST', 'builds/' + gc + '/hide');
+  ok((await call('GET', '/v1/emblems/' + gc)).status === 404, 'a taken-down entry\'s picture: 404');
+  await adm('POST', 'builds/' + gc + '/delete');
+}
 // Every pilot number's range is the game's (src/gen1/acr_gen1_pilot.c): one past each end refused, each end taken.
 const cfields = [...readFileSync(new URL('../src/gen1/acr_gen1_pilot.c', import.meta.url), 'utf8')
   .matchAll(/F\((\w+), (-?\d+), (-?\d+)\)/g)].map((m) => [m[1], +m[2], +m[3]]);
@@ -404,16 +449,15 @@ await adm('POST', `builds/${mc}/hide`);
 ok((await call('GET', '/v1/missions/' + mc)).status === 404, 'owner takes a mission down');
 
 // ---- mission results and standings (factions, docs/FACTIONS.md) ----
-const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', side: 'chrome', cleared: 1,
+const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', cleared: 1,
   time_ms: 95000, ap_pct: 60, pilot: 'Hatdagger' }, o)).map(([k, v]) => `${k}=${v}`).join('\n');
 ok((await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' })).text === 'ok=1\n', 'a result');
-ok((await call('POST', '/v1/results', { body: res({ player: 'aaaaaaaaaaaaaaaa', side: 'murakumo', time_ms: 80000, pilot: 'Fast' }), ip: '7.7.7.2' })).status === 200, 'a faster one');
-ok((await call('POST', '/v1/results', { body: res({ player: 'bbbbbbbbbbbbbbbb', side: 'independent', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '7.7.7.3' })).status === 200, 'a failure');
+ok((await call('POST', '/v1/results', { body: res({ player: 'aaaaaaaaaaaaaaaa', time_ms: 80000, pilot: 'Fast' }), ip: '7.7.7.2' })).status === 200, 'a faster one');
+ok((await call('POST', '/v1/results', { body: res({ player: 'bbbbbbbbbbbbbbbb', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '7.7.7.3' })).status === 200, 'a failure');
 ok((await call('POST', '/v1/results', { body: res({ time_ms: 90000 }), ip: '7.7.7.1' })).status === 200, 'own better time');
 ok((await call('POST', '/v1/results', { body: res({ mission: 'U-1234abcd' }) })).status === 400, 'player missions never count');
 ok((await call('POST', '/v1/results', { body: res({ mission: 'MOA-03' }) })).status === 400, 'disc missions never count');
-ok((await call('POST', '/v1/results', { body: res({ side: 'wednesday' }) })).status === 400, 'only the three sides');
-ok((await call('POST', '/v1/results', { body: res({ side: 'nest' }) })).status === 400, 'the Nest is neutral, no side');
+ok((await call('POST', '/v1/results', { body: res({ player: 'ffffffffffffffff', side: 'chrome', client: 'chrome', against: 'murakumo' }), ip: '7.7.7.4' })).status === 200, 'a 2026-12-12..16 game\'s side words are ignored');
 ok((await call('POST', '/v1/results', { body: res({ time_ms: 200 }) })).status === 400, 'too fast to be real');
 ok((await call('POST', '/v1/results', { body: res({ ap_pct: 0 }) })).status === 400, 'a clear with no AP left');
 ok((await call('POST', '/v1/results', { body: res({ time_ms: 5000 }) })).status === 400, 'a clear in 5 s is not real');
@@ -422,24 +466,19 @@ for (let i = 0; i < 3; i++) await call('POST', '/v1/results', { body: res({}), i
 ok((await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' })).status === 429, 'five a mission a day');
 r = await call('GET', '/v1/results/c12');
 const st = r.text.trim().split('\n');
-ok(st[0] === 'attempts 7' && st[1] === 'clears 6', 'attempts and clears');
-ok(st.includes('side chrome 5 5') && st.includes('side independent 1 0') && st.includes('side murakumo 1 1') && !st.some((l) => l.startsWith('side nest')), 'per side');
+ok(st[0] === 'attempts 8' && st[1] === 'clears 7', 'attempts and clears');
+ok(!st.some((l) => l.startsWith('side ')), 'no sides (factions removed)');
 const best = st.filter((l) => l.startsWith('best '));
-ok(best.length === 2 && best[0] === 'best 80000 murakumo FAST' && best[1] === 'best 90000 chrome HATDAGGER', 'each player\'s best, fastest first');
+ok(best.length === 3 && best[0] === 'best 80000 - FAST' && best[1] === 'best 90000 - HATDAGGER', 'each player\'s best, fastest first');
 ok((await call('GET', '/v1/results/U-1')).status === 404, 'no standings for player missions');
 
-// ---- the war board (factions stage 3) ----
-r = await call('GET', '/v1/war');
-let war = Object.fromEntries(r.text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
-ok(r.status === 200 && war.season && war['side murakumo'] && war['side chrome'], 'a war board');
-ok(Number(war['side murakumo'][2]) + Number(war['side chrome'][2]) === 100, 'shares add up');
-const before = Number(war['side chrome'][1]);
-for (let i = 0; i < 4; i++)
-  await call('POST', '/v1/results', { body: res({ player: `c${i}c${i}c${i}c${i}c${i}c${i}c${i}c${i}`, mission: 'C20', client: 'chrome', against: 'murakumo' }), ip: '8.8.8.' + i });
-await call('POST', '/v1/results', { body: res({ player: 'dddddddddddddddd', mission: 'C20', side: 'independent', client: 'chrome', against: 'murakumo' }), ip: '8.8.9.1' });
-war = Object.fromEntries((await call('GET', '/v1/war')).text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
-ok(Number(war['side chrome'][1]) - before >= 59, 'chrome jobs count, an Independent\'s double');
-ok(Number(war['side chrome'][2]) > 50 && Number(war['side murakumo'][3]) > 0 && war['side chrome'][3] === '0', 'the loser pays a bonus');
-ok((await call('POST', '/v1/results', { body: res({ player: 'eeeeeeeeeeeeeeee', client: 'wednesday' }), ip: '8.8.9.9' })).status === 200, 'an unknown client is just no client');
+// ---- RAVEN NET news (docs/RAVEN-NEWS.md) ----
+r = await call('GET', '/v1/news');
+const nw = r.text.trim().split('\n');
+ok(r.status === 200 && nw[0] === 'ravens 4' && nw[1].startsWith('flights '), 'news: ravens this week');
+ok(nw.filter((l) => l.startsWith('clear ')).length >= 2 && nw.some((l) => / C12 80000 FAST$/.test(l)), 'news: recent clears with time and pilot');
+ok(nw.includes('best C12 80000 FAST'), 'news: each mission\'s record');
+
+ok((await call('GET', '/v1/war')).status === 404, 'no war board (factions removed)');
 
 console.log(`relay: all ${checks} checks pass`);
