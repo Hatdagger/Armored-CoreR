@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Boss AC showdowns (C52-C54)
+
+**Why.** Owner, 2026-12-17, from the coordinator's list of ideas ("skip 9, do the rest"): "Boss ACs: a few big
+story-style showdowns against an AC with unique patterns and its own music".
+
+**Now.** Details in docs/missions/CUSTOM.md "Boss ACs".
+- Mission files: a `boss` line (an AC unit with a pattern: STORM, PHANTOM, BASTION) and `boss_card`, `boss_paint`,
+  `boss_ap`, `boss_damage`, `boss_lines`, `boss_music`; trigger `["boss", 2|3, ...]` (spec flags `boss2` / `boss3`).
+- `acr_gen1_battle.c` "Boss ACs": three phases by AP, special moves with a tell (salvo, charge, suppressing fire,
+  skyfall), a break-off at each phase change; a boss with no line of sight works round cover. Other AC units are
+  unchanged (`acr_gen1_unit` gained a_boss .. a_move_dz, all 0 for them).
+- HUD: the boss's name, phase and AP bar under the compass, flashing move warnings (`battle_hud.c`); the rival intro
+  reads WARNING: BOSS AC; its pilot's lines by phase and the phase 3 song (`main.c`).
+- New missions C52 Hailstorm (map 3), C53 Pillar Waltz (map 11), C54 Last Bulwark (map 19). `test_gen1_mspec.c`
+  counts 52 mission files and flies a boss through its salvo and phases. Not owner-played; songs picked unheard.
+- Testing aid `ACR_BOSS_AP=<percent>`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`): nothing in saves depends on it. To keep the code
+and drop the missions: delete `data/missions/acr/c52-*.toml` to `c54-*.toml`, their table rows, and set the test's
+count back by 3 (drop its C52-C54 lines and the boss fight block). Tuning lives in `k_boss` (acr_gen1_battle.c).
+
 ## 2026-12-17: Eight new missions (C44-C51)
 
 **Why.** Owner, 2026-12-16: "let's queue up a lot of improvements, features and work to make the game better. go on

@@ -58,6 +58,9 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C49 | Hold the Pass | Murakumo Millennium | 174 (our Twin Bastions) | survive: hold the road between the forts for 3:00 (a `"time", 180 ... "win"` trigger) and keep the supply truck alive (`defend`, 14,000 AP, 2 allied MTs); attacks at 0:00, 0:35, 1:15, 1:55 (an AC pair); downing every attacker also wins; 800 per kill | none (radio counts down) |
 | C50 | Hangar Lockdown | Murakumo Millennium | 171 (our Chrome Air Base hall) | destroy all, keep both transports (`defend`): you, an allied AC unit (Bulwark / HOLM, COVER) and 2 MTs at the south end; 4 MTs in the hall, then 3 `wave`s from the north bays: indoor flyers, heavy + spider MTs, an AC pair | none |
 | C51 | Bounty Gauntlet | Raven's Nest | 59 (PP walled compound, open ground west of it) | destroy all, 5 rounds (4 `wave`s): chicken walkers; siege MTs + moth snipers; helicopters + blue walkers; the prototype MT (14,000 AP) + heavy walkers; an AC trio. Small fee (20,000), 2,500 per kill | none |
+| C52 | Hailstorm | Murakumo Millennium | 3 (Destroy Cannon's plateau, inside the ring trench; a mound in the middle for cover) | destroy the boss: **Hailstone / SOLSTICE**, a missile artillery boss AC (pattern STORM); her two spotters (light AC units) come in at her phase 2 and are optional | none |
+| C53 | Pillar Waltz | Raven's Nest | 11 (Attack Terrorists's pillar hall) | destroy the boss: **Lacewing / MOTH**, a fast duelist boss AC (pattern PHANTOM), alone | none |
+| C54 | Last Bulwark | Raven's Nest | 19 (Final Mission's octagonal hall) | destroy the boss: **Barbican / GRANITE**, a tank-legged heavy gunner boss AC (pattern BASTION); two guard AC units come in at its phase 2 and are optional | none |
 
 C39-C43 (2026-12-15; owner: "let's add more AC squads of 3 and AC pairs for players to encounter"): each mission's
 own `squad_card` / `squad_paint`, so every pair or squad has its own build and colours. Owner, 2026-12-15, also:
@@ -217,6 +220,35 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   intro, which had it), when hurt past half its AP, when it goes down, when a teammate goes down (one left
   standing answers), and once to taunt you below 30% AP. Lines by tactic, made up; one every 3.5 s at most.
   Owner, 2026-12-14: "enemy AC's in missions should get their own intros and voice lines".
+- **Boss ACs** (2026-12-17, C52-C54; owner picked "Boss ACs: a few big story-style showdowns against an AC with
+  unique patterns and its own music" from the coordinator's list). `boss = ["AC", "PILOT", hand, back_right, x, y, z,
+  facing, "PATTERN"]` is an `ac_unit` (one per file; it takes its place among the `ac_unit` / `add` / `unit` lines,
+  so put it first to make it placement 50) flown by a boss pattern instead of a tactic
+  (`src/gen1/acr_gen1_battle.c` "Boss ACs", numbers there are ours and made up):
+  - **Phases**: phase 1, then 2 once a third of its AP is gone, then 3 past two thirds. At each change it breaks
+    off (a short boost away), its pilot says its line and the spec flag `boss2` / `boss3` goes up:
+    `trigger = ["boss", 2, 0, 0, 0, "spawn", 51, 52]` (or `"say"`, any action) waits on it.
+  - **Special moves**, one every few seconds by its phase's list, each with a tell (it stops or turns to you) while
+    the HUD flashes a warning: SALVO (`!! MISSILE STORM !!`: plants, a fan of 4-8 missiles), CHARGE (`!! CHARGE !!`:
+    a straight boost at you at 1.6x its boost, firing as it closes), SUPPRESS (`!! SUPPRESSING FIRE !!`: 3 s of its
+    hand weapon held down), SKYFALL (`!! AIRBORNE !!`: up about 1,000, hangs 1.5 s firing down; never under a
+    roof). Between moves it moves as an AC unit with its phase's tactic, faster each phase.
+  - **Patterns**: STORM (artillery: SNIPER, BALANCED, RUSH; salvos of 4/6/8, skyfalls from phase 2, a charge in
+    3), PHANTOM (duelist: FLANK, RUSH, RUSH; charges, skyfalls from 2, double charges and 110-135% speed), BASTION
+    (heavy: SNIPER, BALANCED, RUSH; suppressing fire, salvos from 2, charges in 3).
+  - `boss_card` / `boss_paint` (as `squad_card` / `squad_paint`): its own build and colours, so escorts (`ac_unit`
+    lines on `squad_card`) can differ. `boss_ap = 200` / `boss_damage = 50`: percent of the build's AP / attack
+    (default 300 / 60). `boss_lines = ["opening", "phase 2", "phase 3", "down"]` (one line each, may span lines):
+    its pilot's radio lines (the opening one in the rival intro too); stock lines fill any left out.
+    `boss_music = N`: the XA song it switches to at phase 3 (left out: `music` plays on).
+  - The HUD (`battle_hud.c`): its name, PHASE n and an AP bar notched at the phase changes under the compass, big
+    letters for a 4:3 480p screen. The rival intro reads WARNING: BOSS AC over its name.
+  - Use `targets = [50]` with `win = "destroy targets"`: the boss down wins, escorts are optional (a `later`
+    escort that never spawned would hold up "destroy all").
+  - Testing aid: `ACR_BOSS_AP=40` starts the boss at that percent of its AP (phase 2 at once); with
+    `ACR_MISSION_WATCH=1` the log shows each special move ("boss move N").
+  - The songs (C52 35 / 52, C53 36 / 37, C54 34 / 21: mission-only songs of the disc) are picked without
+    listening (no import here has music): change `music` / `boss_music` freely.
 - `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
   start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
   ACG1PLUS sound-map.md §7). Needs an import with the music.

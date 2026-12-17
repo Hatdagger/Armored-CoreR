@@ -1475,7 +1475,7 @@ static struct {
      * none), where it stood at the count, its names and line */
     int style, total, run_len;
     float run_at;
-    int rival, rival_tactic;
+    int rival, rival_tactic, rival_boss;
     float rival_at[3];
     const char *rival_ac, *rival_pilot, *rival_line;
     int recon_picked;
@@ -1494,7 +1494,17 @@ static struct {
     uint32_t next_ms, lost_at;
     uint8_t hurt[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS], down[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS];
     int32_t own_ap_max, ap_max[ACR_GEN1_MAX_FIGHTERS];
+    uint8_t boss_phase[ACR_GEN1_MAX_UNITS];   /* a boss AC's phase last spoken for (2026-12-17) */
 } g_voice;
+/* A boss AC's lines when its mission file has none of its own (boss_lines). */
+static const char *boss_default_line(int k) {
+    static const char *const k_lines[4] = { "So you're the one they sent. Let's see what you've got.",
+                                            "Not bad. Now I'm taking this seriously.",
+                                            "Enough! All systems, full output!",
+                                            "Impossible... beaten by..." };
+    const char *own = missions_boss_line(k);
+    return own ? own : k >= 0 && k < 4 ? k_lines[k] : NULL;
+}
 static void radio_say(const char *t);
 static void voice_say(const char *pilot, const char *line, int force) {
     const uint32_t now = SDL_GetTicks();
@@ -8514,6 +8524,8 @@ int main(int argc, char **argv) {
                                     g_bintro.rival = u_;
                                     g_bintro.rival_at[0] = q_->x / 64.0f; g_bintro.rival_at[1] = -q_->y / 64.0f; g_bintro.rival_at[2] = q_->z / 64.0f;
                                     g_bintro.rival_line = missions_pilot_line(g_bintro.rival_tactic, MISSIONS_PILOT_OPEN, (unsigned)u_ * 7u + (unsigned)q_->record);
+                                    g_bintro.rival_boss = q_->a_boss != 0;   /* a boss AC: its own opening line */
+                                    if (q_->a_boss && missions_boss_line(0)) g_bintro.rival_line = missions_boss_line(0);
                                 }
                             }
                             g_bintro.counted = 1;
@@ -8552,6 +8564,31 @@ int main(int argc, char **argv) {
                             if (!missions_acu_names(q_->record, &ac_, &pl_, &tac_)) continue;
                             down_ = q_->down || q_->ap <= 0;
                             hurt_ = q_->ap * 2 < q_->ap_max;
+                            if (q_->a_boss) {   /* a boss AC (2026-12-17): its own lines, by phase; no "hurt" line */
+                                if (down_) {
+                                    if (!g_voice.down[i_]) {
+                                        g_voice.down[i_] = 1;
+                                        voice_say(pl_, boss_default_line(3), 1);
+                                    }
+                                    continue;
+                                }
+                                ++na_;
+                                if (!g_voice.opened && live_ms > 1500) {
+                                    g_voice.opened = 1;
+                                    if (g_bintro.style != ACR_GEN1_INTRO_RIVAL) voice_say(pl_, boss_default_line(0), 1);
+                                }
+                                if (q_->a_phase > 1 && q_->a_phase > g_voice.boss_phase[i_]) {
+                                    g_voice.boss_phase[i_] = q_->a_phase;
+                                    voice_say(pl_, boss_default_line(q_->a_phase - 1), 1);
+                                    SDL_Log("missions: boss %s phase %d (AP %d of %d)", ac_ ? ac_ : "?", q_->a_phase, (int)q_->ap,
+                                            (int)q_->ap_max);
+                                    if (q_->a_phase == 3 && missions_boss_music() >= 0) {
+                                        SDL_Log("missions: boss song %d", missions_boss_music());
+                                        music_play(missions_boss_music());
+                                    }
+                                }
+                                continue;
+                            }
                         } else {
                             const int k_ = i_ - battle.units;
                             if (k_ < 1 || k_ >= acr_gen1_battle_fighters(&battle) || acr_gen1_battle_team(&battle, k_) == 0 ||
@@ -9912,6 +9949,28 @@ int main(int argc, char **argv) {
                     hs.uplink_r = us_->uplink_r;
                     hs.uplink_attacker = acr_gen1_battle_team(&battle, view) != 0;   /* a versus mission's other side */
                 }
+                /* A mission's boss AC (2026-12-17): its bar under the compass, its warnings. */
+                if (battle.mission.run.on && battle.mission.spec && battle.mission.spec->ours && !round_over) {
+                    for (int u_ = 0; u_ < battle.units; ++u_) {
+                        const acr_gen1_unit *q_ = &battle.unit[u_];
+                        if (!q_->a_boss || q_->team == 0 || !q_->active || q_->down || q_->ap_max <= 0) continue;
+                        const char *bn_ = NULL;
+                        missions_acu_names(q_->record, &bn_, NULL, NULL);
+                        hs.boss_on = 1;
+                        hs.boss_name = bn_;
+                        hs.boss_permille = (int)((int64_t)(q_->ap > 0 ? q_->ap : 0) * 1000 / q_->ap_max);
+                        hs.boss_phase = q_->a_phase;
+                        hs.boss_warn = acr_gen1_boss_warning(q_);
+                        static int boss_move_seen_ = -1;   /* ACR_MISSION_WATCH: its special moves in the log */
+                        if (q_->a_move != boss_move_seen_ && SDL_getenv("ACR_MISSION_WATCH")) {
+                            boss_move_seen_ = q_->a_move;
+                            SDL_Log("mission watch: boss move %d (phase %d, AP %d, at %d %d %d, air %d), tick %d", q_->a_move,
+                                    q_->a_phase, (int)q_->ap, (int)(q_->x / 64), (int)(q_->y / 64), (int)(q_->z / 64), q_->a_air,
+                                    (int)battle.mission.run.tick);
+                        }
+                        break;
+                    }
+                }
                 if (view == 0 && g_g2p.on && g_g2p.link_ok) {   /* [Gen2] B1: the AC2-style gauges for your AC2 AC */
                     const acr_gen2_link *l_ = &g_g2p.link;
                     hs.gen2.on = 1;
@@ -9937,7 +9996,7 @@ int main(int argc, char **argv) {
                 mission_intro_draw(g_vw, intro_t_ + (float)MISSION_INTRO_MS, missions_fly_name(), nm_, g_mintro.squad);
             } else if (intro_now_ && g_bintro.on) {
                 const intro_style_words iw_ = { missions_fly_name(), missions_fly_requester(), g_bintro.rival_ac, g_bintro.rival_pilot,
-                                                 g_bintro.rival_line };
+                                                 g_bintro.rival_line, g_bintro.rival_boss };
                 intro_style_draw(g_bintro.style, g_vw, intro_t_ + (float)g_bintro.total, &iw_, g_bintro.counted ? &g_bintro.n : NULL);
             } else if (intro_now_) {
                 const int fo_ = tgi >= 0 && tgi < ACR_GEN1_MAX_FIGHTERS ? tgi : 1 - view;

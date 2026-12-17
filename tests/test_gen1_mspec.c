@@ -2397,7 +2397,7 @@ int main(void) {
          * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
         /* C39-C43 (2026-12-15): AC pairs and squads of three; T1 Training (2026-12-17, c0-training.toml,
          * first by its file number): the new-player training, its targets brought in by "lesson" triggers */
-        EXPECT(acr_gen1_custom_count() == 49);   /* + C44-C51 (2026-12-17) */
+        EXPECT(acr_gen1_custom_count() == 52);   /* + C44-C51 (2026-12-17), + C52-C54 boss ACs (2026-12-17) */
         EXPECT(acr_gen1_custom_get(0, &c) && !strcmp(c.id, "T1") && c.training && c.trigs == 4 &&
                c.trig[0].when == ACR_GEN1_TRIG_LESSON && c.trig[0].v[0] == 1 && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.flags == 2 && !strcmp(spec.flag[0], "lesson1"));
@@ -2411,6 +2411,25 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C49", &c) && c.map == 174 && c.trigs == 8 && acr_gen1_pset_has(&c.defend, 50));
         EXPECT(acr_gen1_custom_find("C50", &c) && c.map == 171 && c.waves == 3 && acr_gen1_pset_has(&c.defend, 51));
         EXPECT(acr_gen1_custom_find("C51", &c) && c.map == 59 && c.waves == 4 && c.kill_pay == 2500);
+        /* C52-C54 (2026-12-17): boss AC showdowns, each a `boss` line (placement 50) with its own
+         * card, paint, lines and phase 3 song; killing the boss wins */
+        EXPECT(acr_gen1_custom_find("C52", &c) && c.map == 3 && c.boss == 1 && c.boss_pattern == ACR_GEN1_BOSS_STORM &&
+               c.have_boss_card && c.have_card && c.acus == 3 && c.boss_lines == 4 && c.boss_music == 52 &&
+               c.trig[0].when == ACR_GEN1_TRIG_BOSS && c.trig[0].v[0] == 2 && acr_gen1_pset_has(&c.later, 51) &&
+               c.win == ACR_GEN1_CUSTOM_WIN_TARGETS && c.targets == 1 && c.target[0] == 50);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.flags == 2 && !strcmp(spec.flag[0], "boss2") &&
+               !strcmp(spec.flag[1], "boss3"));
+        {
+            uint8_t parts[ACR_GEN1_SLOT_COUNT];
+            acr_gen1_custom_acu_parts(&c, 0, parts);                  /* the boss: boss_card */
+            EXPECT(parts[ACR_GEN1_SLOT_LEGS] == 11 && parts[ACR_GEN1_SLOT_HAND] == 1 && parts[ACR_GEN1_SLOT_BACK_R] == 3);
+            acr_gen1_custom_acu_parts(&c, 1, parts);                  /* a spotter: squad_card */
+            EXPECT(parts[ACR_GEN1_SLOT_LEGS] == 14);
+        }
+        EXPECT(acr_gen1_custom_find("C53", &c) && c.map == 11 && c.boss == 1 && c.boss_pattern == ACR_GEN1_BOSS_PHANTOM &&
+               c.acus == 1 && !c.have_card);
+        EXPECT(acr_gen1_custom_find("C54", &c) && c.map == 19 && c.boss == 1 && c.boss_pattern == ACR_GEN1_BOSS_BASTION &&
+               c.boss_ap == 200 && c.acus == 3);
         EXPECT(acr_gen1_custom_find("C38", &c) && c.map == 136 && c.battle_intro && !c.squad_intro && c.acus == 8 &&
                c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
                acr_gen1_pset_has(&c.wave[0], 80));
@@ -2647,6 +2666,74 @@ int main(void) {
             EXPECT(dx * dx + dz * dz < 2600ll * 2600ll);              /* the rusher came in close (from 8,400) */
             EXPECT(b.f[0].ap < ap0);                                    /* and hit */
             EXPECT(rec(51)->target == rec(50)->target && rec(50)->target == 0);   /* the group's target */
+        }
+        {   /* `boss` lines (2026-12-17): one only, a known pattern; a boss alone needs no squad_card */
+            static const char k_two[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nboss_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                        "boss = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"STORM\"]\nboss = [\"C\", \"D\", 2, 2, 0, 0, 0, 0, \"STORM\"]\n"
+                                        "win = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_two, sizeof k_two - 1, &c, err, sizeof err));
+            static const char k_pat[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nboss_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                        "boss = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"RUSH\"]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_pat, sizeof k_pat - 1, &c, err, sizeof err) && strstr(err, "pattern"));
+            static const char k_ok[] = "id = \"C6\"\nname = \"Ok\"\nmap = 15\nboss_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                       "boss = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"PHANTOM\"]\nboss_lines = [\"one\", \"two\"]\n"
+                                       "trigger = [\"boss\", 3, 0, 0, 0, \"say\", \"Now!\"]\nwin = \"destroy all\"\n";
+            EXPECT(acr_gen1_custom_parse(k_ok, sizeof k_ok - 1, &c, err, sizeof err) && c.boss == 1 && c.boss_lines == 2 &&
+                   !strcmp(c.boss_line[1], "two") && c.boss_ap == 300 && c.boss_music == -1);
+            static const char k_bt[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nboss_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                       "boss = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"PHANTOM\"]\n"
+                                       "trigger = [\"boss\", 4, 0, 0, 0, \"say\", \"No\"]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_bt, sizeof k_bt - 1, &c, err, sizeof err));   /* phases are 2 and 3 */
+        }
+        {   /* A boss in the fight (acr_gen1_battle.c "Boss ACs"): phase 1 until a third of its AP is
+             * gone; a salvo shows its tell (the HUD's warning) and fans out several missiles; each
+             * phase change breaks off and raises the mission's flag (C52's triggers wait on it). */
+            EXPECT(acr_gen1_custom_find("C52", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+            solo(0, -6000);
+            const int ui = add(50, ACR_GEN1_CUSTOM_UNIT_TYPE, 0, 0, 0, 30000, 0, 0, 0);
+            acr_gen1_unit *u = &b.unit[ui];
+            u->acu = 1;
+            u->a_boss = 1 + ACR_GEN1_BOSS_STORM;
+            u->a_hand = ACR_GEN1_OWPN_GUN;
+            u->a_hand_attack = 60;
+            u->a_back = ACR_GEN1_OWPN_MISSILE;
+            u->a_back_attack = 300;
+            u->a_walk = 34;
+            u->a_boost = 75;
+            u->yaw = 2048;
+            acr_gen1_unit_set_acu(&b, ui);
+            acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+            u = &b.unit[ui];
+            EXPECT(u->a_boss && u->a_phase == 1 && !u->a_move);
+            const int me = ACR_GEN1_UNIT(ui);
+            int warned = 0, missiles = 0;
+            for (int t = 0; t < 22 * 25 && !warned; ++t) {
+                step(1);
+                warned = acr_gen1_boss_warning(&b.unit[ui]) == ACR_GEN1_BOSS_MOVE_SALVO;
+            }
+            EXPECT(warned);                                             /* the tell (its first move: 10-12 s in) */
+            uint32_t seen[ACR_GEN1_MAX_SHOTS] = { 0 };
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) seen[k] = b.shot[k].serial;   /* shots from before the tell */
+            for (int t = 0; t < 22 * 2; ++t) {
+                step(1);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    const acr_gen1_shot *sh = &b.shot[k];
+                    if (!sh->active || sh->owner != me || seen[k] == sh->serial || !sh->missile) continue;
+                    seen[k] = sh->serial;
+                    ++missiles;
+                }
+            }
+            EXPECT(missiles >= 4);                                      /* a fan of 4 in phase 1 */
+            EXPECT(!acr_gen1_mspec_flag(&b, "boss2"));
+            b.unit[ui].ap = 30000 * 6 / 10;                             /* past a third lost */
+            step(1);
+            EXPECT(b.unit[ui].a_phase == 2 && b.unit[ui].a_move == ACR_GEN1_BOSS_MOVE_BREAK && acr_gen1_mspec_flag(&b, "boss2"));
+            EXPECT(!acr_gen1_mspec_flag(&b, "boss3"));
+            b.unit[ui].ap = 30000 / 10;                                 /* a big hit: past two thirds */
+            step(2);
+            EXPECT(b.unit[ui].a_phase == 3 && acr_gen1_mspec_flag(&b, "boss3"));
+            /* the tests below fly C34's spec */
+            EXPECT(acr_gen1_custom_find("C34", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
         {   /* Hit stun as a fighter's (owner, 2026-12-14: "ac bodied acs have a really heavy
              * stun on their weapons"): a machine gun of impact 0 (WG-MGA1) never staggers

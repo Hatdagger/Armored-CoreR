@@ -6309,6 +6309,11 @@ void acr_gen1_unit_set_acu(acr_gen1_battle *b, int ui) {
     u->a_goal_x = u->x / 64;
     u->a_goal_z = u->z / 64;
     u->a_pose = ACR_GEN1_ACU_POSE_STAND;
+    if (u->a_boss > ACR_GEN1_BOSS_PATTERNS) u->a_boss = 0;
+    u->a_phase = 1;
+    u->a_move = u->a_move_n = u->a_move_i = 0;
+    u->a_move_t = 0;
+    u->a_move_cd = (uint16_t)(u->a_boss ? 220 + urand(b, 40) : 0);   /* a boss's first special move: 10-12 s in (after the intro) */
     u->los = 0;
     u->los_timer = 0;
     u->target = -1;
@@ -6352,8 +6357,102 @@ static int acu_held(const acr_gen1_battle *b, const acr_gen1_unit *u) {
     }
     return 0;
 }
-/* The tactic it plays now: a RESERVE unit no longer held fights BALANCED. */
+/* ---- Boss ACs ----
+ * Owner, 2026-12-16 ("let's queue up a lot of improvements ... I want to be
+ * surprised"), picked from a list: "Boss ACs: a few big story-style
+ * showdowns against an AC with unique patterns and its own music". A
+ * mission file's `boss` line is an AC unit (as `ac_unit`, see "AC units"
+ * below) with a pattern in place of a tactic. Ours, not the disc's:
+ * - Three phases: it starts in phase 1; past two thirds of its AP it moves
+ *   to phase 2, past one third to phase 3 (one phase a tick, so a big hit
+ *   still shows both). Each change: it breaks off (a short boost away from
+ *   you, BREAK), raises the mission's flag "boss2" / "boss3" (a file's
+ *   `trigger = ["boss", 2, ...]` waits on it: escorts, radio lines) and the
+ *   platform shows its pilot's line and may change the song.
+ * - Each phase of a pattern has a tactic (how it moves between moves, as
+ *   an AC unit's), a speed (percent of its build's walk and boost) and a
+ *   set of special moves it picks from in turn, one every `cd` ticks
+ *   (+ up to a quarter more). Every special move opens with a tell (it
+ *   stops or turns to you; the HUD flashes a warning: acr_gen1_boss_warning)
+ *   so it can be read and dodged:
+ *   SALVO    plants, then a fan of `salvo` missiles one every 3 ticks
+ *            (its back weapon's attack; any back weapon, or its hand's);
+ *   CHARGE   a straight boost at where you are (x1.6 its boost), its hand
+ *            weapon firing as it closes; it ends short of you or at a wall;
+ *   SUPPRESS plants and holds its hand weapon down for 3 s, sliding a
+ *            little sideways (its bursts' waits left out);
+ *   SKYFALL  boosts straight up (about 1,000), hangs there 1.5 s firing a
+ *            missile pair and its hand weapon down at you, then drops
+ *            (only where nothing is overhead: indoors it picks another);
+ *   BREAK    the phase change's break-off (no tell, no firing).
+ * - STORM: a missile artillery AC (SNIPER, then BALANCED, then RUSH; fans
+ *   of 4, 6, 8; skyfalls from phase 2, charges in phase 3).
+ *   PHANTOM: a fast duelist (FLANK, then RUSH; charges, skyfalls in
+ *   phase 2, faster every phase, double charges in phase 3).
+ *   BASTION: a heavy gunner (SNIPER, BALANCED, RUSH; suppressing fire,
+ *   salvos from phase 2, charges in phase 3). */
+typedef struct boss_phase {
+    uint8_t  tactic, speed;          /* ACR_GEN1_ACU_*; percent of its walk / boost */
+    uint16_t cd;                     /* ticks between special moves (+ up to a quarter) */
+    uint8_t  moves[4];               /* picked in turn */
+    uint8_t  salvo;                  /* missiles in a SALVO */
+} boss_phase;
+#define BM_SALVO    ACR_GEN1_BOSS_MOVE_SALVO
+#define BM_CHARGE   ACR_GEN1_BOSS_MOVE_CHARGE
+#define BM_SUPPRESS ACR_GEN1_BOSS_MOVE_SUPPRESS
+#define BM_SKYFALL  ACR_GEN1_BOSS_MOVE_SKYFALL
+static const boss_phase k_boss[ACR_GEN1_BOSS_PATTERNS][3] = {
+    [ACR_GEN1_BOSS_STORM] = {
+        { ACR_GEN1_ACU_SNIPER,   100, 176, { BM_SALVO, BM_SALVO, BM_SALVO, BM_SALVO }, 4 },
+        { ACR_GEN1_ACU_BALANCED, 110, 143, { BM_SALVO, BM_SKYFALL, BM_SALVO, BM_SALVO }, 6 },
+        { ACR_GEN1_ACU_RUSH,     120, 100, { BM_SALVO, BM_SKYFALL, BM_CHARGE, BM_SALVO }, 8 },
+    },
+    [ACR_GEN1_BOSS_PHANTOM] = {
+        { ACR_GEN1_ACU_FLANK,    110, 154, { BM_CHARGE, BM_CHARGE, BM_CHARGE, BM_CHARGE }, 4 },
+        { ACR_GEN1_ACU_RUSH,     120, 121, { BM_CHARGE, BM_SKYFALL, BM_CHARGE, BM_SALVO }, 4 },
+        { ACR_GEN1_ACU_RUSH,     135,  80, { BM_CHARGE, BM_CHARGE, BM_SKYFALL, BM_SALVO }, 6 },
+    },
+    [ACR_GEN1_BOSS_BASTION] = {
+        { ACR_GEN1_ACU_SNIPER,    90, 176, { BM_SUPPRESS, BM_SUPPRESS, BM_SUPPRESS, BM_SUPPRESS }, 4 },
+        { ACR_GEN1_ACU_BALANCED, 100, 132, { BM_SUPPRESS, BM_SALVO, BM_SUPPRESS, BM_SALVO }, 6 },
+        { ACR_GEN1_ACU_RUSH,     115,  99, { BM_SUPPRESS, BM_CHARGE, BM_SALVO, BM_CHARGE }, 6 },
+    },
+};
+static const char *const k_boss_names[ACR_GEN1_BOSS_PATTERNS] = { "STORM", "PHANTOM", "BASTION" };
+/* Ticks of each move's tell (it stops, or turns to you), as the HUD's warning. */
+static const uint8_t k_boss_tell[ACR_GEN1_BOSS_MOVES] = { 0, 18, 12, 14, 8, 0 };
+#define BOSS_CHARGE_TICKS   28     /* a charge's longest dash */
+#define BOSS_CHARGE_NEAR    600    /* ... it stops this far short of you */
+#define BOSS_SUPPRESS_TICKS 66     /* 3 s of fire */
+#define BOSS_RISE_TICKS     14
+#define BOSS_RISE_VY        70     /* world units a tick up: about 1,000 in all */
+#define BOSS_HANG_TICKS     33
+#define BOSS_BREAK_TICKS    24
+#define BOSS_RECOVER        10     /* ticks it stands after a salvo, a charge or suppressing fire */
+
+int acr_gen1_boss_pattern(const char *name) {
+    for (int k = 0; name && k < ACR_GEN1_BOSS_PATTERNS; ++k)
+        if (!strcmp(name, k_boss_names[k])) return k;
+    return -1;
+}
+const char *acr_gen1_boss_pattern_name(int pattern) {
+    return pattern >= 0 && pattern < ACR_GEN1_BOSS_PATTERNS ? k_boss_names[pattern] : "?";
+}
+int acr_gen1_boss_warning(const acr_gen1_unit *u) {
+    if (!u || !u->a_boss || !u->a_move || u->a_move >= ACR_GEN1_BOSS_MOVES || u->down || !u->active) return 0;
+    return u->a_move_t < k_boss_tell[u->a_move] ? u->a_move : 0;
+}
+static const boss_phase *boss_now(const acr_gen1_unit *u) {
+    if (!u->a_boss || u->a_boss > ACR_GEN1_BOSS_PATTERNS) return NULL;
+    const int ph = u->a_phase < 1 ? 1 : u->a_phase > 3 ? 3 : u->a_phase;
+    return &k_boss[u->a_boss - 1][ph - 1];
+}
+
+/* The tactic it plays now: a RESERVE unit no longer held fights BALANCED;
+ * a boss its phase's. */
 static int acu_tactic_now(const acr_gen1_battle *b, const acr_gen1_unit *u) {
+    const boss_phase *bp = boss_now(u);
+    if (bp) return bp->tactic;
     return u->a_tactic == ACR_GEN1_ACU_RESERVE && !acu_held(b, u) ? ACR_GEN1_ACU_BALANCED : u->a_tactic;
 }
 
@@ -6372,10 +6471,14 @@ static void acu_decide(acr_gen1_battle *b, int ui, const tview *t) {
     const int64_t dx = u->x / 64 - t->x / 64, dz = u->z / 64 - t->z / 64;
     const int32_t d = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
     const uint16_t bearing = angle_of(dx, dz);           /* from the target to it */
-    if (urand(b, 100) < 25) u->o_side ^= 1;               /* now and then the other way round */
+    if (urand(b, 100) < 25 && !(u->a_boss && !u->los)) u->o_side ^= 1;   /* now and then the other way round (a boss looking for a line keeps its way) */
     const int32_t side = u->o_side ? 1 : -1;
     int32_t want = d < bd->near_ ? bd->near_ + 300 : d > bd->far_ ? (bd->near_ + bd->far_) / 2 : d;
     int32_t angle = bearing + side * bd->drift * (8 + urand(b, 8)) / 8;
+    if (u->a_boss && !u->los) {   /* a boss that can't see you works round whatever is between (C52's mound) */
+        angle = bearing + side * 700;
+        want = d > bd->far_ ? bd->far_ : d < 2500 ? 2500 : d;
+    }
     const int lead = acu_leader(b, ui);
     if (tactic == ACR_GEN1_ACU_FLANK) {
         /* the target's side: its facing (a fighter's, else where it came from) +-90 degrees */
@@ -6401,6 +6504,7 @@ static void acu_decide(acr_gen1_battle *b, int ui, const tview *t) {
         want = back;
     }
     acu_round(t, (uint16_t)(angle & 4095), want, &u->a_goal_x, &u->a_goal_z);
+    if (u->a_move) return;                                /* a boss in a special move: it has its own steps */
     /* a dodge: a short sideways boost */
     if (!u->a_dodge && !u->a_air && urand(b, 100) < bd->dodge) u->a_dodge = ACU_DODGE_TICKS;
     /* a hop now and then (rushers and flankers more) */
@@ -6417,15 +6521,58 @@ static int acu_floor(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t *
     return acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, 1, ACR_GEN1_STAGE_AC_MASK, fy);
 }
 
+/* A boss's steps in a special move (see "Boss ACs"): the way it goes
+ * (wx, wz, 4096 = 1), how fast (top) and whether at once (snap). */
+static void boss_steer(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t *wx, int32_t *wz, int32_t *top,
+                       int *boosting, int *snap) {
+    (void)b;
+    const int tell = k_boss_tell[u->a_move];
+    const int t = u->a_move_t;
+    *wx = *wz = *top = 0;
+    switch (u->a_move) {
+    case ACR_GEN1_BOSS_MOVE_CHARGE:
+        if (t >= tell && t < tell + BOSS_CHARGE_TICKS) {
+            const int32_t sp = u->a_boost * 16 / 10;
+            *wx = u->a_move_dx; *wz = u->a_move_dz;
+            *top = sp > 120 ? 120 : sp;
+            *boosting = *snap = 1;
+        }
+        break;
+    case ACR_GEN1_BOSS_MOVE_SUPPRESS:
+        if (t >= tell && t < tell + BOSS_SUPPRESS_TICKS) {   /* a slow slide sideways while it fires */
+            const uint16_t yaw = (uint16_t)((u->yaw + (u->o_side ? 1024 : -1024)) & 4095);
+            *wx = acr_gen1_sin(yaw); *wz = acr_gen1_cos(yaw);
+            *top = u->a_walk / 2 + 2;
+        }
+        break;
+    case ACR_GEN1_BOSS_MOVE_SKYFALL:
+        if (t >= tell) {   /* up there: drifts toward its spot at half its walk */
+            const int64_t gx = u->a_goal_x - u->x / 64, gz = u->a_goal_z - u->z / 64;
+            const int32_t gd = (int32_t)isqrt64((uint64_t)(gx * gx + gz * gz));
+            if (gd > 200) { *wx = (int32_t)(gx * 4096 / gd); *wz = (int32_t)(gz * 4096 / gd); *top = u->a_walk / 2 + 2; }
+        }
+        break;
+    case ACR_GEN1_BOSS_MOVE_BREAK:
+        *wx = u->a_move_dx; *wz = u->a_move_dz;
+        *top = u->a_boost * 13 / 10 > 110 ? 110 : u->a_boost * 13 / 10;
+        *boosting = *snap = 1;
+        break;
+    default:   /* SALVO: planted */
+        break;
+    }
+}
+
 /* A tick of moving: toward its goal (or a dodge), walls stop it, the
  * ground holds it (gravity in the air). */
 static void acu_move(acr_gen1_battle *b, acr_gen1_unit *u) {
     const int64_t gx = u->a_goal_x - u->x / 64, gz = u->a_goal_z - u->z / 64;
     const int32_t gd = (int32_t)isqrt64((uint64_t)(gx * gx + gz * gz));
     const acu_band *bd = &k_acu_band[acu_tactic_now(b, u)];
+    const boss_phase *bp = boss_now(u);
     int32_t wx = 0, wz = 0, top = 0;
-    int boosting = 0;
-    if (u->a_dodge) {
+    int boosting = 0, snap = 0;
+    if (bp && u->a_move) boss_steer(b, u, &wx, &wz, &top, &boosting, &snap);
+    else if (u->a_dodge) {
         --u->a_dodge;
         const uint16_t yaw = (uint16_t)((u->yaw + (u->o_side ? 1024 : -1024)) & 4095);
         wx = acr_gen1_sin(yaw);
@@ -6439,9 +6586,15 @@ static void acu_move(acr_gen1_battle *b, acr_gen1_unit *u) {
         top = boosting ? u->a_boost : u->a_walk;
         if (!boosting && gd < 600) top = top * gd / 600 + 4;   /* eases in */
     }
+    if (bp && !snap) top = top * bp->speed / 100;          /* a boss's phase: its pace */
     const int32_t acc = boosting ? ACU_ACCEL_BOOST : ACU_ACCEL_WALK;
-    u->a_vx = (int16_t)acu_approach(u->a_vx, wx * top / 4096, u->a_air ? acc / 2 + 1 : acc);
-    u->a_vz = (int16_t)acu_approach(u->a_vz, wz * top / 4096, u->a_air ? acc / 2 + 1 : acc);
+    if (snap) {                                           /* a charge or a break-off: at full speed at once */
+        u->a_vx = (int16_t)(wx * top / 4096);
+        u->a_vz = (int16_t)(wz * top / 4096);
+    } else {
+        u->a_vx = (int16_t)acu_approach(u->a_vx, wx * top / 4096, u->a_air ? acc / 2 + 1 : acc);
+        u->a_vz = (int16_t)acu_approach(u->a_vz, wz * top / 4096, u->a_air ? acc / 2 + 1 : acc);
+    }
     int32_t step[3] = { u->a_vx, 0, u->a_vz };
     if (b->stage && (step[0] || step[2])) {
         const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
@@ -6506,8 +6659,8 @@ static void acu_muzzle(const acr_gen1_unit *u, int back, int32_t side, int32_t m
 }
 
 /* One shot (or a missile) at its target, led by its last step. */
-static void acu_fire(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, uint16_t attack, uint8_t impact, int missile,
-                     int32_t side) {
+static void acu_fire_off(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, uint16_t attack, uint8_t impact,
+                         int missile, int32_t side, int32_t yaw_off) {
     acr_gen1_unit *u = &b->unit[ui];
     const ours_wpn *w = &k_ours_wpn[wpn];
     int32_t m[3];
@@ -6523,6 +6676,7 @@ static void acu_fire(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, ui
     uint16_t yaw;
     int16_t pitch;
     dir_of((tx - m[0]) / 64, (ty - m[1]) / 64, (tz - m[2]) / 64, &yaw, &pitch);
+    yaw = (uint16_t)((yaw + yaw_off) & 4095);           /* a boss's fan of shots */
     kind_rule k;
     memset(&k, 0, sizeof k);
     k.speed = w->speed ? w->speed : 800;
@@ -6540,11 +6694,167 @@ static void acu_fire(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, ui
     s->x = m[0]; s->y = m[1]; s->z = m[2];   /* from its barrel (acu_muzzle) */
 }
 
+static void acu_fire(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, uint16_t attack, uint8_t impact, int missile,
+                     int32_t side) {
+    acu_fire_off(b, ui, t, wpn, attack, impact, missile, side, 0);
+}
+
+/* A boss's hand weapon in a special move: one shot (a missile hand: one missile). */
+static void boss_hand_shot(acr_gen1_battle *b, int ui, const tview *t, int32_t yaw_off) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (u->a_hand == ACR_GEN1_OWPN_NONE) return;
+    acu_fire_off(b, ui, t, u->a_hand, u->a_hand_attack, u->a_hand_impact, u->a_hand == ACR_GEN1_OWPN_MISSILE,
+                 (int32_t)u->half / 2, yaw_off);
+}
+/* One shot of a salvo: its back weapon's (missiles, else a cannon shell),
+ * else its hand weapon's, `yaw_off` off the line to its target. */
+static void boss_salvo_shot(acr_gen1_battle *b, int ui, const tview *t, int i, int32_t yaw_off) {
+    acr_gen1_unit *u = &b->unit[ui];
+    const int32_t side = (i & 1) ? (int32_t)u->half / 2 : -(int32_t)u->half / 2;
+    if (u->a_back != ACR_GEN1_OWPN_NONE)
+        acu_fire_off(b, ui, t, u->a_back, u->a_back_attack, u->a_back_impact, u->a_back == ACR_GEN1_OWPN_MISSILE, side,
+                     yaw_off);
+    else boss_hand_shot(b, ui, t, yaw_off);
+}
+
+/* Something overhead within `up` (a SKYFALL would go into a ceiling). */
+static int boss_roof(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t up) {
+    if (!b->stage) return 0;
+    const int32_t a[3] = { u->x / 64, u->y / 64 - u->height, u->z / 64 }, e[3] = { a[0], a[1] - up, a[2] };
+    int32_t hit_t;
+    return acr_gen1_stage_segment(b->stage, a, e, &hit_t);
+}
+
+static void boss_end_move(acr_gen1_battle *b, acr_gen1_unit *u, const boss_phase *bp) {
+    u->a_move_cd = (uint16_t)(u->a_move == ACR_GEN1_BOSS_MOVE_BREAK ? 33 : bp->cd + urand(b, bp->cd / 4 + 1));
+    u->a_move = ACR_GEN1_BOSS_MOVE_NONE;
+    u->a_move_t = 0;
+    u->a_move_n = 0;
+}
+
+/* A boss's tick (before it moves): its phase, then its special move. */
+static void boss_tick(acr_gen1_battle *b, int ui, const tview *t) {
+    acr_gen1_unit *u = &b->unit[ui];
+    const boss_phase *bp = boss_now(u);
+    if (!bp) return;
+    if (u->a_phase < 1) u->a_phase = 1;
+    /* its phase: past two thirds, then one third of its AP lost */
+    if (u->a_phase < 3 && u->ap > 0 && u->ap_max > 0) {
+        const int want = (int64_t)u->ap * 3 <= u->ap_max ? 3 : (int64_t)u->ap * 3 <= (int64_t)u->ap_max * 2 ? 2 : 1;
+        if (want > u->a_phase) {
+            ++u->a_phase;
+            bp = boss_now(u);
+            acr_gen1_mspec_set_flag(b, u->a_phase == 2 ? "boss2" : "boss3");
+            /* the break-off: a boost away from its target, a little to one side */
+            u->a_move = ACR_GEN1_BOSS_MOVE_BREAK;
+            u->a_move_t = 0;
+            u->a_move_n = 0;
+            u->a_dodge = 0;
+            uint16_t away = (uint16_t)((u->yaw + 2048) & 4095);
+            if (t) away = (uint16_t)(angle_of(u->x / 64 - t->x / 64, u->z / 64 - t->z / 64));
+            away = (uint16_t)((away + (u->o_side ? 400 : -400)) & 4095);
+            u->a_move_dx = (int16_t)acr_gen1_sin(away);
+            u->a_move_dz = (int16_t)acr_gen1_cos(away);
+            if (!u->a_air) { u->a_vy = -ACU_HOP; u->a_air = 1; }
+            return;
+        }
+    }
+    if (u->a_move_cd) --u->a_move_cd;
+    if (!u->a_move) {
+        if (!t || u->a_move_cd || u->a_air || u->a_dodge) return;
+        const int64_t dx = (t->x - u->x) / 64, dz = (t->z - u->z) / 64;
+        const int32_t d = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
+        int mv = bp->moves[u->a_move_i++ & 3];
+        if (mv == ACR_GEN1_BOSS_MOVE_SKYFALL && boss_roof(b, u, 1800)) mv = ACR_GEN1_BOSS_MOVE_SALVO;
+        if (mv == ACR_GEN1_BOSS_MOVE_CHARGE && d < 1500) {   /* too close for a run-up: tries again in a second */
+            --u->a_move_i;
+            u->a_move_cd = 22;
+            return;
+        }
+        if (mv == ACR_GEN1_BOSS_MOVE_SUPPRESS && u->a_hand == ACR_GEN1_OWPN_NONE) mv = ACR_GEN1_BOSS_MOVE_SALVO;
+        if (mv == ACR_GEN1_BOSS_MOVE_SALVO && u->a_back == ACR_GEN1_OWPN_NONE && u->a_hand == ACR_GEN1_OWPN_NONE) mv = ACR_GEN1_BOSS_MOVE_CHARGE;
+        if (mv == ACR_GEN1_BOSS_MOVE_SALVO && d > 12000) return;   /* out of reach: closes in first */
+        if (!u->los && mv != ACR_GEN1_BOSS_MOVE_CHARGE) return;    /* it waits for a clear line */
+        u->a_move = (uint8_t)mv;
+        u->a_move_t = 0;
+        u->a_move_n = (uint8_t)(mv == ACR_GEN1_BOSS_MOVE_SALVO ? bp->salvo : 0);
+        u->a_burst = 0;
+        return;
+    }
+    const int tell = k_boss_tell[u->a_move];
+    const int mt = u->a_move_t;
+    const ours_wpn *hw = u->a_hand != ACR_GEN1_OWPN_NONE ? &k_ours_wpn[u->a_hand] : NULL;
+    const int gap = hw && hw->gap > 2 ? hw->gap : 3;
+    int32_t d = 0;
+    if (t) {
+        const int64_t dx = (t->x - u->x) / 64, dz = (t->z - u->z) / 64;
+        d = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
+    }
+    switch (u->a_move) {
+    case ACR_GEN1_BOSS_MOVE_SALVO:
+        if (mt >= tell && u->a_move_n && (mt - tell) % 3 == 0 && t) {
+            const int n = k_boss[u->a_boss - 1][u->a_phase - 1].salvo, i = n - u->a_move_n;
+            boss_salvo_shot(b, ui, t, i, (int32_t)(2 * i - (n - 1)) * 64);   /* a fan, about 5.6 degrees apart */
+            --u->a_move_n;
+        }
+        if (!u->a_move_n && mt >= tell + 3 * bp->salvo + BOSS_RECOVER) { boss_end_move(b, u, bp); return; }
+        break;
+    case ACR_GEN1_BOSS_MOVE_CHARGE:
+        if (mt == tell) {   /* the way: at you, and where you are heading */
+            const int64_t gx = t ? (t->x - u->x) / 64 + (t->x - t->px) / 64 * 8 : acr_gen1_sin(u->yaw);
+            const int64_t gz = t ? (t->z - u->z) / 64 + (t->z - t->pz) / 64 * 8 : acr_gen1_cos(u->yaw);
+            const int64_t gd = (int64_t)isqrt64((uint64_t)(gx * gx + gz * gz));
+            u->a_move_dx = (int16_t)(gd < 1 ? 0 : gx * 4096 / gd);
+            u->a_move_dz = (int16_t)(gd < 1 ? 4096 : gz * 4096 / gd);
+        }
+        if (mt >= tell && mt < tell + BOSS_CHARGE_TICKS) {
+            if (t && d < BOSS_CHARGE_NEAR) { u->a_move_t = (uint16_t)(tell + BOSS_CHARGE_TICKS); return; }   /* there */
+            if (t && hw && (mt - tell) % gap == 0 && d <= hw->range && u->los) boss_hand_shot(b, ui, t, 0);
+        }
+        if (mt >= tell + BOSS_CHARGE_TICKS + BOSS_RECOVER) { boss_end_move(b, u, bp); return; }
+        break;
+    case ACR_GEN1_BOSS_MOVE_SUPPRESS:
+        if (mt >= tell && mt < tell + BOSS_SUPPRESS_TICKS && t && u->los && (mt - tell) % gap == 0)
+            boss_hand_shot(b, ui, t, urand(b, 121) - 60);
+        if (mt >= tell + BOSS_SUPPRESS_TICKS + BOSS_RECOVER) { boss_end_move(b, u, bp); return; }
+        break;
+    case ACR_GEN1_BOSS_MOVE_SKYFALL:
+        if (mt >= tell && mt < tell + BOSS_RISE_TICKS) { u->a_air = 1; u->a_vy = -BOSS_RISE_VY; }
+        else if (mt >= tell + BOSS_RISE_TICKS && mt < tell + BOSS_RISE_TICKS + BOSS_HANG_TICKS) {
+            u->a_air = 1;
+            u->a_vy = 0;                                  /* hangs (gravity starts again when it ends) */
+            const int h = mt - tell - BOSS_RISE_TICKS;
+            if (t && h == 2) { boss_salvo_shot(b, ui, t, 0, -40); boss_salvo_shot(b, ui, t, 1, 40); }
+            else if (t && hw && h > 6 && h % gap == 0 && u->los) boss_hand_shot(b, ui, t, 0);
+        }
+        if (mt >= tell + BOSS_RISE_TICKS + BOSS_HANG_TICKS) { boss_end_move(b, u, bp); return; }
+        break;
+    case ACR_GEN1_BOSS_MOVE_BREAK:
+        if (mt >= BOSS_BREAK_TICKS) { boss_end_move(b, u, bp); return; }
+        break;
+    default:
+        u->a_move = 0;
+        return;
+    }
+    ++u->a_move_t;
+}
+
+/* After its step: a charge that a wall stopped ends there. */
+static void boss_after_move(acr_gen1_unit *u) {
+    if (u->a_move != ACR_GEN1_BOSS_MOVE_CHARGE) return;
+    const int tell = k_boss_tell[u->a_move];
+    if (u->a_move_t <= tell + 1 || u->a_move_t >= tell + BOSS_CHARGE_TICKS) return;
+    const int64_t sx = (u->x - u->px) / 64, sz = (u->z - u->pz) / 64;
+    const int64_t want = (int64_t)u->a_vx * u->a_vx + (int64_t)u->a_vz * u->a_vz;
+    if ((sx * sx + sz * sz) * 9 < want) u->a_move_t = (uint16_t)(tell + BOSS_CHARGE_TICKS);   /* under a third of its step */
+}
+
 static void acu_weapons(acr_gen1_battle *b, int ui, const tview *t) {
     acr_gen1_unit *u = &b->unit[ui];
     if (u->a_hand_timer) --u->a_hand_timer;
     if (u->a_back_timer) --u->a_back_timer;
     if (!t) { u->a_burst = 0; return; }
+    if (u->a_move) { u->a_burst = 0; return; }           /* a boss's special move fires its own shots */
     if (!u->los_timer || !--u->los_timer) {
         static const kind_rule k_los;
         u->los = (uint8_t)unit_sees(b, u, &k_los, t);
@@ -6610,7 +6920,9 @@ static void acu_tick(acr_gen1_battle *b, int ui) {
         dir_of((t->x - u->x) / 64, 0, (t->z - u->z) / 64, &yaw, &pitch);
         u->yaw = (uint16_t)(turn_toward(u->yaw, yaw, ACU_FACE) & 4095);
     }
+    boss_tick(b, ui, t);
     acu_move(b, u);
+    boss_after_move(u);
     acu_weapons(b, ui, t);
 }
 

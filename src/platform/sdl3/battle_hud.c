@@ -367,6 +367,31 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         text_r(M, x0 + w, y + 7, st, 0, c[0], c[1], c[2]);
     }
 
+    /* A boss AC (ours, 2026-12-17): its name and phase over a bar of its
+     * AP under the compass, notched where its phases change, and a red
+     * warning under it while it winds up a special move. Big letters for
+     * the name and the warning: read on a 4:3 CRT at 480p. */
+    if (s->boss_on) {
+        const int pm = s->boss_permille < 0 ? 0 : s->boss_permille > 1000 ? 1000 : s->boss_permille;
+        const float x0 = 81, w = 160, y = 42;
+        const uint8_t r = 240, g = s->boss_phase >= 3 ? 60 : s->boss_phase == 2 ? 140 : 190,
+                      bl = s->boss_phase >= 3 ? 40 : 50;
+        text(M, x0, 33, s->boss_name ? s->boss_name : "BOSS", 1, 240, 236, 220);
+        SDL_snprintf(line, sizeof line, "PHASE %d", s->boss_phase < 1 ? 1 : s->boss_phase > 3 ? 3 : s->boss_phase);
+        text_r(M, x0 + w, 35, line, 0, r, g, bl);
+        box(M, x0 - 1, y - 1, w + 2, 7, 0, 0, 0, 170, ACR_HUD_ALPHA);
+        box(M, x0, y, w * (float)pm / 1000.0f, 5, r, g, bl, 255, ACR_HUD_ALPHA);
+        box(M, x0 + w / 3.0f, y - 1, 1, 7, 255, 255, 255, 200, ACR_HUD_ALPHA);        /* the phase marks */
+        box(M, x0 + w * 2.0f / 3.0f, y - 1, 1, 7, 255, 255, 255, 200, ACR_HUD_ALPHA);
+        static const char *const k_warn[] = { NULL, "!! MISSILE STORM !!", "!! CHARGE !!", "!! SUPPRESSING FIRE !!",
+                                              "!! AIRBORNE !!", NULL };
+        const char *wt = s->boss_warn > 0 && s->boss_warn < (int)(sizeof k_warn / sizeof k_warn[0]) ? k_warn[s->boss_warn] : NULL;
+        if (wt && (SDL_GetTicks() / 180) % 2 == 0) {
+            const float tw = (float)SDL_strlen(wt) * 6.0f;
+            text(M, 160.0f - tw / 2.0f, 51, wt, 1, 255, 70, 50);
+        }
+    }
+
     /* REC and the line under it (top right), only while a replay is being
      * recorded (arena and VS fights). The game has it at y 20, where the
      * round clock now sits (above the radar, the user's layout), so it
