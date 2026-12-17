@@ -119,6 +119,16 @@ int arena_fight_paint(uint8_t out[4][4][3]);
 /* The Community Arena's builds for MAIL's COMMUNITY ARENA thread (mail.h). */
 struct mail_community;
 const struct mail_community *arena_mail_community(void);
+
+/* Live rankings (2026-12-16, docs/RANKINGS.md): once at start-up (after
+ * mail_startup): a rankings notice from the list in hand, a background
+ * fetch of the current list, and asking the relay which entries are this
+ * player's (player: the save's player id, may give NULL / ""). Then
+ * arena_comm_idle each frame: the answers, a new fetch every 30 minutes.
+ * arena_comm_mine_add: a code the relay gave this PC's submit. */
+void arena_comm_online(char *(*player)(void));
+void arena_comm_idle(void);
+void arena_comm_mine_add(const char *code);
 /* [Gen2] The fight in arena_fight_info() is against an Armored Core 2 Raven
  * (the AC2 ARENA): its index in the Gen 2 roster (gen2_roster_*, acs.toml),
  * else -1. main.c then fights it as GEN 2 TEST does. */

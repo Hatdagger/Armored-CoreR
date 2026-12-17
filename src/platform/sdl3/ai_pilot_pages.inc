@@ -537,6 +537,9 @@ static void submit_poll(ai_pilot_ui *ui, store *s) {
     if (status == 200 && s) {
         char again[4];
         relay_value(body, "replaced", again, sizeof again);
+        char code[24];
+        relay_value(body, "code", code, sizeof code);
+        if (code[0]) arena_comm_mine_add(code);   /* live rankings: its moves come as mail */
         s->submitted = 1;
         store_save(s);
         SDL_strlcpy(ui->msg, again[0] == '1' ? "UPDATED: YOUR COMMUNITY ARENA ENTRY WAS REPLACED."
