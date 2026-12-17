@@ -3217,14 +3217,14 @@ static garage_action script_action(void) {
     if (!script_read) { script = SDL_getenv("ACR_KEYS"); script_read = 1; }
     if (!script || !*script || SDL_GetTicks() < wait_until) return GA_NONE;
     garage_action a = GA_NONE;
-    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info", "extra" };
+    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info", "extra", "start" };
     if (g_script_only >= 0 && SDL_strncmp(script, "wait", 4) && (*script == '2') != g_script_only)
         return GA_NONE;   /* the other player's: on their frame */
     g_script_who = 0;
     if (*script == '2') { g_script_who = 1; ++script; }   /* "2ok": player 2's (split screen) */
     if (!SDL_strncmp(script, "wait", 4)) wait_until = SDL_GetTicks() + 500;
     else
-        for (int k = 1; k < 11; ++k)
+        for (int k = 1; k < 12; ++k)
             if (!SDL_strncmp(script, k_names[k], SDL_strlen(k_names[k]))) { a = (garage_action)k; break; }
     script = SDL_strchr(script, ',');
     if (script) ++script;
@@ -4833,6 +4833,15 @@ int main(int argc, char **argv) {
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                /* Start / T: the garage's own extra button (ASSEMBLY's test
+                 * fight, BUILDS' quick load; docs/CHANGELOG.md 2026-12-17) */
+                const int start_press = (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_T) ||
+                                        (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_START);
+                if (start_press && !vpick.open && gui.screen != 0) {
+                    const garage_command c = garage_input(&gui, &gdata, GA_START);
+                    if (c != GC_NONE) gcmd = c;
+                    continue;
+                }
                 if (vpick.open) {   /* the VERSUS picker / waiting box takes the input */
                     const vs_pick_result r_ = vs_pick_input(&vpick, ga);
                     if (r_ != VP_NONE) vpick_res = r_;

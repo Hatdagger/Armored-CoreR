@@ -15,7 +15,8 @@
 typedef enum garage_action {
     GA_NONE, GA_UP, GA_DOWN, GA_LEFT, GA_RIGHT, GA_OK, GA_CANCEL, GA_PREV_TAB, GA_NEXT_TAB,
     GA_INFO,        /* Triangle / Tab: a part's specs (Rogue Arena's PART SPECS) */
-    GA_EXTRA        /* Square (Xbox X) / F: ASSEMBLY's saved BUILDS (docs/BUILDS.md) */
+    GA_EXTRA,       /* Square (Xbox X) / F: ASSEMBLY's saved BUILDS (docs/BUILDS.md) */
+    GA_START        /* Start / T (garage only, main.c): ASSEMBLY's test fight, BUILDS' quick load */
 } garage_action;
 
 typedef enum garage_command {
@@ -65,6 +66,7 @@ typedef struct garage_ui {
     int slot;                   /* assembly: row of the slot list */
     int list_open, list, list_top;
     int shop_sell, shop_cat, shop, shop_top;
+    int shop_sort;              /* shop: list order (X cycles: SHOP_SORT_*, garage.c) */
     int confirm;                /* shop: waiting for yes/no */
     char message[96];
     int message_ms;

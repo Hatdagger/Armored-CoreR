@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Garage and shop quality-of-life pass
+
+**Why.** Owner, 2026-12-16: "queue up a lot of improvements ... to make the game better", merged without asking.
+This pass makes picking parts quicker: what a part changes, what you can afford, and trying the AC out.
+
+**Now.**
+- **ASSEMBLY, PARTS tab:** a part you are looking at but haven't fitted shows its EN. DRAIN / OUTPUT and WEIGHT
+  against the fitted one (`218 (+40)`, orange when worse). The AC box's totals (EN. SPARE, LEGS LOAD, ARM LOAD,
+  AP) show the AC **as it would be with that part on**, each with how far it moves, and the last line says
+  `IF EQUIPPED: READY FOR SORTIE` or what would stop it (`IF EQUIPPED: TOO HEAVY`, `CAN'T GO ON WITH THESE PARTS`).
+  Worked out on a copy of the garage (`acr_gen1_garage_fit`); nothing is fitted until A, as before.
+- **ASSEMBLY: Start / T = AC TEST** straight away (same check as GARAGE > AC TEST; back in ASSEMBLY after). Not in a
+  Rogue Arena run's garage. "START/T: TEST FIGHT" sits at the top of the AC box.
+- **Details window (Y) in the shop** now sets the part against the one fitted in that slot (the left shoulder for
+  back units), as ASSEMBLY's already did; both now show the difference beside each number (`+132`) and name the
+  part compared (`VS HD-GRY-NX`).
+- **Shop: X sorts the list**: LIST ORDER, PRICE LOW, PRICE HIGH, LIGHTEST, NAME A-Z, and (BUY only) CAN AFFORD,
+  which hides what the credits don't cover. Shown top right as `X SORT: ...`; not saved (opens on LIST ORDER after
+  a restart). Prices over your credits show orange in BUY. The part panel shows `NOW: <fitted part>`.
+- **BUILDS: Start / T loads the build under the cursor at once**, and the window opens on the build the AC came
+  from (docs/BUILDS.md).
+- Main.c: Start / T reach the garage as `GA_START` only while a garage page (not the hangar menu) is open;
+  `ACR_KEYS` takes `start`.
+
+**Way back.** Revert this PR. Nothing in the save changed. The pieces: `GA_START` (garage.h, main.c's mode-0
+input and `script_action`), `shop_sort` / `shop_cmp` / `cat_fitted` and the preview block in
+`assembly_parts_tab` (garage.c), `bld_open(ui, d)` and the `GA_START` case (garage_builds.inc).
+
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
