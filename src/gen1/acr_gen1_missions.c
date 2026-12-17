@@ -440,6 +440,11 @@ size_t acr_gen1_mission_record_write(const acr_gen1_mission_record *rec, char *b
     put(&o, "moa_mail     = [");
     for (int k = 0; k < ACR_GEN1_MOA_MAILS; ++k) put(&o, k ? ", %u" : "%u", rec->moa.mail[k]);
     put(&o, "]\n");
+    /* The Calder City story (acr_gen1_story.h): chapters cleared, ending
+     * seen, mail read bits. */
+    put(&o, "story_cleared = %u\n", rec->story.cleared);
+    put(&o, "story_done    = %u\n", rec->story.finished);
+    put(&o, "story_read    = %lu\n", (unsigned long)rec->story.read);
     /* Master of Arena missions won before its story was in the game (kept
      * for the record; the story doesn't count them). */
     put(&o, "moa_before   = ");
@@ -497,6 +502,10 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
                         if (*q == ',') ++q;
                     }
                 }
+                else if (!strcmp(key, "story_cleared"))
+                    rec->story.cleared = (uint8_t)(v < 0 ? 0 : v > acr_gen1_story_count ? acr_gen1_story_count : v);
+                else if (!strcmp(key, "story_done")) rec->story.finished = v != 0;
+                else if (!strcmp(key, "story_read")) rec->story.read = (uint32_t)strtoul(p, NULL, 10);
                 else if (!strcmp(key, "sorties")) rec->sorties = count_of(p);
                 else if (!strcmp(key, "success")) rec->successes = count_of(p);
                 else if (!strcmp(key, "failure")) rec->failures = count_of(p);

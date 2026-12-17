@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Calder City story (MISSIONS > CALDER CITY STORY)
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" on the coordinator's idea list): idea 7, a light story campaign
+that chains our missions in order with briefings, mail and an ending. ACR's own story, set in Calder City; no
+factions and no part unlocks.
+
+**Now.** See docs/CAMPAIGN.md.
+- Ten chapters on our own mission files (C3, C1, C7, C26, C2, C5, C28, C34, C4, C35), all on Master of Arena maps.
+  Text and order: `src/gen1/acr_gen1_story.c`. Each briefing gets the story's pages in front of the mission's own.
+- New last folder in MISSIONS (older key scripts keep their rows): the cleared chapters and the open one, later ones
+  as `???`. A chapter can't be flown (its disc missing): X skips it.
+- A mail after each chapter, in a new last MAIL folder ARMORED CORE [R]; the prologue mail is there from the start.
+- After the last chapter's report: four ending pages, then a one-time 100,000 C bonus and an epilogue mail.
+- Saves: `story_cleared`, `story_done`, `story_read` in `[missions]` (older saves read as a fresh story).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves made since keep three `story_*` lines,
+which older builds ignore.
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
