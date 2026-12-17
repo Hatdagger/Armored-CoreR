@@ -31,6 +31,8 @@ must be signed in to GitHub to download them.
 1. Import Master of Arena first, as in the normal app.
 2. **SYSTEM > SETTINGS > RE-IMPORT DISC** and pick your Armored Core 2 disc image.
 3. Wait for it to finish. The AC2 import is large (the shop alone is about 110 MB).
+4. Optional: RE-IMPORT DISC again with an Armored Core 2: Another Age disc. It adds AA's 23 new parts to the Gen 2
+   shop, marked "(AA)" after AC2's parts, says "ANOTHER AGE'S NEW PARTS IMPORTED" and closes the game.
 
 **Re-import AC2 after every new Gen 2 build.** Most Gen 2 work (HUD, extensions, arena Ravens, stage collision, AC2
 VS stages, emblems) is written by the importer, so an old import hides it.
@@ -81,12 +83,19 @@ fought again. Damage and heat use AC2's arena rates (x3.6 damage, x2.6 heat). Yo
 GEN 2 PILOT is YOUR AC), an AC that fails AC2's fitting check can't sortie, and prizes go to the Gen 2 garage
 credits.
 
-### Split-screen VERSUS (PR #438)
+### Split-screen VERSUS
 
 **Where:** MULTIPLAYER > SPLIT SCREEN. **Do:** each player builds an AC in their own GARAGE > GEN 2 GARAGE and checks
 its AC DATA page says VERSUS AC: GEN 2; then VERSUS on one screen, READY on the other. **Expect:** 14 AC2 VS stages
 (AC2 VS MAP 1-6 and AC2 VS ARENA 1-8, our names); on VS MAP 1 you drop in from high up. Gen 2 against Gen 1 is meant
 to be lopsided.
+
+### Online VERSUS
+
+**Where:** MULTIPLAYER > NETWORK, as for a Gen 1 online match. **Do:** each player sets GEN 2 GARAGE > AC DATA >
+VERSUS AC to GEN 2. Both devices need the same Armored Core 2 import and the same Master of Arena import, and both
+must run Gen 2 builds of the same version. **Expect:** AC2 movement, weapons and HUD for each Gen 2 player; the AC2 VS
+stages are in the online stage list. If the imports differ, the game says "THE TWO PCS BUILD DIFFERENT GEN 2 ACS".
 
 ### Extensions (PR #449)
 
@@ -96,7 +105,7 @@ The HUD shows the extension at the bottom right.
 
 ## 5. Known gaps
 
-- Online versus doesn't take Gen 2 ACs. No 3D preview in the Gen 2 garage. Extension fitting (TP) isn't checked.
+- No 3D preview in the Gen 2 garage. Extension fitting (TP) isn't checked.
 - Extension pods open instantly and sit in a best-guess spot; boosters have no flame or sound yet.
 - In split screen, player 2's AC name on the HUD is blank.
 - AC2 ladder standings save with the Gen 1 arena save; credits with the Gen 2 garage save.
