@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Title screen showed PILOT CAREER (two screens with one number)
+
+**Why.** Found in the headless smoke run of main after the evening's merges. The title screen (PR 442) and PILOT
+CAREER (PR 452) were written apart and both took screen number 35 in `src/platform/sdl3/main.c`. Each PR built and
+passed on its own; together, once the intro movie ended (or with TITLE ONLY), the game drew the PILOT CAREER page
+in place of the title, and opening PILOT CAREER from the hub ran the title screen's code too.
+
+**Now.** `MODE_TITLE` is 37 (PILOT CAREER keeps 35, REPLAYS 36). A compile-time check beside `MODE_REPLAYS` stops
+the build if these numbers collide again. Nothing is saved under these numbers, so saves and settings are untouched.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
+unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
+
 ## 2026-12-17: Warning lights on tall structures (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the map ambience slice.
