@@ -107,6 +107,10 @@ static void set_state(acr_gen2_ac *ac, int state)
 static void turn(acr_gen2_ac *ac, const acr_gen2_input *in, float accel, float max)
 {
     float v = ac->yaw_speed;
+    if (in->turn_amount && in->turn_amount < 127) {   /* ACR's analog turn: a smaller cap */
+        const float a = (float)in->turn_amount / 127.0f;
+        max = MUL(max, MUL(a, g2_sqrt(a)));
+    }
     if (in->turn > 0) v = ADD(v, accel);
     else if (in->turn < 0) v = SUB(v, accel);
     else if (0.0f < v) v = accel < v ? SUB(v, accel) : 0.0f;
@@ -801,25 +805,40 @@ static void energy(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_inpu
     }
 }
 
-/* ---- overboost switch (0x141df8) ---- */
+/* ---- overboost switch (task 0x141b20, phases 0x141d68 / 0x141df8 / 0x1421d8 / 0x1421e8) ---- */
 
+/* 0x13df30: out of the overboost, on the ground (within 0.001) into the
+ * slide, else into the air; then the core closes. */
 static void end_overboost(acr_gen2_ac *ac, float ground_y)
 {
-    set_state(ac, ac->y < ground_y ? ACR_GEN2_ST_AIR : ACR_GEN2_ST_BRAKE);
+    if (ac->state == ACR_GEN2_ST_OVERBOOST)
+        set_state(ac, ground_y < ADD(ac->y, 0.001f) ? ACR_GEN2_ST_BRAKE : ACR_GEN2_ST_AIR);
+    ac->ob_charge = 0;
+    ac->ob_close = ACR_GEN2_OB_CLOSE_FRAMES;
 }
 
 static void overboost_switch(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_input *in, float ground_y)
 {
-    if (in->overboost) {
-        if (ac->state == ACR_GEN2_ST_OVERBOOST) end_overboost(ac, ground_y);
-        else ac->ob_charge = ac->ob_charge ? 0 : 1;
-    }
-    if (!ac->ob_charge) return;
-    if (ac->charging || ac->energy < s->oboost_1stsub || ac->state == ACR_GEN2_ST_HARD_LAND) {
-        ac->ob_charge = 0;
+    if (ac->ob_close > 0) {          /* phase 4: the core closing; the button does nothing */
+        ac->ob_close--;
         return;
     }
-    if (++ac->ob_charge > ACR_GEN2_OB_CHARGE_FRAMES) {
+    if (ac->state == ACR_GEN2_ST_OVERBOOST) {   /* phase 3: a press puts it out */
+        if (in->overboost) end_overboost(ac, ground_y);
+        return;
+    }
+    if (!ac->ob_charge) {            /* phase 0: only a press starts one (charging or not) */
+        if (!in->overboost) return;
+        ac->ob_charge = 1;
+        return;
+    }
+    if (++ac->ob_charge <= ACR_GEN2_OB_OPEN_FRAMES + 1) return;   /* phase 1: the core opening */
+    /* phase 2: called off when charging or short of the ignition cost */
+    if (ac->charging || ac->energy < s->oboost_1stsub) {
+        end_overboost(ac, ground_y);
+        return;
+    }
+    if (ac->ob_charge >= ACR_GEN2_OB_IGNITE_FRAMES) {
         ac->ob_charge = 0;
         spend(ac, s->oboost_1stsub);
         set_state(ac, ACR_GEN2_ST_OVERBOOST);

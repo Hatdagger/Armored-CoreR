@@ -83,4 +83,16 @@ long gen2_garage_credits(void);
  * it; starts the Gen 2 garage if there is none yet. Returns what was added. */
 long gen2_garage_pay(long credits);
 
+/* [Gen2] B5, online versus (2026-12-17). The AC a player flies online: their
+ * GEN 2 GARAGE AC when VERSUS AC says GEN 2 (as split screen), the parts
+ * it was last built with and its name (1), else 0 (a Gen 1 AC). */
+int gen2_garage_net_mine(int player, acr_gen2_garage_ac *out);
+/* Builds an AC from its parts into gen2/net-ac-<who>/ (who 0-2; built again
+ * only when the parts change), under one name on every PC so that the same
+ * parts give the same files. NULL if it can't be built (no AC2 import). */
+const char *gen2_garage_net_build(int who, const acr_gen2_garage_ac *ac);
+/* A check of the built AC's build.toml and gait.toml (never 0): two PCs
+ * with the same AC2 import build the same AC from the same parts. */
+uint32_t gen2_garage_ac_check(const char *dir);
+
 #endif

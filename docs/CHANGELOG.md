@@ -43,6 +43,18 @@ SLUS_200.14's own draw code (run in an emulator) and its pictures from the disc.
 
 **Way back.** Revert this change (`battle_hud_gen2.c`, the `gen2` HUD fields, `export_hud`, the motion 61 read,
 `gen2_ac_shield`).
+## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
+
+**Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
+
+**Now.** acr-import reads AC2's effect pictures (disc file 1), effect models (file 2) and effect table (file 10)
+into `gen2/ac2/fx/`. With ACR_GEN2, a Gen 2 AC's guns, energy rifles and bazookas show AC2's own muzzle
+flashes, tracers / bolts / rocket bodies, and hits (explosions, energy rings, sparks). Missiles, boost flames,
+blades and a destroyed AC keep Gen 1's looks for now. docs/research/gen2-effects.md.
+
+**Way back.** Without an AC2 re-import (no `gen2/ac2/fx/fx.txt`) or without ACR_GEN2 nothing changes. To take
+it out: revert the PR (`fx_gen2.{h,c}`, the `g2` lines in fx.c, `acr_fx_ac2.{h,c}` and `export_fx` in
+acr_models_ac2.c).
 
 ## 2026-12-17: [Gen2] AC2 back units on their own sides, and AC2's own motion choice and blends
 
@@ -110,6 +122,22 @@ Saves written by this build load in older builds (same file, same format); a lef
 For the build queue alone, delete the `concurrency:` block. For the relay alone, revert `relay/worker.js` and
 `relay/test.mjs` (the Relay deploy workflow puts it live again).
 
+## 2026-12-17: [Gen2] AC2 ARENA screens in Armored Core 2's look
+
+**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 11: AC2's arena presentation, matching AC2's layout
+and text from the disc).
+
+**Now.** In ACR_GEN2 builds the AC2 ARENA's ranking board, Raven profile, challenge window and result screen are
+drawn as Armored Core 2 lays them out (read from SLUS_200.14: docs/research/gen2-arena-screens.md): teal boxes and
+titled windows at AC2's places and colours, opening from their centre, the board's rows one after another, an
+orange focus; AC NAME / PILOT NAME windows, the pilot's words in pages beside the emblem, BATTLEFIELD and MESSAGE
+"Challenge opponent?", "Credits acquired." in the ARENA REPORT. ACR's button hints stay under them; the VS screen
+is unchanged. acr-import now keeps the words' layout (leading spaces, a bare line break), so the profile wants
+RE-IMPORT DISC for AC2. Other ladders are untouched (`arena_ac2_screens.inc`, called from `arena_draw`).
+
+**Way back.** Delete the `if (ACR_GEN2 && A.v.arena == ACR_GEN1_ARENA_AC2)` block at the top of `arena_draw`: the
+AC2 ARENA goes back to ACR's screens. The importer change only adds spaces and line breaks to `about`.
+
 ## 2026-12-17: Mission replays: fights with enemy units save and replay exactly
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on saved replays
@@ -143,6 +171,23 @@ the build if these numbers collide again. Nothing is saved under these numbers, 
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
 unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
+## 2026-12-17: [Gen2] Player feel pass: overboost timing, weapon switching, view tilt (Phase B step B6)
+
+**Why.** Phase B step B6 (owner approved the queued task list, 2026-12-17): compare flying your own AC2 AC with AC2's
+code. Three controls followed Gen 1's or a guess instead of AC2's.
+
+**Now.** Only for AC2 bodies (`ACR_GEN2` builds; Gen 1 ACs unchanged):
+- Overboost: the core opens first (10 frames), then 90 frames of charge; a second press while charging does nothing;
+  after one ends the button does nothing for 60 frames while the core closes; a hard landing no longer calls a
+  charge off.
+- Weapon switching: at once, mid-reload too; each weapon keeps its own reload while put away (also Gen 2
+  opponents).
+- View tilt (LOOK UP / DOWN) for your AC2 AC: AC2's speed-up and slow-down, 67.5 degree limit, both buttons level it.
+Checklist and code addresses: docs/research/gen2-feel-pass.md "Phase B".
+
+**Way back.** Revert the PR (`overboost_switch` in acr_gen2_move.c, the `f->gen2` switch block in
+acr_gen1_battle.c, `acr_gen2_link_look` and its call in main.c). No save or import change.
+
 ## 2026-12-17: Rain and steam vents (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Third part of the map ambience slice.
@@ -160,6 +205,30 @@ and the two stages' switch), one `weather_draw` line in `main.c`, `CMakeLists.tx
 the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `weather_rain` (`weather.c`); ash and
 spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
 No file changes.
+
+## 2026-12-17: [Gen2] Sync with main: AC2 ACs get boost flames, HEAT HAZE and analog turning
+
+**Why.** Gen 2 roadmap item 18 (owner approved, 2026-12-17): check what main merged since 2026-12-03 against the
+Gen 2 code. Two shared features didn't reach AC2 ACs (`ACR_GEN2` builds only; review in
+docs/research/gen2-main-sync.md):
+- HEAT HAZE (#373) and the boost flames need the effects rig (`fx.c` `g_rig_ok`), which only the Gen 1 model
+  draw set. An AC2 AC (your GEN 2 PILOT AC, the Gen 2 opponent, AC2 arena Ravens) returned before it, so it
+  boosted with no flame glow and no shimmer, and its blade beam went on a stand-in spot.
+- Mouse aim (#360) and Dual Analog's right stick send how far to turn (`stick_rx`), but the Gen 2 link kept only
+  the direction: any mouse movement turned an AC2 AC at full speed.
+
+**Now.**
+- `gen2_ac.c` tags each primitive by its part (acr-import's node names `booster_`, `core_`, `arms_`) and, while
+  drawing, boxes the booster, the core and the left arm; `gen2_ac_rig` gives one or two nozzles at the
+  booster's back (the core's back without a booster) and the left arm's shoulder and hand. `main.c`
+  `gen2_fx_rig` hands that to `fx_set_rig` after each AC2 draw. Flame / beam colours stay the default
+  orange / blue (AC2's own not read yet).
+- `acr_gen2_input.turn_amount` (`acr_gen2_link_input` from `stick_rx`, not SP-MODERN): 1-126 caps the AC2 turn
+  speed at (amount / 127)^1.5 of the legs' own, Gen 1's Dual Analog curve. D-pad, keys and a full push are
+  127 = AC2's buttons, unchanged. Test: tests/test_gen2_link.c.
+
+**Way back.** Revert this change. For the turning alone: drop the `turn_amount` lines in `acr_gen2_link_input`.
+For the effects alone: remove the two `gen2_fx_rig` calls in `main.c`.
 
 ## 2026-12-17: Unit tactics for our mission AI (cover, flanking, falling back, focus fire, calls for help)
 
@@ -861,7 +930,6 @@ spaced screenshots. docs/TITLE.md.
 `title_screen` in settings.toml, which older builds simply ignore).
 
 
-
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
 
 **Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
@@ -970,6 +1038,28 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+## 2026-12-17: [Gen2] Online VERSUS with Gen 2 ACs (Phase B step B5)
+
+**Why.** Gen 2 Phase B, step B5: the two players of an online match fight with their Armored Core 2 ACs, as split
+screen VERSUS (B4) does on one machine. Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged, apart from the hooks below doing nothing):
+- Linked with MULTIPLAYER (NETWORK), a VERSUS puts each player whose GEN 2 GARAGE > AC DATA > VERSUS AC says GEN 2
+  in that Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD, R3 (or F12) OVER BOOST, AC2's VS rates.
+  The other PC builds the same AC from its parts (hub build message 'B' carries a `net_gen2` at its end; built in
+  `gen2/net-ac-<n>/`) and compares a check of build.toml + gait.toml; if the two AC2 imports differ the fight is
+  called off with a message. AC2's VS stages (1170-1183) can be picked online now (`net_stage_check` looks in
+  `gen2/ac2/stages/`).
+- The AC2 bodies run inside the rollback match, so corrections and the desync check cover them: new
+  `acr_gen1_match_rules.ext` (hooks around every battle step, state in `acr_gen1_match.ext_state`, NULL = as before)
+  and `src/gen2/acr_gen2_vs.{h,c}` (main.c's offline pilot step, for fighters 0 and 1). `acr_gen2_link` is built
+  with `-ffp-contract=off` (`/fp:precise`) so an ARM handheld and an x64 PC compute the same floats.
+- OVER BOOST is pad bit 18 (`acr_gen1_input.overboost`, a press). Gen 2 builds use link protocol 9.
+- tests/test_gen2_vs.c: snapshots replay the AC2 bodies exactly; Gen 2 vs Gen 2 and Gen 2 vs Gen 1 over LAN, 40 ms
+  2% loss and 90 ms 5% loss end identical on both sides and to a plain run.
+
+**Way back.** Revert this change. Gen 1 matches never set `rules.ext`, so their hashes and replays are unchanged.
+
 ## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
 
 **Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on

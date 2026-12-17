@@ -74,6 +74,13 @@ void     gen2_ac_free(gen2_ac *g);
  * Gen 1 AC (`scale` = ACR_GEN1_MODEL_SCALE). `flash`: hit blink. */
 void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale, int flash,
                   const acr_lighting *light);
+/* [Gen2] Where the last gen2_ac_draw put the booster's flames (1-2
+ * nozzles, 0 for an AC with neither booster nor core) and the left arm
+ * (root = shoulder, tip = hand), in world units: the shared effects' rig
+ * (fx_set_rig), so boost flames, HEAT HAZE and the blade's beam follow an
+ * AC2 AC as they follow a Gen 1 one. 0 before its first draw, 1 with no
+ * left arm found (root / tip unset), 2 with both. */
+int gen2_ac_rig(const gen2_ac *g, float nozzle[2][3], int *nozzles, float root[3], float tip[3]);
 /* Plays a clip by name prefix ("47" or "47_idle_loop"), overriding the
  * automatic pick until called with NULL. 1 if found. */
 int  gen2_ac_force_clip(gen2_ac *g, const char *prefix);
