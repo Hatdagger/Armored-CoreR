@@ -43,6 +43,7 @@
 
 #include "acr_gen1_garage.h"
 #include "acr_gen1_moa_flow.h"
+#include "acr_gen1_story.h"
 
 struct acr_gen1_fighter;
 
@@ -95,6 +96,12 @@ typedef struct acr_gen1_mission_info {
     uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
     uint8_t  battle_intro;                    /* our mission files' camera intro: ACR_GEN1_INTRO_* (mission_intro.h), 0 none */
     int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
+    /* Mission grades (2026-12-17, docs/missions/GRADES.md): the file's `par`
+     * time in seconds (0: figured from the enemy count) and its hidden bonus
+     * objectives (`hidden`; none in the file: two picked from its id). */
+    int16_t  par_s;
+    uint8_t  hiddens;
+    struct acr_gen1_hidden { uint8_t kind; int32_t value; } hidden[3];
     /* Our mission files' `needs` (acr_gen1_custom.h): missions that must be
      * cleared on this save before this one opens (acr_gen1_mission_locked). */
     uint8_t  needs;
@@ -215,7 +222,10 @@ typedef struct acr_gen1_mission_record {
     char     id[ACR_GEN1_MISSION_RECORD_MAX][ACR_GEN1_MISSION_ID];
     uint8_t  flags[ACR_GEN1_MISSION_RECORD_MAX];   /* ACR_GEN1_MISSION_*_BIT */
     acr_gen1_moa_story moa;                         /* Master of Arena's chapter, points, mail, end */
+    acr_gen1_story_progress story;                  /* the Calder City story (acr_gen1_story.h) */
     uint8_t  before_story;                          /* read from a save with no story in it (not saved): acr_gen1_moa_adopt */
+    uint8_t  grade[ACR_GEN1_MISSION_RECORD_MAX];    /* best grade (ACR_GEN1_GRADE_*; 0 none yet), save key `grades` */
+    uint8_t  found[ACR_GEN1_MISSION_RECORD_MAX];    /* hidden bonus objectives ever met: bit k = hidden[k] */
 } acr_gen1_mission_record;
 
 /* A sortie of mission `id` ended. */
@@ -269,6 +279,66 @@ typedef struct acr_gen1_moa_mail {
 /* Reads the import's mail-moa.toml into the triggers of `t` and the texts.
  * Unused slots get kind 255. Returns how many mails were read. */
 int acr_gen1_moa_mail_read(const char *toml, acr_gen1_moa_tables *t, acr_gen1_moa_mail mail[ACR_GEN1_MOA_MAILS]);
+
+/* ---- mission grades and hidden bonus objectives (2026-12-17) ----
+ * Our own mission files only (not the disc's, not the training). A cleared
+ * sortie is scored 0-100 and graded S, A, B, C or D (a failure has no
+ * grade):
+ *   AP left            35 x AP left / AP max
+ *   time               25 within par, falling to 0 at 3 x par
+ *   enemies downed     15 x downed / enemies (15 when there are none)
+ *   ammunition         10 when the ammo bill is 0, 0 at half the reward
+ *   hidden objectives  15 x met / hidden
+ * S 88+, A 74+, B 58+, C 40+, D below. Pay on top of the reward (the
+ * report's special addition): S +30%, A +15%, B +5% of the reward, and
+ * +5% (at least 500 C) for every hidden objective met. The best grade and
+ * the objectives ever met are kept per mission in the save. */
+enum { ACR_GEN1_GRADE_NONE, ACR_GEN1_GRADE_D, ACR_GEN1_GRADE_C, ACR_GEN1_GRADE_B, ACR_GEN1_GRADE_A, ACR_GEN1_GRADE_S };
+/* Hidden objective kinds (mission file `hidden = ["ap 80", "time 150", ...]`). */
+enum { ACR_GEN1_HID_AP = 1,      /* "ap N": clear with N% AP or more */
+       ACR_GEN1_HID_TIME,        /* "time N": clear within N seconds (0: within par) */
+       ACR_GEN1_HID_SWEEP,       /* "sweep": down every enemy */
+       ACR_GEN1_HID_AMMO,        /* "ammo N": ammo bill of N C or less (0: a tenth of the reward) */
+       ACR_GEN1_HID_KILLS,       /* "kills N": down N enemies yourself */
+       ACR_GEN1_HID_FLAWLESS,    /* "flawless": clear without losing any AP */
+       ACR_GEN1_HID_KINDS };
+typedef struct acr_gen1_hidden acr_gen1_hidden;
+typedef struct acr_gen1_grade_in {
+    int success;
+    int32_t ap_left, ap_max;
+    int32_t secs;              /* how long the sortie took */
+    int32_t enemies, downed;   /* enemy units and ACs that showed up / were downed (by anyone) */
+    int32_t kills;             /* downed by the player's side */
+    int32_t ammo, reward;      /* the ammo bill, the mission's reward */
+} acr_gen1_grade_in;
+typedef struct acr_gen1_grade_out {
+    uint8_t grade;             /* ACR_GEN1_GRADE_* */
+    int16_t score;             /* 0..100 */
+    int16_t part[5];           /* AP, time, enemies, ammo, hidden: the points of each */
+    int32_t par;               /* the par time used, seconds */
+    uint8_t met;               /* bit k: hidden[k] met */
+    uint8_t met_count;
+    int32_t pay_grade, pay_hidden;   /* the extra pay */
+} acr_gen1_grade_out;
+/* A string "ap 80" / "sweep" ... into h; 0 when it isn't one. */
+int acr_gen1_hidden_parse(const char *s, acr_gen1_hidden *h);
+/* The two hidden objectives for a mission file with none of its own (by its id). */
+int acr_gen1_hidden_default(const char *id, acr_gen1_hidden h[3]);
+/* The par time: the file's (seconds, > 0), else 60 + 12 per enemy, kept
+ * within 90 .. 420 and under the mission's time limit (ms, 0 none). */
+int32_t acr_gen1_grade_par(int par_s, int enemies, int32_t time_limit_ms);
+/* Its name ("IRON HIDE") and what it asks, for the screens ("CLEAR WITH 80% AP OR MORE"). */
+const char *acr_gen1_hidden_name(const acr_gen1_hidden *h);
+void acr_gen1_hidden_text(const acr_gen1_hidden *h, int32_t par, int32_t reward, char *out, size_t cap);
+/* Grades a sortie of mission m. */
+void acr_gen1_mission_grade(const acr_gen1_mission_info *m, const acr_gen1_grade_in *in, acr_gen1_grade_out *out);
+/* "S".."D", "-" none. */
+const char *acr_gen1_grade_letter(int grade);
+/* Books a graded sortie: keeps the best grade and adds the objectives met.
+ * Returns 1 when the grade is a new best. */
+int acr_gen1_mission_grade_book(acr_gen1_mission_record *rec, const char *id, int grade, unsigned met);
+/* The best grade on this record (0 none) and the objectives ever met. */
+int acr_gen1_mission_best(const acr_gen1_mission_record *rec, const char *id, unsigned *found);
 
 /* The save file's [missions] section (appended to acr_gen1_save_write's
  * text; acr_gen1_save_read skips it). Returns the length it needs. */

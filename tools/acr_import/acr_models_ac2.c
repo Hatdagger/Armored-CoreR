@@ -113,11 +113,15 @@ static uint32_t decode(const uint8_t *data, size_t bytes, int local, float scale
                 continue;
             }
             /* VIF UNPACK V4-32: a GIF tag (NLOOP vertices, triangle strip),
-             * then per vertex position, normal, UV, colour (one qword each). */
-            if (cmd == 0x6C && num >= 5 && (num - 1) % 4 == 0 && o + 4 + 16u * num <= bytes &&
-                (le32(data + o + 4) & 0x7FFF) * 4 + 1 == num) {
-                const uint32_t verts = (num - 1) / 4;
-                const uint8_t *v0 = data + o + 4 + 16;
+             * then per vertex position, normal, UV, colour (one qword each).
+             * [Gen2] Another Age (2026-12-17) puts a second GIF tag with the
+             * same NLOOP after the first: 2 + 4 x NLOOP qwords. */
+            const uint32_t nloop_ = cmd == 0x6C && o + 4 + 32 <= bytes ? le32(data + o + 4) & 0x7FFF : 0;
+            const uint32_t tags_ = !nloop_ ? 0 : nloop_ * 4 + 1 == num ? 1
+                                 : nloop_ * 4 + 2 == num && (le32(data + o + 4 + 16) & 0x7FFF) == nloop_ ? 2 : 0;
+            if (cmd == 0x6C && num >= 5 && tags_ && o + 4 + 16u * num <= bytes) {
+                const uint32_t verts = nloop_;
+                const uint8_t *v0 = data + o + 4 + 16u * tags_;
                 const int marker = tex0 == 0 && verts == 3;
                 for (uint32_t k = 0; k + 2 < verts; ++k) {
                     acr_ac2_tri t;
@@ -239,6 +243,54 @@ typedef struct ac2_src {
     uint32_t start[AC2_MAX_IDS], len[AC2_MAX_IDS];   /* corrected start and length, sectors (len 0: none) */
     const char *dir;                                 /* split folder, or NULL */
 } ac2_src;
+
+/* [Gen2] Another Age's new parts (2026-12-17). acr-import keeps them beside
+ * Armored Core 2's in gen2/ac2/src/G (AC2 has no G block) under ids of their
+ * own: shop packages AA_F0.., models AA_B0.., and AA's weapon table (file 10,
+ * moved to AC2's layout) as AA_F10. src/aa-parts.txt maps them; while it is
+ * loaded (aa_load) every lookup below that goes by an AC2 id also knows them.
+ * docs/research/gen2-another-age.md. */
+#define AA_F0  4000
+#define AA_B0  4048
+#define AA_F10 4095
+#define AA_MAX 47
+typedef struct aa_part {
+    uint16_t f, f2;      /* its package; a back unit's right-side (set 2) package, else 0 */
+    uint16_t b, b2;      /* its model; a back unit's right-side model, else 0 */
+    int16_t gen1;        /* its Gen 1 part (hand / back / blade game index), -1 none */
+    int8_t legs;         /* legs: the motion set's legs group, else -1 */
+    uint8_t blade;       /* a laser blade */
+} aa_part;
+static aa_part g_aa[AA_MAX];
+static int g_naa;
+static const aa_part *aa_by_f(uint32_t f) {
+    for (int i = 0; f && i < g_naa; ++i) if (g_aa[i].f == f || g_aa[i].f2 == f) return &g_aa[i];
+    return NULL;
+}
+static const aa_part *aa_by_b(uint32_t b) {
+    for (int i = 0; b && i < g_naa; ++i) if (g_aa[i].b == b || g_aa[i].b2 == b) return &g_aa[i];
+    return NULL;
+}
+static uint32_t b_of(uint32_t f);   /* the B model of a shop package (below) */
+/* Reads <src_dir>/aa-parts.txt (none: no Another Age parts). */
+static void aa_load(const char *src_dir) {
+    g_naa = 0;
+    char path[AC2_PATH];
+    snprintf(path, sizeof path, "%s/aa-parts.txt", src_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[256];
+    while (g_naa < AA_MAX && fgets(line, sizeof line, f)) {
+        unsigned fv, f2, b, b2, blade;
+        int gen1, legs;
+        if (line[0] == '#' || sscanf(line, "%u %u %u %u %d %d %u", &fv, &f2, &b, &b2, &gen1, &legs, &blade) != 7) continue;
+        if (fv < AA_F0 || fv >= AA_B0) continue;
+        aa_part *a = &g_aa[g_naa++];
+        a->f = (uint16_t)fv; a->f2 = (uint16_t)f2; a->b = (uint16_t)b; a->b2 = (uint16_t)b2;
+        a->gen1 = (int16_t)gen1; a->legs = (int8_t)legs; a->blade = (uint8_t)(blade != 0);
+    }
+    fclose(f);
+}
 
 typedef struct find_ctx { const char *want; uint32_t lba, bytes; int found; } find_ctx;
 static int find_visit(void *ctx, const char *path, uint32_t lba, uint32_t bytes, int is_dir) {
@@ -447,6 +499,8 @@ typedef struct ac2_part {
 static int part_load(ac2_src *a, uint32_t id, const char *kind, ac2_part *p) {
     memset(p, 0, sizeof *p);
     p->id = id; p->kind = kind; p->f = f_of(id);
+    const aa_part *aa = aa_by_b(id);   /* [Gen2] Another Age: its package's textures */
+    if (aa) p->f = id == aa->b2 && aa->f2 ? aa->f2 : aa->f;
     p->data = src_read(a, id, &p->bytes);
     if (!p->data || !is_header(p->data, p->bytes)) { free(p->data); p->data = NULL; return 0; }
     if (p->f) {
@@ -926,6 +980,7 @@ static const struct { const char *type, *look; } k_gen2_look[] = {
     { "SHOT GUN", "WG-RF35" }, { "PULSE RIFLE", "WG-XP1000" }, { "LASER RIFLE", "WG-1-KARASAWA" },
     { "ENERGY MACHINGUN", "WG-MG500/E" }, { "PLASMA RIFLE", "WG-XC4" }, { "HAND GRENADE", "WG-PB26" },
     { "HAND ROCKET", "WG-B2120" }, { "FLAMETHROWER", "WG-FG99" },
+    { "HAND MISSILE", "WG-B2120" },   /* [Gen2] Another Age's EWG-HM-04: a stand-in */
 };
 static const char *gen2_look_of(const char *type) {
     for (size_t i = 0; i < sizeof k_gen2_look / sizeof k_gen2_look[0]; ++i)
@@ -1204,12 +1259,16 @@ static const struct { const char *type, *as; } k_gen2_back_as[] = {
     { "ECM ROCKET", "WR-RS7" }, { "CHAIN GUN", "WC-CN35" }, { "LASER CANNON", "WC-01QL" },
     { "GRENADE LAUNCHER", "WC-GN230" }, { "PLASMA CANNON", "WC-XC8000" }, { "LINEAR GUN", "WC-LN350" },
     { "PULSE CANNON", "WC-XP4000" },
+    /* [Gen2] Another Age's new kinds (stand-ins, as the others) */
+    { "NAPALM MISSILE", "WM-S40/1" }, { "GROUND TORPEDO", "WM-S40/1" }, { "MIDDLE ROCKET", "WR-M50" },
 };
 
 /* The B model of a blade's package: the five blades (F 3730-3734) are
  * B 561-565, k-th to k-th (the shields, F 3735-3738, are 566-569; ELS-2772
  * and ELS-3443 share one model). */
 static uint32_t blade_b_of(uint32_t f) {
+    const aa_part *aa = aa_by_f(f);
+    if (aa) return aa->blade ? aa->b : 0;
     return f >= GEN2_BLADE_FIRST_F && f < GEN2_BLADE_FIRST_F + GEN2_BLADE_COUNT ? 561 + (f - GEN2_BLADE_FIRST_F) : 0;
 }
 
@@ -1231,8 +1290,14 @@ static int back_is_cannon(ac2_src *a, uint32_t f_id) {
     return yes;
 }
 
-static int gen2_back_index(uint32_t f) { return GEN2_BACK_INDEX0 + (int)(f - GEN2_BACK_FIRST_F); }
-static int gen2_blade_index(uint32_t f) { return GEN2_BLADE_INDEX0 + (int)(f - GEN2_BLADE_FIRST_F); }
+static int gen2_back_index(uint32_t f) {
+    const aa_part *aa = aa_by_f(f);
+    return aa ? aa->gen1 : GEN2_BACK_INDEX0 + (int)(f - GEN2_BACK_FIRST_F);
+}
+static int gen2_blade_index(uint32_t f) {
+    const aa_part *aa = aa_by_f(f);
+    return aa ? aa->gen1 : GEN2_BLADE_INDEX0 + (int)(f - GEN2_BLADE_FIRST_F);
+}
 
 static FILE *open_gen2_part(const char *out_dir, const char *cat, int index, const char *name) {
     char dir[AC2_PATH], path[AC2_PATH], slug[40];
@@ -1328,7 +1393,7 @@ static int export_back_weapon(ac2_src *a, uint32_t f_id, const uint8_t *f10, siz
     fprintf(f, "\n[gen2]\ngen2_ammo_heat = %u\ngen2_reload    = %u\ngen2_weapon_row = %u\ngen2_shop_file = %u\n"
                "gen2_model_file = %u\n",
             heat, reload, row, (unsigned)f_id,
-            (unsigned)(arm ? 365 + (f_id - GEN2_WARMS_FIRST_F) : 601 + (f_id - GEN2_BACK_FIRST_F)));
+            (unsigned)(arm ? 365 + (f_id - GEN2_WARMS_FIRST_F) : b_of(f_id)));
     fprintf(f, "gen2_lock_class = %u   # weapon row +8: the FCS class it locks with\n"
                "gen2_max_locks = %u    # row +0xA (0: no lock, as rockets)\ngen2_lock_time = %u    # row +0xB, %% of the class time\n",
             (unsigned)w[8], (unsigned)w[10], (unsigned)w[11]);
@@ -1400,12 +1465,15 @@ static const int8_t k_legs_grp[31] = { 1, 1, 1, 1, 1, 2, 2, 2, 0, 0, 0, 4, 4, 4,
                                        6, 6, 6, 6, 6, 7, 7, 7, 7, 7 };                     /* 3460- */
 
 static int legs_group_of(uint32_t legs_f) {
+    const aa_part *aa = aa_by_f(legs_f);
+    if (aa) return aa->legs;
     return legs_f >= 3460 && legs_f <= 3490 ? k_legs_grp[legs_f - 3460] : -1;
 }
 
 static int motion_set(uint32_t core_f, uint32_t arms_f, uint32_t legs_f, int *legs_grp) {
-    if (core_f < 3420 || core_f > 3425 || arms_f < 3430 || arms_f > 3452 || legs_f < 3460 || legs_f > 3490) return 0;
-    *legs_grp = k_legs_grp[legs_f - 3460];
+    const int lg = legs_group_of(legs_f);   /* [Gen2] Another Age's legs too */
+    if (core_f < 3420 || core_f > 3425 || arms_f < 3430 || arms_f > 3452 || lg < 0) return 0;
+    *legs_grp = lg;
     return 421 + 24 * k_core_grp[core_f - 3420] + 8 * k_arms_grp[arms_f - 3430] + *legs_grp;
 }
 
@@ -1466,7 +1534,7 @@ static int clip_keys(const uint8_t *b, size_t n, size_t o, int k, ac2_key *out, 
 typedef struct ac2_fold { int ok, stow, frames; float angle; } ac2_fold;
 static int back_fold_read(ac2_src *a, uint32_t model_b, unsigned deploy, unsigned stow, ac2_fold *out) {
     memset(out, 0, sizeof *out);
-    if (!model_b) return 0;
+    if (!model_b || aa_by_b(model_b)) return 0;   /* [Gen2] Another Age's banks aren't kept: no fold */
     size_t n0 = 0, n1 = 0;
     uint8_t *f0 = src_read(a, model_b + 40, &n0), *f1 = f0 ? src_read(a, model_b + 41, &n1) : NULL;
     if (!f0) return 0;
@@ -1716,6 +1784,8 @@ static const ac2_build_def k_builds[] = {
 
 /* The B block model of shop package f (k_ranges, k-th to k-th), 0 if none. */
 static uint32_t b_of(uint32_t f) {
+    const aa_part *aa = aa_by_f(f);   /* [Gen2] Another Age */
+    if (aa) return f == aa->f2 && aa->b2 ? aa->b2 : aa->b;
     if (f == 3443) return 364;   /* EAN-MHKS: no model of its own (k_ranges) */
     for (size_t r = 0; r < sizeof k_ranges / sizeof k_ranges[0]; ++r)
         if (k_ranges[r].f && f >= k_ranges[r].f && f - k_ranges[r].f <= (uint32_t)(k_ranges[r].last - k_ranges[r].first))
@@ -1729,6 +1799,14 @@ static uint32_t b_of(uint32_t f) {
  * the seven boosters. Nothing on the disc names a booster's model, so they
  * are matched in order, the first model (the plainest) to the starting
  * booster EBT-GE (a best guess, docs/research/gen2-models.md). */
+/* A back unit's right-side model (F 3660 + k's for F 3620 + k; Another Age's
+ * own, or its left one if none was found). */
+static uint32_t back_r_b_of(uint32_t f) {
+    const aa_part *aa = aa_by_f(f);
+    if (aa) return aa->b2 ? aa->b2 : aa->b;
+    return b_of(f - GEN2_BACK_FIRST_F + GEN2_BACK_R_F);
+}
+
 static uint32_t booster_b_of(uint32_t f) {
     static const uint16_t k[7] = { 310, 315, 317, 319, 321, 323, 325 };
     return f >= 3500 && f <= 3506 ? k[f - 3500] : 310;
@@ -1854,7 +1932,8 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                 (unsigned)S[27]);
     }
     fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import), -1 none\nhand_part = %d\n",
-            d->weapon_r ? (int)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)) : -1);
+            !d->weapon_r ? -1 : aa_by_f(d->weapon_r) ? aa_by_f(d->weapon_r)->gen1
+                              : (int)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)));
     fprintf(f, "# Its laser blade and back units as Gen 1 parts (parts/blade|back/gen2-ai); -1 none\n"
                "blade_part = %d\nback_l_part = %d\nback_r_part = %d\n",
             blade_b_of(d->weapon_l) ? gen2_blade_index(d->weapon_l) : -1, d->back_l ? gen2_back_index(d->back_l) : -1,
@@ -1907,7 +1986,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         { d->weapon_l ? blade_b_of(d->weapon_l)
                       : d->more[2] >= 3735 && d->more[2] <= 3738 ? 566u + (d->more[2] - 3735u) : 0u, "weapon-l", "weapon-l" },
         { d->back_l ? b_of(d->back_l) : 0, "back", "back-l" },
-        { d->back_r ? b_of(d->back_r - GEN2_BACK_FIRST_F + GEN2_BACK_R_F) : 0, "back", "back-r" },
+        { d->back_r ? back_r_b_of(d->back_r) : 0, "back", "back-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
     enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8 };
@@ -2183,17 +2262,21 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         ac2_fold fd[2];
         int fold[2] = { 0, 0 };
         {
-            size_t n10 = 0;
-            uint8_t *f10 = src_read(a, 10, &n10);
+            size_t n10ac2 = 0, n10aa = 0;
+            uint8_t *f10ac2 = src_read(a, 10, &n10ac2), *f10aa = g_naa ? src_read(a, AA_F10, &n10aa) : NULL;
             const uint32_t back[2] = { d->back_l, d->back_r };
             for (int side = 0; side < 2; ++side) {
                 memset(&fd[side], 0, sizeof fd[side]);
                 if (!back_is_cannon(a, back[side])) continue;
+                /* [Gen2] Another Age's units: its own weapon table */
+                const uint8_t *f10 = aa_by_f(back[side]) ? f10aa : f10ac2;
+                const size_t n10 = aa_by_f(back[side]) ? n10aa : n10ac2;
                 const size_t wo = AC2_WEAPON_ROWS + 0x80u * w[10 + side][9];
                 const unsigned dep = f10 && wo + 0x80 <= n10 ? f10[wo + 0x12] : 1u, st = f10 && wo + 0x80 <= n10 ? f10[wo + 0x13] : 2u;
                 if (back_fold_read(a, b_ids[10 + side], dep, st, &fd[side])) fold[side] = (int)b_ids[10 + side];
             }
-            free(f10);
+            free(f10ac2);
+            free(f10aa);
         }
         ac2_fcs fcs;
         if (d->fcs) fcs_read(a, d->fcs, &fcs); else memset(&fcs, 0, sizeof fcs);
@@ -2379,9 +2462,11 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
     ac2_part *p = calloc(12, sizeof *p);
     if (!a || !tri || !p) { free(a); free(tri); free(p); set_err(err, err_size, "out of memory", NULL); return 0; }
     a->dir = src_dir;
+    aa_load(src_dir);   /* [Gen2] Another Age's parts, if imported */
     /* The left arm: a laser blade is fitted as one, a shield is drawn and
      * counted (as the arena Ravens: export_ravens). */
-    const int blade = c->arm_l >= GEN2_BLADE_FIRST_F && c->arm_l < GEN2_BLADE_FIRST_F + GEN2_BLADE_COUNT;
+    const int blade = (c->arm_l >= GEN2_BLADE_FIRST_F && c->arm_l < GEN2_BLADE_FIRST_F + GEN2_BLADE_COUNT) ||
+                      (aa_by_f(c->arm_l) && aa_by_f(c->arm_l)->blade);
     const ac2_build_def def = {
         "garage", c->name ? c->name : "GEN 2 GARAGE AC",
         c->head, c->core, c->arms, c->legs, c->booster, c->fcs, c->generator, c->radiator, c->arm_r,
@@ -2458,6 +2543,7 @@ static int export_emblems(ac2_src *a, const char *out_dir) {
 
 static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
     if (parts) *parts = 0;
+    g_naa = 0;   /* AC2's own ids only */
     acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
     ac2_part *p = calloc(12, sizeof *p);
     if (!tri || !p) { free(tri); free(p); set_err(err, err_size, "out of memory", NULL); return 0; }
@@ -2513,6 +2599,654 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     free(p);
     if (ok) export_stages(a, out_dir);   /* [Gen2] the arena's stages (roadmap step 1) */
     if (ok) export_fx(a, out_dir);       /* [Gen2] weapon and hit effects */
+    return ok;
+}
+
+/* ==== [Gen2] Another Age's new parts (2026-12-17) ====
+ * Armored Core 2: Another Age (USA, SLUS_202.49, AC25DATA.BIN) sells 26 parts
+ * Armored Core 2 doesn't (docs/research/gen2-aa-diff.md). AC2 stays the Gen 2
+ * base (the project's rule): only those new parts are taken, with Another
+ * Age's own records, models and weapon rows, and added to the Gen 2 shop.
+ * Another Age's file ids drift from its table and its parts sit at other ids
+ * than AC2's, so nothing here goes by id: shop packages are found as JOIN
+ * headers and models as model headers in the F and B blocks' byte streams,
+ * and each new part's model is placed by its neighbours in the shop order,
+ * whose models are AC2's own (the same geometry, matched by a signature).
+ * Needs the AC2 import first (gen2/ac2/shop.toml and src/). Writes into
+ * gen2/ac2/src/G (aa-parts.txt maps it), gen2/ac2/shop-aa.toml, and the Gen 1
+ * weapon parts the fights use (parts/hand|back|blade/gen2-ai).
+ * docs/research/gen2-another-age.md. */
+
+#define AA_HAND_INDEX0  70    /* past AC2's hand weapons (40-64) */
+#define AA_BACK_INDEX0  120   /* past AC2's back units (80-111) */
+#define AA_BLADE_INDEX0 20    /* past AC2's blades (10-14) */
+#define AA_MAX_PKG 400
+#define AA_AC2_SHOP_MAX 300
+#define AA_MAX_MODELS 1024
+/* The F block's and B block's ids (the streams run from the first to the
+ * last of them, with some sectors' margin on the disc). */
+#define AA_B_LO 300
+#define AA_B_HI 899
+#define AA_F_LO 3400
+#define AA_F_HI 3801
+
+int acr_disc_is_aa(acr_disc *disc) {
+    find_ctx f = { "SLUS_202.49", 0, 0, 0 };
+    acr_iso_walk(disc, find_visit, &f);
+    return f.found;
+}
+
+/* One block (B or F) of AC25DATA.BIN as a byte stream: sectors [lo, hi) of
+ * the file on the disc, or a split folder's files one after another. */
+typedef struct aa_stream {
+    acr_disc *disc;
+    uint32_t lba, lo, hi;
+    char (*path)[AC2_PATH];
+    uint64_t *start;
+    int nfiles;
+    uint64_t total;
+    FILE *fp;
+    int fp_at;
+    uint32_t cached;
+    uint8_t sec[2048];
+} aa_stream;
+
+static void aa_stream_close(aa_stream *s) {
+    if (s->fp) fclose(s->fp);
+    free(s->path);
+    free(s->start);
+    memset(s, 0, sizeof *s);
+}
+
+static int aa_stream_split(aa_stream *s, const char *dir, uint32_t lo, uint32_t hi) {
+    memset(s, 0, sizeof *s);
+    s->path = calloc(hi - lo + 1, sizeof *s->path);
+    s->start = calloc(hi - lo + 1, sizeof *s->start);
+    s->fp_at = -1;
+    if (!s->path || !s->start) return 0;
+    for (uint32_t id = lo; id <= hi; ++id) {
+        char p[AC2_PATH];
+        snprintf(p, sizeof p, "%s/%s/%05u.bin", dir, group_of(id), (unsigned)id);
+        FILE *f = fopen(p, "rb");
+        if (!f) { snprintf(p, sizeof p, "%s/%05u.bin", dir, (unsigned)id); f = fopen(p, "rb"); }
+        if (!f) continue;
+        long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+        fclose(f);
+        if (n <= 0) continue;
+        memcpy(s->path[s->nfiles], p, sizeof p);
+        s->start[s->nfiles++] = s->total;
+        s->total += (uint64_t)n;
+    }
+    return s->nfiles > 0;
+}
+
+static int aa_read(aa_stream *s, uint64_t off, uint8_t *out, size_t n) {
+    if (off + n > s->total) return 0;
+    while (n) {
+        size_t got;
+        if (s->disc) {
+            const uint32_t sec = (uint32_t)(off / 2048), in = (uint32_t)(off % 2048);
+            if (s->cached != sec + 1) {
+                int form2 = 0;
+                if (!acr_disc_read_user(s->disc, s->lba + s->lo + sec, s->sec, &form2)) return 0;
+                s->cached = sec + 1;
+            }
+            got = 2048 - in < n ? 2048 - in : n;
+            memcpy(out, s->sec + in, got);
+        } else {
+            int k = s->fp_at >= 0 && off >= s->start[s->fp_at] ? s->fp_at : 0;
+            while (k + 1 < s->nfiles && s->start[k + 1] <= off) ++k;
+            if (k != s->fp_at) {
+                if (s->fp) fclose(s->fp);
+                s->fp = fopen(s->path[k], "rb");
+                s->fp_at = s->fp ? k : -1;
+                if (!s->fp) return 0;
+            }
+            const uint64_t end = k + 1 < s->nfiles ? s->start[k + 1] : s->total;
+            got = end - off < n ? (size_t)(end - off) : n;
+            if (fseek(s->fp, (long)(off - s->start[k]), SEEK_SET) != 0 || fread(out, 1, got, s->fp) != got) return 0;
+        }
+        off += got; out += got; n -= got;
+    }
+    return 1;
+}
+
+static uint8_t *aa_read_alloc(aa_stream *s, uint64_t off, size_t n) {
+    uint8_t *d = malloc(n ? n : 1);
+    if (d && !aa_read(s, off, d, n)) { free(d); d = NULL; }
+    return d;
+}
+
+/* A model's signature: meshes, drawn triangles and where they are (sums,
+ * rounded): the same part in AC2 and Another Age has the same one. */
+typedef struct aa_sig { int meshes; uint32_t tris; long sx, sy, sz; uint64_t tex0[4]; int ntex; } aa_sig;
+static int aa_sig_of(const uint8_t *d, size_t n, acr_ac2_tri *tri, aa_sig *g) {
+    memset(g, 0, sizeof *g);
+    const uint32_t m = acr_ac2_model_tris(d, n, NULL, tri, AC2_MAX_TRIS, NULL, 0, &g->meshes);
+    double s[3] = { 0, 0, 0 };
+    for (uint32_t t = 0; t < m && t < AC2_MAX_TRIS; ++t) {
+        if (tri[t].tex0) {
+            int seen = 0;
+            for (int k = 0; k < g->ntex; ++k) seen |= g->tex0[k] == tri[t].tex0;
+            if (!seen && g->ntex < 4) g->tex0[g->ntex++] = tri[t].tex0;
+        }
+        if (tri[t].marker) continue;
+        ++g->tris;
+        for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) s[k] += tri[t].p[c][k];
+    }
+    if (!isfinite(s[0]) || !isfinite(s[1]) || !isfinite(s[2])) return 0;
+    g->sx = lround(s[0]); g->sy = lround(s[1]); g->sz = lround(s[2]);
+    return g->tris > 0;
+}
+static int aa_sig_eq(const aa_sig *a, const aa_sig *b) {
+    return a->meshes == b->meshes && a->tris == b->tris && a->sx == b->sx && a->sy == b->sy && a->sz == b->sz;
+}
+
+/* The shop category (shop.toml's name) of a part, by its name and type. */
+static const char *aa_cat_of(const char *name, const char *type) {
+    if (!strcmp(type, "HEAD UNIT")) return "head";
+    if (!strcmp(type, "CORE UNIT")) return "core";
+    if (!strcmp(type, "ARM UNIT") || !strcmp(type, "WEAPON ARMS")) return "arms";
+    if (strstr(type, "LEGS") || !strcmp(type, "CATERPILLAR")) return "legs";
+    if (!strcmp(type, "BOOST UNIT")) return "booster";
+    if (!strcmp(type, "FCS")) return "fcs";
+    if (strstr(type, "GENERATOR")) return "generator";
+    if (!strcmp(type, "RADIATOR")) return "radiator";
+    if (!strcmp(type, "LASER BLADE") || !strcmp(type, "SHIELD")) return "arm_l";
+    if (!strncmp(name, "INW-", 4)) return "inside";
+    if (!strncmp(name, "BEX-", 4) || !strncmp(name, "EEX-", 4) || !strncmp(name, "ZEX-", 4)) return "extension";
+    if (!strncmp(name, "SP-", 3)) return "option";
+    if (!strncmp(name, "KARASAWA", 8) || ((name[0] == 'E' || name[0] == 'Z') && name[1] == 'W' && (name[2] == 'G' || name[2] == 'F')))
+        return "arm_r";
+    if ((name[0] == 'E' || name[0] == 'Z') && name[1] == 'W' && strchr("MRCX", name[2])) return "back";
+    if (strstr(type, "RADAR") || strstr(type, "MAGAZINE") || strstr(type, "STEALTH")) return "back";
+    static const char *const k_back[] = { "EM-", "EXM-", "ERM-", "ZRL-", "ZRS-", "BRLT-", "BRS-", "ZXR-" };
+    for (size_t i = 0; i < sizeof k_back / sizeof k_back[0]; ++i) if (!strncmp(name, k_back[i], strlen(k_back[i]))) return "back";
+    return NULL;
+}
+
+/* The legs group of the motion sets (motion_set) by AC2's own rule as its 31
+ * legs show it: humanoids by speed class (w13 under 200, 350, more: groups
+ * 0, 1, 2), reverse joints (heavy 3 under 270, light 4), four legs 5,
+ * caterpillars 6, hover 7. Another Age puts each new humanoid at the end of
+ * its class in the shop, which agrees. */
+static int aa_legs_group(const uint16_t *w) {
+    const unsigned type = w[11] & 0xFF, speed = w[13];
+    switch (type) {
+    case 0: return speed < 200 ? 0 : speed < 350 ? 1 : 2;
+    case 1: return speed < 270 ? 3 : 4;
+    case 2: return 5;
+    case 3: return 6;
+    case 4: return 7;
+    default: return -1;
+    }
+}
+
+typedef struct aa_pkg {
+    uint64_t off;
+    uint32_t bytes;
+    char name[20], type[20], cat[12];
+    uint32_t idx;
+    uint16_t ac2_f;      /* the same part in AC2's shop, 0 = Another Age's own */
+    int set2;            /* the second back-unit set (right-side packages) */
+    int model;           /* its model in the B stream (aa_mdl), -1 none */
+    uint64_t tex[8];     /* its texture slots (TEX0s), sorted */
+    int ntex;
+} aa_pkg;
+typedef struct aa_mdl { uint64_t off; uint32_t bytes; aa_sig sig; int anchor; } aa_mdl;
+
+typedef struct aa_ac2_shop { int n; struct { uint16_t f; char name[20], cat[12]; } p[AA_AC2_SHOP_MAX]; } aa_ac2_shop;
+
+
+/* A package's texture slots, sorted. */
+static void aa_pkg_tex(aa_pkg *p, const uint8_t *d, size_t n) {
+    acr_ac2_tex t[AC2_MAX_TEX];
+    const int k = acr_ac2_package_textures(d, n, t, AC2_MAX_TEX);
+    p->ntex = 0;
+    for (int i = 0; i < k; ++i) {
+        int seen = 0;
+        for (int j = 0; j < p->ntex; ++j) seen |= p->tex[j] == t[i].tex0;
+        if (!seen && p->ntex < 8) p->tex[p->ntex++] = t[i].tex0;
+        acr_ac2_tex_free(&t[i]);
+    }
+    for (int i = 1; i < p->ntex; ++i)
+        for (int j = i; j > 0 && p->tex[j] < p->tex[j - 1]; --j) { const uint64_t x = p->tex[j]; p->tex[j] = p->tex[j - 1]; p->tex[j - 1] = x; }
+}
+static int aa_same_tex(const aa_pkg *a, const aa_pkg *b) {
+    if (a->ntex != b->ntex || !a->ntex) return 0;
+    for (int i = 0; i < a->ntex; ++i) if (a->tex[i] != b->tex[i]) return 0;
+    return 1;
+}
+static int aa_mdl_in(const aa_mdl *m, const aa_pkg *p) {   /* draws with one of the group's slots */
+    for (int i = 0; i < m->sig.ntex; ++i) for (int j = 0; j < p->ntex; ++j) if (m->sig.tex0[i] == p->tex[j]) return 1;
+    return 0;
+}
+
+/* Every JOIN package in the stream with a name and a category, in order (a
+ * split folder's back-to-back doubles once). */
+static int aa_scan_packages(aa_stream *fs, aa_pkg *pk, int max) {
+    int np = 0;
+    uint8_t head[4];
+    uint64_t *at = malloc(sizeof *at * (size_t)max * 2);
+    if (!at) return 0;
+    int na = 0;
+    for (uint64_t o = 0; o + 4 <= fs->total && na < max * 2; o += 2048)
+        if (aa_read(fs, o, head, 4) && !memcmp(head, "JOIN", 4)) at[na++] = o;
+    for (int i = 0; i < na && np < max; ++i) {
+        uint64_t end = i + 1 < na ? at[i + 1] : fs->total;
+        if (end - at[i] > (1u << 20)) end = at[i] + (1u << 20);
+        aa_pkg p;
+        memset(&p, 0, sizeof p);
+        p.off = at[i];
+        p.bytes = (uint32_t)(end - at[i]);
+        p.model = -1;
+        uint8_t *d = aa_read_alloc(fs, p.off, p.bytes);
+        const uint8_t *r = d ? join_record(d, p.bytes) : NULL;
+        if (r && (size_t)(r - d) + 114 + 2 * AC2_REC_WORDS <= p.bytes) {
+            rec_text(r, 18, p.name);
+            rec_text(r + 18, 18, p.type);
+            p.idx = le32(d + 0x10);
+            const char *cat = aa_cat_of(p.name, p.type);
+            const int dup = np && !strcmp(pk[np - 1].name, p.name) && pk[np - 1].idx == p.idx;
+            if (cat && p.name[0] && !dup) {
+                snprintf(p.cat, sizeof p.cat, "%s", cat);
+                aa_pkg_tex(&p, d, p.bytes);
+                pk[np++] = p;
+            }
+        }
+        free(d);
+    }
+    free(at);
+    return np;
+}
+
+/* Every part model in the stream, in order (a split folder's doubles once). */
+static int aa_scan_models(aa_stream *bs, aa_mdl *md, int max, acr_ac2_tri *tri) {
+    int nm = 0;
+    uint64_t prev_end = 0;
+    uint8_t h16[16];
+    for (uint64_t o = 0; o + 16 <= bs->total && nm < max; o += 2048) {
+        if (o < prev_end || !aa_read(bs, o, h16, 16) || !is_header(h16, 16)) continue;
+        const uint32_t sz = le32(h16 + 4);
+        if (sz < 64 || sz > (4u << 20) || o + sz > bs->total) continue;
+        uint8_t *d = aa_read_alloc(bs, o, sz);
+        if (!d) continue;
+        aa_mdl m;
+        memset(&m, 0, sizeof m);
+        m.off = o; m.bytes = sz;
+        const int good = aa_sig_of(d, sz, tri, &m.sig);
+        free(d);
+        prev_end = o + sz;
+        if (!good) continue;
+        if (nm && aa_sig_eq(&md[nm - 1].sig, &m.sig) && md[nm - 1].bytes == m.bytes) continue;
+        md[nm++] = m;
+    }
+    return nm;
+}
+
+/* AC2's shop.toml: f, cat and name of each part. */
+static int aa_read_ac2_shop(const char *path, aa_ac2_shop *out) {
+    out->n = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        unsigned v;
+        char q[64];
+        if (!strncmp(line, "[[part]]", 8)) { if (out->n < AA_AC2_SHOP_MAX) { memset(&out->p[out->n], 0, sizeof out->p[0]); ++out->n; } }
+        else if (out->n && sscanf(line, "f = %u", &v) == 1) out->p[out->n - 1].f = (uint16_t)v;
+        else if (out->n && sscanf(line, "cat = \"%11[^\"]\"", q) == 1) snprintf(out->p[out->n - 1].cat, 12, "%.11s", q);
+        else if (out->n && sscanf(line, "name = \"%19[^\"]\"", q) == 1) snprintf(out->p[out->n - 1].name, 20, "%.19s", q);
+    }
+    fclose(f);
+    return out->n;
+}
+
+static int aa_write_file(const char *src, uint32_t id, const uint8_t *d, size_t n) {
+    char path[AC2_PATH];
+    snprintf(path, sizeof path, "%s/%s", src, group_of(id));
+    if (!make_dirs(path)) return 0;
+    snprintf(path, sizeof path, "%s/%s/%05u.bin", src, group_of(id), (unsigned)id);
+    FILE *f = fopen(path, "wb");
+    int ok = f && fwrite(d, 1, n, f) == n;
+    if (f && fclose(f) != 0) ok = 0;
+    return ok;
+}
+
+/* Another Age's file 10 has AC2's weapon rows and shell table at other
+ * offsets: both are found by AC2's own first entries (rows and shells AA
+ * didn't change) and copied to where AC2 keeps them. */
+static uint8_t *aa_f10_convert(const uint8_t *aa, size_t aa_n, const uint8_t *ac2, size_t ac2_n, size_t *out_n) {
+    if (ac2_n < AC2_WEAPON_ROWS + 0x80u * 2 || aa_n < 0x1000) return NULL;
+    long rows = -1, shells = -1;
+    for (size_t o = 0; o + 48 <= aa_n && (rows < 0 || shells < 0); o += 16) {
+        if (rows < 0 && o >= 16 && !memcmp(aa + o, ac2 + AC2_WEAPON_ROWS + 16, 32)) rows = (long)o - 16;
+        if (shells < 0 && !memcmp(aa + o, ac2 + AC2_BALLISTICS, 48)) shells = (long)o;
+    }
+    if (rows < 0 || shells < 0 || shells >= rows) return NULL;
+    const size_t rows_n = aa_n - (size_t)rows, shells_n = (size_t)(rows - shells) < AC2_WEAPON_ROWS - AC2_BALLISTICS
+                                                                ? (size_t)(rows - shells) : AC2_WEAPON_ROWS - AC2_BALLISTICS;
+    *out_n = AC2_WEAPON_ROWS + rows_n;
+    uint8_t *d = calloc(1, *out_n);
+    if (!d) return NULL;
+    memcpy(d + AC2_BALLISTICS, aa + shells, shells_n);
+    memcpy(d + AC2_WEAPON_ROWS, aa + rows, rows_n);
+    return d;
+}
+
+/* The work, once the two streams and file 10 are open. */
+static int aa_import(aa_stream *fs, aa_stream *bs, const uint8_t *f10_raw, size_t f10_raw_n, const char *out_dir,
+                     uint32_t *count, char *err, size_t err_size) {
+    if (count) *count = 0;
+    g_naa = 0;
+    char src[AC2_PATH], path[AC2_PATH];
+    snprintf(src, sizeof src, "%s/gen2/ac2/src", out_dir);
+    snprintf(path, sizeof path, "%s/gen2/ac2/shop.toml", out_dir);
+    static aa_ac2_shop shop;
+    if (!aa_read_ac2_shop(path, &shop)) {
+        set_err(err, err_size, "Another Age adds to the Armored Core 2 import: import the Armored Core 2 disc first", NULL);
+        return 0;
+    }
+    ac2_src *ac2 = calloc(1, sizeof *ac2);
+    acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
+    aa_pkg *pk = calloc(AA_MAX_PKG, sizeof *pk);
+    aa_mdl *md = calloc(AA_MAX_MODELS, sizeof *md);
+    int ok = ac2 && tri && pk && md;
+    if (!ok) set_err(err, err_size, "out of memory", NULL);
+    if (ok) ac2->dir = src;
+    size_t n10 = 0, f10ac2_n = 0;
+    uint8_t *f10ac2 = ok ? src_read(ac2, 10, &f10ac2_n) : NULL;
+    uint8_t *f10 = f10ac2 && f10_raw ? aa_f10_convert(f10_raw, f10_raw_n, f10ac2, f10ac2_n, &n10) : NULL;
+    if (ok && !f10) { set_err(err, err_size, "Another Age's weapon table (file 10) was not found", NULL); ok = 0; }
+
+    /* 1. Another Age's shop packages and models, in order; AC2's the same way
+     * from the AC2 import's copy (src/), for the anchors below. */
+    int np = 0, nm = 0, np2 = 0, nm2 = 0;
+    aa_pkg *pk2 = ok ? calloc(AA_MAX_PKG, sizeof *pk2) : NULL;
+    aa_mdl *md2 = ok ? calloc(AA_MAX_MODELS, sizeof *md2) : NULL;
+    aa_stream f2s, b2s;
+    memset(&f2s, 0, sizeof f2s);
+    memset(&b2s, 0, sizeof b2s);
+    if (ok && (!pk2 || !md2)) { set_err(err, err_size, "out of memory", NULL); ok = 0; }
+    if (ok) {
+        np = aa_scan_packages(fs, pk, AA_MAX_PKG);
+        nm = aa_scan_models(bs, md, AA_MAX_MODELS, tri);
+        if (aa_stream_split(&f2s, src, AA_F_LO, AA_F_HI) && aa_stream_split(&b2s, src, AA_B_LO, AA_B_HI)) {
+            np2 = aa_scan_packages(&f2s, pk2, AA_MAX_PKG);
+            nm2 = aa_scan_models(&b2s, md2, AA_MAX_MODELS, tri);
+        }
+        aa_stream_close(&f2s);
+        aa_stream_close(&b2s);
+    }
+    for (int i = 0; i < np; ++i) {
+        for (int k = 0; k < shop.n; ++k) if (!strcmp(shop.p[k].name, pk[i].name)) pk[i].ac2_f = shop.p[k].f;
+        if (!strcmp(pk[i].cat, "back"))   /* the second time a unit's name comes: its right-side set */
+            for (int k = 0; k < i; ++k) if (!strcmp(pk[k].name, pk[i].name) && !pk[k].set2) pk[i].set2 = 1;
+    }
+
+    /* 2. Packages that share one set of texture slots (TEX0s) are a group:
+     * the shop's heads, legs, right-arm weapons, left-arm parts, back units
+     * (left and right sets apart). A group's models are the ones that draw
+     * with those slots, in the same order as its packages: k-th to k-th, as
+     * AC2's k_ranges, when the counts agree (they do for every AC2 group).
+     * Another Age's back units and left-arm parts have one model more than
+     * packages: there each AC2 part's own model (its signature) anchors its
+     * package, and the parts between two anchors get the models between them
+     * when the counts agree; any other new part is left out (logged). */
+    for (int i = 0; ok && i < np; ++i) {
+        aa_pkg *p = &pk[i];
+        if (p->ac2_f || p->set2 || p->model >= 0 || p->ntex == 0) continue;   /* only groups with a new part */
+        if (!strcmp(p->cat, "inside") || !strcmp(p->cat, "extension")) continue;   /* no models / not taken */
+        int gi[AA_MAX_PKG], gm[AA_MAX_MODELS], n = 0, m = 0;
+        for (int k = 0; k < np; ++k) if (aa_same_tex(&pk[k], p)) gi[n++] = k;
+        for (int k = 0; k < nm; ++k) if (aa_mdl_in(&md[k], p)) gm[m++] = k;
+        if (n == m) { for (int k = 0; k < n; ++k) pk[gi[k]].model = gm[k]; continue; }
+        /* AC2's same group: its parts' models by signature */
+        int hi2[AA_MAX_PKG], hm2[AA_MAX_MODELS], n2 = 0, m2 = 0;
+        for (int k = 0; k < np2; ++k) if (aa_same_tex(&pk2[k], p)) hi2[n2++] = k;
+        for (int k = 0; k < nm2; ++k) if (aa_mdl_in(&md2[k], p)) hm2[m2++] = k;
+        int anchor[AA_MAX_PKG];
+        for (int k = 0; k < n; ++k) anchor[k] = -1;
+        if (n2 == m2) {
+            int last = -1;
+            for (int k = 0; k < n; ++k) {
+                const aa_pkg *q = &pk[gi[k]];
+                int j2 = -1;
+                for (int j = 0; j < n2 && j2 < 0; ++j) if (!strcmp(pk2[hi2[j]].name, q->name)) j2 = j;
+                if (j2 < 0) continue;
+                for (int j = last + 1; j < m; ++j)
+                    if (aa_sig_eq(&md[gm[j]].sig, &md2[hm2[j2]].sig)) { anchor[k] = j; last = j; break; }
+            }
+        }
+        for (int s0 = 0; s0 < n; ) {
+            if (anchor[s0] >= 0) { pk[gi[s0]].model = gm[anchor[s0]]; ++s0; continue; }
+            int e = s0;
+            while (e < n && anchor[e] < 0) ++e;
+            const int lo = s0 > 0 ? anchor[s0 - 1] + 1 : 0, hi = e < n ? anchor[e] - 1 : m - 1;
+            if (hi - lo + 1 == e - s0) {
+                for (int k = s0; k < e; ++k) pk[gi[k]].model = gm[lo + (k - s0)];
+            } else {
+                for (int k = s0; k < e; ++k)
+                    if (!pk[gi[k]].ac2_f && !pk[gi[k]].set2)
+                        fprintf(stderr, "Another Age: %s: %d models for %d parts between its neighbours, left out\n",
+                                pk[gi[k]].name, hi - lo + 1, e - s0);
+            }
+            s0 = e;
+        }
+        if (getenv("ACR_AA_DEBUG")) {   /* how each group was matched */
+            fprintf(stderr, "group of %s: %d parts, %d models (AC2 %d, %d)\n  AA:", p->name, n, m, n2, m2);
+            for (int k = 0; k < n; ++k) fprintf(stderr, " %s%s", pk[gi[k]].name, anchor[k] >= 0 ? "*" : "");
+            fprintf(stderr, "\n  AC2:");
+            for (int k = 0; k < n2; ++k) fprintf(stderr, " %s", pk2[hi2[k]].name);
+            fprintf(stderr, "\n");
+        }
+    }
+    /* a right-side package's group (it has its own slots) */
+    for (int i = 0; ok && i < np; ++i) {
+        aa_pkg *p = &pk[i];
+        if (!p->set2 || p->ac2_f || p->model >= 0) continue;
+        int gi[AA_MAX_PKG], gm[AA_MAX_MODELS], n = 0, m = 0;
+        for (int k = 0; k < np; ++k) if (aa_same_tex(&pk[k], p)) gi[n++] = k;
+        for (int k = 0; k < nm; ++k) if (aa_mdl_in(&md[k], p)) gm[m++] = k;
+        int hi2[AA_MAX_PKG], hm2[AA_MAX_MODELS], n2 = 0, m2 = 0;
+        for (int k = 0; k < np2; ++k) if (aa_same_tex(&pk2[k], p)) hi2[n2++] = k;
+        for (int k = 0; k < nm2; ++k) if (aa_mdl_in(&md2[k], p)) hm2[m2++] = k;
+        if (n == m) { for (int k = 0; k < n; ++k) if (pk[gi[k]].model < 0) pk[gi[k]].model = gm[k]; continue; }
+        int anchor[AA_MAX_PKG], last = -1;
+        for (int k = 0; k < n; ++k) {
+            anchor[k] = -1;
+            int j2 = -1;
+            /* the AC2 package of the same name and set (its n-th with that name) */
+            int seen = 0, want = 0;
+            for (int j = 0; j < k; ++j) want += !strcmp(pk[gi[j]].name, pk[gi[k]].name);
+            for (int j = 0; j < n2 && j2 < 0; ++j) if (!strcmp(pk2[hi2[j]].name, pk[gi[k]].name) && seen++ == want) j2 = j;
+            if (j2 < 0 || n2 != m2) continue;
+            for (int j = last + 1; j < m; ++j)
+                if (aa_sig_eq(&md[gm[j]].sig, &md2[hm2[j2]].sig)) { anchor[k] = j; last = j; break; }
+        }
+        for (int s0 = 0; s0 < n; ) {
+            if (anchor[s0] >= 0) { if (pk[gi[s0]].model < 0) pk[gi[s0]].model = gm[anchor[s0]]; ++s0; continue; }
+            int e = s0;
+            while (e < n && anchor[e] < 0) ++e;
+            const int lo = s0 > 0 ? anchor[s0 - 1] + 1 : 0, hi = e < n ? anchor[e] - 1 : m - 1;
+            if (hi - lo + 1 == e - s0)
+                for (int k = s0; k < e; ++k) if (pk[gi[k]].model < 0) pk[gi[k]].model = gm[lo + (k - s0)];
+            s0 = e;
+        }
+    }
+    free(pk2);
+    free(md2);
+
+    /* 5. The new parts: files, the map, the shop list. */
+    FILE *map = NULL, *shop_f = NULL;
+    if (ok) {
+        ok = make_dirs(src);
+        snprintf(path, sizeof path, "%s/aa-parts.txt", src);
+        map = ok ? fopen(path, "w") : NULL;
+        snprintf(path, sizeof path, "%s/gen2/ac2/shop-aa.toml", out_dir);
+        shop_f = map ? fopen(path, "w") : NULL;
+        ok = map && shop_f && aa_write_file(src, AA_F10, f10, n10);
+        if (!ok) set_err(err, err_size, "cannot write", path);
+    }
+    if (ok) {
+        fprintf(map, "# [Gen2] Another Age's new parts in this folder (acr-import, Gen 2 project):\n"
+                     "# package, right-side package, model, right-side model, Gen 1 part, legs group, blade\n");
+        fprintf(shop_f, "# Armored Core 2: Another Age's new parts, read from your disc by acr-import (Gen 2 project).\n"
+                        "# Their own records and weapon rows; packages under gen2/ac2/src/G (aa-parts.txt).\n"
+                        "# The Gen 2 garage lists them after AC2's own (src/gen2/acr_gen2_garage.c).\n");
+    }
+    int nf = 0, nb = 0, nhand = 0, nback = 0, nblade = 0, made = 0;
+    for (int i = 0; ok && i < np; ++i) {
+        aa_pkg *p = &pk[i];
+        if (p->ac2_f || p->set2 || !strcmp(p->cat, "extension")) continue;   /* extensions: their kinds are new, not yet */
+        const int needs_model = strcmp(p->cat, "inside") != 0;
+        const int blade = !strcmp(p->type, "LASER BLADE");
+        if (!strcmp(p->cat, "arm_l") && !blade) continue;
+        if (needs_model && p->model < 0) { fprintf(stderr, "Another Age: no model found for %s, left out\n", p->name); continue; }
+        aa_pkg *right = NULL;
+        for (int k = i + 1; k < np; ++k) if (pk[k].set2 && !strcmp(pk[k].name, p->name)) right = &pk[k];
+        if (right && right->model >= 0) {   /* a unit's right model is its left one mirrored: else a wrong pick */
+            const aa_sig *L = &md[p->model].sig, *R = &md[right->model].sig;
+            if (L->meshes != R->meshes || L->tris != R->tris || labs(L->sx + R->sx) > 2 || labs(L->sy - R->sy) > 64 ||
+                labs(L->sz - R->sz) > 64) {
+                fprintf(stderr, "Another Age: %s's left and right models don't agree, left out\n", p->name);
+                continue;
+            }
+        }
+        if (g_naa >= AA_MAX || nf + 2 > AA_B0 - AA_F0 || nb + 2 > AA_F10 - AA_B0) break;
+        aa_part a = { 0 };
+        a.f = (uint16_t)(AA_F0 + nf++);
+        a.gen1 = -1; a.legs = -1; a.blade = (uint8_t)blade;
+        uint8_t *d = aa_read_alloc(fs, p->off, p->bytes);
+        ok = d && aa_write_file(src, a.f, d, p->bytes);
+        const uint8_t *r = d ? join_record(d, p->bytes) : NULL;
+        uint16_t w[AC2_REC_WORDS];
+        for (int k = 0; k < AC2_REC_WORDS; ++k) w[k] = r ? le16(r + 114 + 2 * k) : 0;
+        if (ok && r) {
+            for (char *q = p->name; *q; ++q) if (*q == '"' || *q == '\\') *q = ' ';
+            for (char *q = p->type; *q; ++q) if (*q == '"' || *q == '\\') *q = ' ';
+            fprintf(shop_f, "\n[[part]]\nf = %u\ncat = \"%s\"\nname = \"%s\"\ntype = \"%s\"\nprice = %lu\nmaker = %u\naa = 1\nw = [",
+                    (unsigned)a.f, p->cat, p->name, p->type, (unsigned long)le32(r + 36), (unsigned)r[40]);
+            for (int k = 0; k < AC2_REC_WORDS; ++k) fprintf(shop_f, "%s%u", k ? ", " : "", (unsigned)w[k]);
+            fprintf(shop_f, "]\n");
+            const unsigned row = !strcmp(p->cat, "arm_r") || !strcmp(p->cat, "inside") || (!strcmp(p->cat, "back") && w[9]) ? w[9] : 0;
+            const size_t wo = AC2_WEAPON_ROWS + 0x80u * row;
+            if (row && wo + 0x80 <= n10)
+                fprintf(shop_f, "weapon = [%u, %u, %u, %u]\n", (unsigned)le16(f10 + wo + 26), (unsigned)le16(f10 + wo + 4),
+                        (unsigned)le16(f10 + wo + 6), (unsigned)le16(f10 + wo + 16));
+        }
+        free(d);
+        if (ok && right) {   /* the right-side package (its textures for the right model) */
+            a.f2 = (uint16_t)(AA_F0 + nf++);
+            d = aa_read_alloc(fs, right->off, right->bytes);
+            ok = d && aa_write_file(src, a.f2, d, right->bytes);
+            free(d);
+        }
+        for (int side = 0; ok && side < 2 && needs_model; ++side) {
+            const aa_pkg *q = side ? right : p;
+            if (!q || q->model < 0) continue;
+            const uint16_t id = (uint16_t)(AA_B0 + nb++);
+            d = aa_read_alloc(bs, md[q->model].off, md[q->model].bytes);
+            ok = d && aa_write_file(src, id, d, md[q->model].bytes);
+            free(d);
+            if (side) a.b2 = id; else a.b = id;
+        }
+        if (!strcmp(p->cat, "legs")) a.legs = (int8_t)aa_legs_group(w);
+        if (!strcmp(p->cat, "arm_r")) a.gen1 = (int16_t)(AA_HAND_INDEX0 + nhand++);
+        if (!strcmp(p->cat, "back")) a.gen1 = (int16_t)(AA_BACK_INDEX0 + nback++);
+        if (blade) a.gen1 = (int16_t)(AA_BLADE_INDEX0 + nblade++);
+        if (!ok) { set_err(err, err_size, "cannot write Another Age's parts in", src); break; }
+        fprintf(map, "%u %u %u %u %d %d %u   # %s, %s\n", (unsigned)a.f, (unsigned)a.f2, (unsigned)a.b, (unsigned)a.b2,
+                (int)a.gen1, (int)a.legs, (unsigned)a.blade, p->name, p->cat);
+        g_aa[g_naa++] = a;
+        ++made;
+    }
+    if (map && fclose(map) != 0) ok = 0;
+    if (shop_f && fclose(shop_f) != 0) ok = 0;
+
+    /* 6. Their Gen 1 weapon parts (the fights fire them as AC2's are). */
+    for (int i = 0; ok && i < g_naa; ++i) {
+        const aa_part *a = &g_aa[i];
+        if (a->gen1 < 0) continue;
+        if (a->gen1 >= AA_HAND_INDEX0 && a->gen1 < AA_BACK_INDEX0) {
+            const gen2_hand h = { a->b, a->f, (uint8_t)a->gen1 };
+            ok = export_hand_weapon(ac2, &h, f10, n10, out_dir, "gen2-ai", tri);
+        } else if (a->gen1 >= AA_BACK_INDEX0) ok = export_back_weapon(ac2, a->f, f10, n10, out_dir, 0);
+        else ok = export_blade(ac2, a->f, out_dir);
+        if (!ok) set_err(err, err_size, "cannot write Another Age's weapon parts in", out_dir);
+    }
+    if (ok && !made) { set_err(err, err_size, "no Another Age parts were found on the disc", NULL); ok = 0; }
+    if (count) *count = (uint32_t)made;
+    free(f10);
+    free(f10ac2);
+    free(md);
+    free(pk);
+    free(tri);
+    free(ac2);
+    g_naa = 0;
+    return ok;
+}
+
+
+int acr_export_aa_parts(acr_disc *disc, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
+    find_ctx f = { "AC25DATA.BIN", 0, 0, 0 };
+    acr_iso_walk(disc, find_visit, &f);
+    if (!f.found) { set_err(err, err_size, "no AC25DATA.BIN on the Another Age disc", NULL); return 0; }
+    const uint32_t sectors = (uint32_t)(((uint64_t)f.bytes + 2047) / 2048);
+    static uint32_t table[AC2_TABLE_BYTES / 4];
+    uint8_t sec[2048];
+    for (uint32_t s = 0; s < AC2_TABLE_BYTES / 2048; ++s) {
+        int form2 = 0;
+        if (!acr_disc_read_user(disc, f.lba + s, sec, &form2)) { set_err(err, err_size, "cannot read", "AC25DATA.BIN"); return 0; }
+        for (int i = 0; i < 512; ++i) table[s * 512 + i] = le32(sec + 4 * i);
+    }
+    aa_stream fs, bs;
+    memset(&fs, 0, sizeof fs);
+    memset(&bs, 0, sizeof bs);
+    const uint32_t ranges[3][2] = { { AA_F_LO, AA_F_HI }, { AA_B_LO, AA_B_HI }, { 10, 10 } };
+    uint32_t lo[3], hi[3];
+    for (int r = 0; r < 3; ++r) {
+        lo[r] = 0xFFFFFFFFu; hi[r] = 0;
+        for (uint32_t id = ranges[r][0]; id <= ranges[r][1]; ++id) {
+            const uint32_t off = table[2 * id], size = table[2 * id + 1];
+            if (!size || off >= sectors) continue;
+            if (off < lo[r]) lo[r] = off;
+            if (off + size > hi[r]) hi[r] = off + size;
+        }
+        if (lo[r] == 0xFFFFFFFFu) { set_err(err, err_size, "AC25DATA.BIN's table is not as expected", NULL); return 0; }
+        lo[r] = lo[r] > 64 ? lo[r] - 64 : 0;   /* the files start up to 32 sectors from where the table says */
+        hi[r] = hi[r] + 64 < sectors ? hi[r] + 64 : sectors;
+    }
+    fs.disc = bs.disc = disc;
+    fs.lba = bs.lba = f.lba;
+    fs.lo = lo[0]; fs.hi = hi[0]; fs.total = (uint64_t)(hi[0] - lo[0]) * 2048u;
+    bs.lo = lo[1]; bs.hi = hi[1]; bs.total = (uint64_t)(hi[1] - lo[1]) * 2048u;
+    aa_stream ts;
+    memset(&ts, 0, sizeof ts);
+    ts.disc = disc; ts.lba = f.lba; ts.lo = lo[2]; ts.hi = hi[2]; ts.total = (uint64_t)(hi[2] - lo[2]) * 2048u;
+    uint8_t *f10 = ts.total < (64u << 20) ? aa_read_alloc(&ts, 0, (size_t)ts.total) : NULL;
+    const int ok = aa_import(&fs, &bs, f10, f10 ? (size_t)ts.total : 0, out_dir, parts, err, err_size);
+    free(f10);
+    return ok;
+}
+
+int acr_export_aa_parts_split(const char *split_dir, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
+    aa_stream fs, bs;
+    if (!aa_stream_split(&fs, split_dir, AA_F_LO, AA_F_HI) || !aa_stream_split(&bs, split_dir, AA_B_LO, AA_B_HI)) {
+        aa_stream_close(&fs);
+        aa_stream_close(&bs);
+        set_err(err, err_size, "no B and F block files in", split_dir);
+        return 0;
+    }
+    char p[AC2_PATH];
+    snprintf(p, sizeof p, "%s/A/00010.bin", split_dir);
+    size_t n10 = 0;
+    uint8_t *f10 = load_path(p, &n10);
+    if (!f10) { snprintf(p, sizeof p, "%s/00010.bin", split_dir); f10 = load_path(p, &n10); }
+    const int ok = aa_import(&fs, &bs, f10, n10, out_dir, parts, err, err_size);
+    free(f10);
+    aa_stream_close(&fs);
+    aa_stream_close(&bs);
     return ok;
 }
 

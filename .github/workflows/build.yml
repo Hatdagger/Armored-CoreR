@@ -7,6 +7,17 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One build at a time per branch, pull request or tag (2026-12-17 audit: 167
+# builds were queued and a result took 45 minutes or more, because every push
+# to a branch started a full build even when a newer push had already
+# replaced it). A newer push to the same branch or pull request now stops the
+# older build. On main and on tags a running build always finishes (it
+# publishes the players' update); of the builds waiting behind it only the
+# newest is kept, so the update players get is still the latest main.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   # The Community Arena list (docs/BUILDS.md): fetched once from the relay
   # with the owner's key (repository secret ACR_RELAY_ADMIN_KEY) and handed
@@ -172,6 +183,29 @@ jobs:
           gh release upload desktop-latest pack/community-arena.txt --clobber
           gh release upload desktop-latest pack/version.txt --clobber
           gh release edit desktop-latest --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The game updates itself from here: SYSTEM > SETTINGS > UPDATES. To install by hand, download the zip (Windows) or tar.gz (Linux) and unpack it over your copy."
+
+  # The tests again with the address and undefined-behaviour sanitizers
+  # (2026-12-17 audit): they stop at reads and writes past a buffer that a
+  # plain run gets away with (the mission spec reader had one that every
+  # normal test run passed). The game window isn't built here (no SDL), so
+  # this is quick; the shifts of negative numbers the PS1 code does on purpose
+  # are left out. Not needed by the release job: a failure shows red without
+  # holding a build back.
+  checked:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DACR_BUILD_GAME=OFF
+          "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize=shift -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build --output-on-failure --timeout 1200
 
   # Original Xbox: the engine core built with nxdk into a small test program
   # (default.xbe and an .iso for xemu or a softmodded console).

@@ -283,6 +283,28 @@ static void test_share(void) {
     EXPECT(!acr_gen1_custom_share_file("ACRMISSION 1\nname = \"x\"\n", 25, &len));
     EXPECT(acr_gen1_custom_user_check(ok, strlen(ok), err, sizeof err));
     EXPECT(!acr_gen1_custom_user_check("name = \"Broken\"\nmap = 4\n", 24, err, sizeof err) && err[0]);
+    /* PUBLISH (mission hub, 2026-12-17): the same, with listed = 1 in the header */
+    n = acr_gen1_custom_share_write_listed("0123456789abcdef", "Raid.toml", ok, strlen(ok), 1, buf, sizeof buf);
+    EXPECT(n && strstr(buf, "\nlisted = 1\n%%\nname = \"My Raid\"") && !strstr(again, "listed"));
+    f = acr_gen1_custom_share_file(buf, n, &len);
+    EXPECT(f && !strncmp(f, "name =", 6));
+}
+
+/* The mission hub's list (GET /v1/missions, 2026-12-17). */
+static void test_hub_parse(void) {
+    static acr_gen1_hub_page pg;
+    const char *body = "#total 23\n#page 1\n"
+                       "K7QX-M2PD\tSAND RUN\tHub Tester\t136\t0\t43\t3\t12\t2\t9\tdestroy all\tBerserk MTs hold the plant.\r\n"
+                       "BAD\tNOT A ROW\n"
+                       "ABCD-EFGH\tOWN MAP\t-\t4\t1\t0\t0\t0\t0\t1\t-\t\n";
+    EXPECT(acr_gen1_hub_parse(body, &pg));
+    EXPECT(pg.total == 23 && pg.page == 1 && pg.count == 2);
+    EXPECT(!strcmp(pg.e[0].code, "K7QX-M2PD") && !strcmp(pg.e[0].name, "SAND RUN") && !strcmp(pg.e[0].requester, "Hub Tester"));
+    EXPECT(pg.e[0].map == 136 && !pg.e[0].own && pg.e[0].stars10 == 43 && pg.e[0].votes == 3 && pg.e[0].downloads == 12);
+    EXPECT(pg.e[0].days == 2 && pg.e[0].units == 9 && !strcmp(pg.e[0].win, "destroy all"));
+    EXPECT(!strcmp(pg.e[0].summary, "Berserk MTs hold the plant."));
+    EXPECT(pg.e[1].own && !pg.e[1].summary[0]);
+    EXPECT(!acr_gen1_hub_parse("error=relay error\n", &pg) && !pg.count);
 }
 
 /* Trigger lines (mission builder, 2026-12-10). */
@@ -393,11 +415,76 @@ static void test_progress(void) {
     EXPECT(seen);
 }
 
+/* Mission grades and hidden bonus objectives (2026-12-17, docs/missions/GRADES.md). */
+static void test_grades(void) {
+    static acr_gen1_custom c;
+    static acr_gen1_mission_info m;
+    char err[200];
+    const char *f = "id = \"T8\"\nname = \"G\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nreward = 20000\n"
+                    "par = \"2:30\"\nhidden = [\"ap 80\", \"sweep\", \"kills 3\"]\n";
+    EXPECT(acr_gen1_custom_parse(f, strlen(f), &c, err, sizeof err));
+    EXPECT(c.par_s == 150 && c.hiddens == 3 && c.hidden[0].kind == ACR_GEN1_HID_AP && c.hidden[0].value == 80);
+    EXPECT(c.hidden[1].kind == ACR_GEN1_HID_SWEEP && c.hidden[2].kind == ACR_GEN1_HID_KILLS && c.hidden[2].value == 3);
+    const char *bad = "id = \"T8\"\nname = \"G\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nhidden = [\"fly\"]\n";
+    EXPECT(!acr_gen1_custom_parse(bad, strlen(bad), &c, err, sizeof err) && err[0]);
+    acr_gen1_custom_parse(f, strlen(f), &c, err, sizeof err);
+    acr_gen1_custom_info(&c, &m);
+    EXPECT(m.par_s == 150 && m.hiddens == 3);
+    /* a perfect clear: S, every objective, +30% and 3 x 1000 */
+    acr_gen1_grade_in in = { 1, 9000, 9000, 100, 10, 10, 5, 0, 20000 };
+    acr_gen1_grade_out o;
+    acr_gen1_mission_grade(&m, &in, &o);
+    EXPECT(o.grade == ACR_GEN1_GRADE_S && o.score == 100 && o.met == 7 && o.met_count == 3);
+    EXPECT(o.pay_grade == 6000 && o.pay_hidden == 3000 && o.par == 150);
+    /* a scrape: low AP, slow, half the enemies, a big ammo bill */
+    acr_gen1_grade_in slow = { 1, 900, 9000, 400, 10, 5, 1, 12000, 20000 };
+    acr_gen1_mission_grade(&m, &slow, &o);
+    EXPECT(o.grade == ACR_GEN1_GRADE_D && o.met == 0 && o.pay_grade == 0 && o.pay_hidden == 0);
+    /* in between */
+    acr_gen1_grade_in mid = { 1, 7300, 9000, 200, 10, 9, 3, 2000, 20000 };
+    acr_gen1_mission_grade(&m, &mid, &o);
+    EXPECT(o.grade >= ACR_GEN1_GRADE_B && o.grade <= ACR_GEN1_GRADE_A && o.met == 5);
+    /* a failure: no grade */
+    in.success = 0;
+    acr_gen1_mission_grade(&m, &in, &o);
+    EXPECT(o.grade == ACR_GEN1_GRADE_NONE && o.met == 0 && o.pay_grade == 0);
+    /* no file objectives: two picked from the id, the same each time, never two AP ones */
+    acr_gen1_hidden h[3], h2[3];
+    const char *ids[] = { "C1", "C2", "C17", "C44", "C51", "U-ABCDEFGH" };
+    for (int i = 0; i < 6; ++i) {
+        EXPECT(acr_gen1_hidden_default(ids[i], h) == 2 && acr_gen1_hidden_default(ids[i], h2) == 2);
+        EXPECT(!memcmp(h, h2, 2 * sizeof h[0]) && h[0].kind && h[1].kind && (h[0].kind != h[1].kind || h[0].value != h[1].value));
+        EXPECT(!(h[0].kind == ACR_GEN1_HID_AP && h[1].kind == ACR_GEN1_HID_AP));
+    }
+    /* par: from the enemies, within 90..420, under 3/4 of a time limit */
+    EXPECT(acr_gen1_grade_par(0, 0, 0) == 90 && acr_gen1_grade_par(0, 10, 0) == 180 && acr_gen1_grade_par(0, 60, 0) == 420);
+    EXPECT(acr_gen1_grade_par(0, 10, 120000) == 90 && acr_gen1_grade_par(200, 0, 0) == 200);
+    /* the record keeps the best grade and every objective ever met, and the save keeps both */
+    static acr_gen1_mission_record r, r2;
+    memset(&r, 0, sizeof r);
+    acr_gen1_mission_book(&r, "C5", 1);
+    EXPECT(acr_gen1_mission_grade_book(&r, "C5", ACR_GEN1_GRADE_B, 1));
+    EXPECT(!acr_gen1_mission_grade_book(&r, "C5", ACR_GEN1_GRADE_C, 4));
+    EXPECT(acr_gen1_mission_grade_book(&r, "C5", ACR_GEN1_GRADE_S, 0));
+    unsigned found = 0;
+    EXPECT(acr_gen1_mission_best(&r, "C5", &found) == ACR_GEN1_GRADE_S && found == 5);
+    EXPECT(acr_gen1_mission_best(&r, "C6", &found) == 0 && found == 0);
+    static char buf[16384];
+    acr_gen1_mission_record_write(&r, buf, sizeof buf);
+    EXPECT(strstr(buf, "grades       = [\"C5 5 5\"]") != NULL);
+    acr_gen1_mission_record_read(&r2, buf);
+    EXPECT(acr_gen1_mission_best(&r2, "C5", &found) == ACR_GEN1_GRADE_S && found == 5);
+    EXPECT(acr_gen1_mission_flags(&r2, "C5") & ACR_GEN1_MISSION_DONE_BIT);
+    EXPECT(!strcmp(acr_gen1_grade_letter(ACR_GEN1_GRADE_S), "S") && !strcmp(acr_gen1_grade_letter(0), "-"));
+}
+
 int main(void) {
+    test_grades();
     test_progress();
     test_factions();
     test_triggers();
     test_share();
+    test_hub_parse();
     test_user_missions();
     test_variants();
     test_own_rules();

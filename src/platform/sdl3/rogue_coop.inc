@@ -104,11 +104,11 @@ static void coop_save(void) {
     char path[1200];
     size_t n = acr_gen1_coop_write(&C.run, text, sizeof text);
     file_path(k_coop_file[0], path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
     for (int p = 0; p < np(); ++p) {
         n = acr_gen1_save_write(&C.run.player[p].hangar, text, sizeof text);
         file_path(k_coop_file[1 + p], path, sizeof path);
-        if (n < sizeof text) SDL_SaveFile(path, text, n);
+        if (n < sizeof text) acr_save_file(path, text, n);
     }
 }
 
@@ -390,6 +390,7 @@ void rogue_coop_fight_over(int result, unsigned down) {
         C.screen = CS_MENU;
         return;
     }
+    career_rogue(R.fight.bonus ? "BONUS ROUND" : R.fight.fighters > 2 ? R.fight.name[2] : "FINAL DUEL", result == 1, 1);   /* the pilot career */
     if (R.fight.bonus) {
         /* A bonus round: a win gives each player an upgrade that fits
          * their build (the host draws them; the guest's come with the run). */

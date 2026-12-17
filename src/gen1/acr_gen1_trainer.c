@@ -254,7 +254,9 @@ void acr_gen1_trainer_stats(const acr_gen1_rec_summary *s, int n, const uint8_t 
     const int64_t T = A(live_ms);
     if (T <= 0) return;
     /* "a minute, x10": count * 600000 / ms */
-#define PER_MIN10(c, ms) u16(div0((int64_t)(c) * 600000, (ms)))
+/* (the count is kept under 2^43 so the product fits 64 bits: a damaged
+ * record's nonsense counts overflowed it; 2026-12-17 audit) */
+#define PER_MIN10(c, ms) u16(div0(((int64_t)(c) > ((int64_t)1 << 43) ? ((int64_t)1 << 43) : (int64_t)(c)) * 600000, (ms)))
 
     /* distance */
     for (int k = 0; k < ACR_GEN1_REC_RANGES; ++k) out->range[k] = permille(A(range_ms[k]), T);
