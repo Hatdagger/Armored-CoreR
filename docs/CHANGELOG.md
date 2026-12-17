@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Menu flair (hub terminal radar and signal trace, garage part scanner)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the hub/garage/menus slice.
+
+**Now.** With VISUALS = UPGRADED, in `garage.c` (`flair_radar`, `flair_wave`, `flair_scan`): the hub terminal shows
+a small radar with a turning sweep and fading blips (bottom left) and a running signal trace (bottom right); the
+chosen column's icon glow breathes; the chosen item gets an underline that draws itself and a glint that runs along
+it. GARAGE > ASSEMBLY and SHOP: the part window has breathing corner brackets, a ruler and a scan line running down
+the part. Thin lines only, clear of every text; nothing is saved and no key or layout changes.
+
+**Way back.** VISUALS = ORIGINAL draws none of it. Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: Hangar life (the hub's room has more going on)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". This is the hub slice.
