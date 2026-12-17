@@ -2,6 +2,15 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2 mission maps' own unit models (MTs, Strung's AC) exported
+
+**Why.** Owner, 2026-12-16: much more Gen 2 progress; AC2's story missions still draw MoA's MT as a stand-in.
+
+**Now.** `acr_ac2_stage_export` (`tools/acr_import/acr_stages_ac2.c`) finds a mission map's own unit models (4+
+meshes, after or unplaced among the stage's objects) and writes them as `unit-K.obj` / `.mtl` beside `visual.obj`,
+with their textures. Map 125 gives Strung's AC and its two MTs, 137 and 108 one MT each. Arena stages are unchanged
+(no such models). The game does not use them yet. Notes: docs/research/gen2-stages.md.
+
 ## 2026-12-17: Arena result flair (YOU WIN stamps, the prize counts up)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The Arena result window's share.

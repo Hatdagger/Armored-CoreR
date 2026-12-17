@@ -132,3 +132,26 @@ All eight export; both starts of each stand on a collision floor (152's,
 156's and 157's a little above it: they drop on); renders from start 1 look
 like the stages (space station, aircraft carrier, cylinder hall, dome, ...).
 Not checked: the game's own look on the device.
+
+## Mission maps' own unit models (2026-12-17)
+
+A mission map (files 101-145) also stores the models of the units it uses:
+part-style models of 4+ meshes (the stage's own objects have one mesh), each
+followed by a motion block (u32 node count, then `0x0011C200, 0x52,
+0x00F6CACD`; 30 nodes after the 28-mesh AC, 2 after the 3-mesh gate) and
+before the texture directory. Their textures are in the stage's texture
+directory. In map 125 (Raven Test) they sit after the stage's objects:
++0x1D1680 a 28-mesh AC (Strung's), +0x281910 a 10-mesh biped MT, +0x2BCB00
+an 11-mesh MT with a shoulder gun (the leader), and +0x1C7760 a 3-mesh gate
+(a prop). In 137 (Eliminate Informer, +0x34F760, the same 10-mesh MT, same
+size) and 108 (Defend the Bridge, +0x3F5D20, an 11-mesh walker with wide
+shoulders) the model is stored among the objects, with no node placing it.
+118 (MT Suppression) has none found this way. Which unit kind (file 10)
+uses which model is not read yet.
+
+`acr_ac2_stage_export` writes them as `unit-K.obj` / `unit-K.mtl` next to
+`visual.obj` (around their own origin, feet at y 0, at rest, in stored
+colours, the stage's `texture-NN.png`). Not yet used by the game: AC2
+MISSIONS still borrows MoA's MT (PR #475). Next: map unit kinds to models,
+read the motion blocks (likely the motion-set format, docs gen2-models.md),
+and draw these in place of the stand-in.

@@ -28,6 +28,8 @@
 /* Materials a visual file holds: the engine reads 16 a file (ACR_MTL_MAX),
  * the first file's first one being the untextured faces' "flat". */
 #define TEX_PER_FILE 15
+#define MAX_UNIT_MODELS 8   /* [Gen2] a mission map's own unit models (unit-K.obj) */
+#define UNIT_MIN_MESHES 4   /* [Gen2] fewer: a prop (map 125's 3-mesh gate), not a unit */
 /* An object this big (AC2 units, its box's half diagonal) is a sky dome or
  * cloud layer: drawn around the eye, as Gen 1 stages' skies are. */
 #define SKY_RADIUS 8000.0f
@@ -511,6 +513,26 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
     }
     if (!s.objs) { ok = 0; set_err(err, err_size, "no models in the Armored Core 2 stage file", NULL); }
 
+    /* [Gen2] 2026-12-17: a mission map's own units (MTs, helicopters, an AC):
+     * models of 4+ meshes stored after the stage's objects, each followed by
+     * its motion block (u32 node count, then 0x0011C200, 0x52, 0x00F6CACD ...),
+     * before the texture directory. Arena stages have none. They take object
+     * slots after the stage's (no node places them). */
+    const int stage_objs = s.objs;
+    int unit_obj[MAX_UNIT_MODELS], units = 0;
+    for (size_t u = o; ok && u + 16 <= tdir && units < MAX_UNIT_MODELS && s.objs < MAX_OBJECTS; u += 16) {
+        if (!is_model(&s, u, tdir) || le32(data + u) < UNIT_MIN_MESHES) continue;
+        object *ob = &s.obj[s.objs];
+        memset(ob, 0, sizeof *ob);
+        ob->model = (uint32_t)u;
+        ob->size = le32(data + u + 4);
+        ob->tris = model_tris(&s, ob, t, 65536);
+        if (ob->tris < 16) continue;                               /* not a body */
+        unit_obj[units++] = s.objs++;
+        u += ob->size - 16;
+    }
+    info->unit_models = (uint32_t)units;
+
     /* Object k = the k-th distinct node id (not 0) in the order the nodes
      * first use them; a stage can hold one more object, never placed. */
     if (ok) {
@@ -520,12 +542,21 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
             if (!nd->id) continue;
             int found = -1;
             for (uint32_t j = 1; j < i && found < 0; ++j) if (s.node[j].id == nd->id) found = s.node[j].obj;
-            if (found < 0 && next < s.objs) found = next++;
+            if (found < 0 && next < stage_objs) found = next++;
             nd->obj = found;
         }
+        /* [Gen2] a unit model stored among the stage's objects (maps 137, 108):
+         * one of 4+ meshes no node places. */
+        for (int k = 0; k < stage_objs && units < MAX_UNIT_MODELS; ++k) {
+            if (le32(data + s.obj[k].model) < UNIT_MIN_MESHES || s.obj[k].tris < 16) continue;
+            int placed = 0;
+            for (uint32_t i = 1; i < nodes && !placed; ++i) placed = s.node[i].obj == k && s.node[i].id;
+            if (!placed) unit_obj[units++] = k;
+        }
+        info->unit_models = (uint32_t)units;
         find_lights(&s, table_end, first_obj);
         read_textures(&s, tdir);
-        info->nodes = nodes; info->objects = (uint32_t)s.objs; info->textures = (uint32_t)s.texs;
+        info->nodes = nodes; info->objects = (uint32_t)stage_objs; info->textures = (uint32_t)s.texs;
     }
 
     /* Textures the drawn faces use, numbered in that order; the sky's too. */
@@ -551,6 +582,13 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                 if (ti < 0) continue;
                 if (s.tex[ti].out < 0) s.tex[ti].out = outs++;
                 if (sky) used_sky[ti] = 1;
+            }
+        }
+        for (int u = 0; ok && u < units; ++u) {   /* [Gen2] the map's own units */
+            const uint32_t nt = model_tris(&s, &s.obj[unit_obj[u]], t, 65536);
+            for (uint32_t k = 0; k < nt && k < 65536; ++k) {
+                const int ti = tex_of(&s, t[k].tex0);
+                if (ti >= 0 && s.tex[ti].out < 0) s.tex[ti].out = outs++;
             }
         }
         for (int i = 0; ok && i < s.texs; ++i) {
@@ -620,6 +658,42 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                 if (fclose(vo.f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
             }
         }
+    }
+
+    /* [Gen2] unit-K.obj: the map's own unit models (K: those after the objects, then unplaced ones among them),
+     * around their own origin (feet at y 0 as stored), at the stage's scale,
+     * in their stored colours; their textures are the stage's texture-NN.png.
+     * Older imports' extra files go. */
+    for (int u = 0; ok && u < MAX_UNIT_MODELS; ++u) {
+        char base[32];
+        snprintf(base, sizeof base, "unit-%d", u);
+        if (u >= units) {
+            snprintf(path, sizeof path, "%s/%s.obj", dir, base); remove(path);
+            snprintf(path, sizeof path, "%s/%s.mtl", dir, base); remove(path);
+            continue;
+        }
+        const object *ob = &s.obj[unit_obj[u]];
+        const uint32_t nt = model_tris(&s, ob, t, 65536);
+        static uint8_t used[MAX_TEX];
+        memset(used, 0, sizeof used);
+        for (uint32_t k = 0; k < nt && k < 65536; ++k) { const int ti = tex_of(&s, t[k].tex0); if (ti >= 0) used[ti] = 1; }
+        snprintf(path, sizeof path, "%s/%s.mtl", dir, base);
+        if (!write_mtl(path, &s, 0, 1, used)) { ok = 0; set_err(err, err_size, "cannot write", path); break; }
+        snprintf(path, sizeof path, "%s/%s.obj", dir, base);
+        vis_out vo;
+        memset(&vo, 0, sizeof vo);
+        if (!(vo.f = fopen(path, "w"))) { ok = 0; set_err(err, err_size, "cannot write", path); break; }
+        fprintf(vo.f, "# Armored Core 2 mission map %u: its own unit model %d (%u meshes, file +0x%X), at rest,\n"
+                      "# around its own origin. Engine axes and world units as visual.obj.\n"
+                      "mtllib %s.mtl\no %s\n", s.id, u, (unsigned)le32(data + ob->model), (unsigned)ob->model, base, base);
+        node id0;
+        memset(&id0, 0, sizeof id0);
+        id0.scl[0] = id0.scl[1] = id0.scl[2] = 1.0f;
+        id0.R[0] = id0.R[4] = id0.R[8] = 1.0f;
+        id0.obj = unit_obj[u];
+        id0.light_map = id0.light_unit = id0.fog = -1;
+        put_node(&s, &id0, t, nt < 65536 ? nt : 65536, -1, 1.0f, &vo);
+        if (fclose(vo.f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
     }
 
     /* collision.obj: each object's collision polygons, placed by its nodes,
