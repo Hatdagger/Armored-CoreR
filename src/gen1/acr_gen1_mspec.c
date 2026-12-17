@@ -1554,6 +1554,14 @@ int acr_gen1_mspec_flag(const acr_gen1_battle *b, const char *name) {
     return 0;
 }
 
+int acr_gen1_mspec_set_flag(acr_gen1_battle *b, const char *name) {
+    acr_gen1_mission *m = &b->mission;
+    if (!m->run.on || !m->spec) return 0;
+    for (int k = 0; k < m->spec->flags; ++k)
+        if (!strcmp(m->spec->flag[k], name)) { m->run.flags |= (uint16_t)(1u << k); return 1; }
+    return 0;
+}
+
 void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
     if (b->mission.run.on) say(&b->mission, line, box);
 }
