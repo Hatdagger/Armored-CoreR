@@ -65,7 +65,8 @@ oboo_open 93, oboo_charge 116, oboo_jet 120, oboo_fly 80, ex boost 100).
 | 11 / 12 / 13 | Overboost open (press) / charged (30 frames) / flying loop | |
 | 15 / 16 | Explosions (kind 7 records) | |
 | 19 | Shield loop | held slot 3 |
-| 22 / 23 | HUD warning beeps every 30 frames (which warnings: not found) | |
+| 22 / 23 | Energy out (charging) / AP under 10 %, every 30 frames | 0x1159B0 |
+| 27 | Caution (heat over 0.8 of the limit, jamming, ...), every 60 frames | 0x115870 |
 | 28 / 29 | Gun lock tick (every 10 frames) / locked | |
 | 30 / 31 / 32 | Missile lock tick / new lock / last lock | |
 | 36 | Dry fire | 0x147D30 |
@@ -95,7 +96,7 @@ voice follows the head part. Gen 1 ACs keep Gen 1's sounds. Range in AC2 metres 
 ## Open
 
 - The bullet hit sound was not found; hits play explosion 16 at 60 as a stand-in.
-- Which warnings beep 22 / 23 is not settled yet; your AC2 AC still uses Gen 1's warning beeps. Traced 2026-12-17:
+- Warning beeps settled 2026-12-17 (see "Warning beeps" below). Earlier trace kept for reference: Traced 2026-12-17:
   the HUD warning loop at **0x1159B0** walks bits 0-5 of the player unit's u16 **+0x10** (unit structs 0x38E0 apart
   from 0x2BB8F0) through the jump table at 0x433800. Each set bit shows HUD warning i through 0x117390(i, frames)
   (a per-player timer array at 0x1C7DBC8 + 2 i). Bit 0: 120 frames, no beep. **Bit 2: code 22** and bit 3: code
@@ -111,3 +112,23 @@ voice follows the head part. Gen 1 ACs keep Gen 1's sounds. Range in AC2 metres 
   row, so neither is the bullet hit sound.
 - Footsteps every 0.4 s while walking, not on the walk clip's frames (approximate).
 - Idling (38 / 39), the menu bank 2501, banks 2600-2603 and the Japanese voices are not used.
+
+## Warning beeps (2026-12-17)
+
+Two HUD loops beep for the viewing player only, at volume 0x50, note 60, on the battle clock's beat (gp-0x4E30):
+
+- **0x1159B0** walks unit **+0x10** bits 0-5. Bit 2 (code **22**, every 30 frames) is the *charging* flag: set at
+  0x139D74 when energy reaches 0 (energy word +0x08 zeroed) and at 0x141C38 by the energy dump; cleared at 0x139D3C
+  when the bar is full again. So 22 is AC2's energy-out beep. Bit 3 (code **23**, every 30 frames) is set by the
+  damage code at 0x140268 when AP (+0x04) x 10 < full AP (+0x800): the low-AP beep.
+- **0x1157C0** walks unit **+0x12** bits 0-7 (jump table 0x4337E0). Bit 0 is a summary set at 0x138BE0 when any
+  other +0x12 bit is set; it plays code **27** every 60 frames. The other bits show HUD cautions (0x1173B8, 120
+  frames): 0x02 = +0xC92 count (0x139BDC, from 0x140A08), 0x04 = +0xCA2 count (0x13EB98), 0x08 = jammed (+0xC8C,
+  the ECM frames, 0x1392A4), 0x10 = temperature over 0.8 (gp-0x7A78) of the limit and not yet overheated (0x13A070),
+  0x20 at 0x139FD8.
+- Overheat itself is +0x10 bit 15 (0x13A048), with no beep of its own.
+- No missile-alert or "being locked" beep was found in either loop.
+
+In ACR (sfx.c `g2_warn_beeps`): an AC2 AC you fly gets 22 while `gen2_charging`, 23 under a tenth of its AP, and 27
+while its temperature is over 0.8 of the limit; Gen 1's AP-low, red-zone and drained beeps are not played for it.
+The area-edge beep stays Gen 1's (AC2's not traced). Bullet hits still use the explosion stand-in.
