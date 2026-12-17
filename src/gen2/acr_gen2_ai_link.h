@@ -30,6 +30,8 @@ typedef struct acr_gen2_ai_pilot {
     uint8_t  weapons;
     uint32_t seed;
     const acr_gen1_stage *stage;            /* for the ray (the missile dodge) */
+    uint8_t  ext_press;                     /* [Gen2] the last step pressed L3 (the extension):
+                                             * the caller gives it to the link's input */
 } acr_gen2_ai_pilot;
 
 /* The pilot data (ac2-ai.bin). 1 if it is the right size. */

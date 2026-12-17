@@ -18,6 +18,8 @@
 #endif
 
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_deflate.h"       /* [Gen2] compressed PNGs and garage sources */
+#include "acr_png.h"          /* acr_inflate_zlib */
 #include "acr_stages_ac2.h"   /* [Gen2] the arena stages */
 #include "acr_missions_ac2.h" /* [Gen2] the story missions */
 #include "acr_arena_ac2.h"    /* [Gen2] the arena's Ravens (roadmap step 3) */
@@ -29,6 +31,8 @@
 #define AC2_MAX_MESHES 64
 #define AC2_MAX_TEX 16
 #define AC2_MAX_TRIS 20000
+#define AC2_CACHE_FILES 160
+#define AC2_CACHE_BYTES (64u << 20)
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint64_t le64(const uint8_t *p) { return (uint64_t)le32(p) | (uint64_t)le32(p + 4) << 32; }
@@ -243,7 +247,17 @@ typedef struct ac2_src {
     uint32_t lba, sectors;
     uint32_t start[AC2_MAX_IDS], len[AC2_MAX_IDS];   /* corrected start and length, sectors (len 0: none) */
     const char *dir;                                 /* split folder, or NULL */
+    /* [Gen2] files read lately (src_read): an import read each about 5 times
+     * (1 GB for 215 MB of files: file 10 and the motion sets for every AC) */
+    struct ac2_cached { uint32_t id; uint8_t *d; size_t n; uint32_t used; } cache[AC2_CACHE_FILES];
+    size_t cached_bytes;
+    uint32_t clock;
 } ac2_src;
+
+static void src_close(ac2_src *a) {
+    for (int i = 0; i < AC2_CACHE_FILES; ++i) free(a->cache[i].d);
+    free(a);
+}
 
 /* [Gen2] Another Age's new parts (2026-12-17). acr-import keeps them beside
  * Armored Core 2's in gen2/ac2/src/G (AC2 has no G block) under ids of their
@@ -435,17 +449,70 @@ static uint8_t *load_path(const char *path, size_t *bytes) {
     return d;
 }
 
-/* File `id`'s bytes (malloc'd), NULL if there is none. */
+static uint8_t *src_read_uncached(ac2_src *a, uint32_t id, size_t *bytes);
+
+/* File `id`'s bytes (malloc'd, the caller's to free), NULL if there is none.
+ * [Gen2] A copy from the cache when it was read lately; otherwise read and
+ * kept, the least lately used files leaving past 64 MB. */
 static uint8_t *src_read(ac2_src *a, uint32_t id, size_t *bytes) {
     *bytes = 0;
     if (id >= AC2_MAX_IDS) return NULL;
+    ++a->clock;
+    for (int i = 0; i < AC2_CACHE_FILES; ++i) {
+        struct ac2_cached *c = &a->cache[i];
+        if (!c->d || c->id != id) continue;
+        uint8_t *d = malloc(c->n ? c->n : 1);
+        if (!d) return NULL;
+        memcpy(d, c->d, c->n);
+        c->used = a->clock;
+        *bytes = c->n;
+        return d;
+    }
+    uint8_t *d = src_read_uncached(a, id, bytes);
+    if (!d || *bytes > AC2_CACHE_BYTES / 4) return d;
+    for (;;) {   /* room: a free slot and the byte budget */
+        int lru = -1, free_slot = -1;
+        for (int i = 0; i < AC2_CACHE_FILES; ++i) {
+            if (!a->cache[i].d) { if (free_slot < 0) free_slot = i; continue; }
+            if (lru < 0 || a->cache[i].used < a->cache[lru].used) lru = i;
+        }
+        if (free_slot >= 0 && a->cached_bytes + *bytes <= AC2_CACHE_BYTES) {
+            uint8_t *k = malloc(*bytes ? *bytes : 1);
+            if (k) {
+                memcpy(k, d, *bytes);
+                struct ac2_cached *c = &a->cache[free_slot];
+                c->id = id; c->d = k; c->n = *bytes; c->used = a->clock;
+                a->cached_bytes += *bytes;
+            }
+            return d;
+        }
+        if (lru < 0) return d;
+        a->cached_bytes -= a->cache[lru].n;
+        free(a->cache[lru].d);
+        a->cache[lru].d = NULL;
+    }
+}
+
+static uint8_t *src_read_uncached(ac2_src *a, uint32_t id, size_t *bytes) {
+    *bytes = 0;
     if (a->dir) {
         char path[AC2_PATH];
         snprintf(path, sizeof path, "%s/%s/%05u.bin", a->dir, group_of(id), (unsigned)id);
         uint8_t *d = load_path(path, bytes);
         if (d) return d;
         snprintf(path, sizeof path, "%s/%05u.bin", a->dir, (unsigned)id);
-        return load_path(path, bytes);
+        if ((d = load_path(path, bytes)) != NULL) return d;
+        /* [Gen2] the garage's compressed copy (copy_sources): u32 size, then zlib */
+        snprintf(path, sizeof path, "%s/%s/%05u.z", a->dir, group_of(id), (unsigned)id);
+        size_t zn = 0;
+        uint8_t *z = load_path(path, &zn);
+        if (!z) return NULL;
+        const size_t n = zn >= 4 ? le32(z) : 0;
+        d = n && n <= 64u << 20 ? malloc(n) : NULL;
+        if (d && acr_inflate_zlib(z + 4, zn - 4, d, n) != (long)n) { free(d); d = NULL; }
+        free(z);
+        if (d) *bytes = n;
+        return d;
     }
     uint32_t n = a->len[id];
     if (!n) return NULL;
@@ -505,6 +572,7 @@ static int part_load(ac2_src *a, uint32_t id, const char *kind, ac2_part *p) {
     p->id = id; p->kind = kind; p->f = f_of(id);
     const aa_part *aa = aa_by_b(id);   /* [Gen2] Another Age: its package's textures */
     if (aa) p->f = id == aa->b2 && aa->f2 ? aa->f2 : aa->f;
+    if (!p->f && id >= 801 && id <= 808) p->f = 3600 + (id - 801);   /* [Gen2] the left extension pods */
     p->data = src_read(a, id, &p->bytes);
     if (!p->data || !is_header(p->data, p->bytes)) { free(p->data); p->data = NULL; return 0; }
     if (p->f) {
@@ -529,28 +597,7 @@ static int tex_index(const ac2_part *p, uint64_t tex0) {
 }
 
 static int write_tex_png(const char *path, const acr_ac2_tex *t) {
-    return acr_write_png8(path, t->w, t->h, t->pixels, t->rgb, t->alpha);
-}
-
-/* ---- OBJ ---- */
-
-typedef struct obj_out { FILE *f; uint32_t verts; } obj_out;
-
-/* Triangles of one material (markers left out). */
-static void obj_tris(obj_out *o, const acr_ac2_tri *t, uint32_t n, const char *name, const char *mtl, float lift,
-                     const ac2_part *p, int want_tex) {
-    uint32_t k = 0;
-    for (uint32_t i = 0; i < n; ++i) {
-        if (t[i].marker) continue;
-        if (p && tex_index(p, t[i].tex0) != want_tex) continue;
-        if (!k++) fprintf(o->f, "o %s\nusemtl %s\n", name, mtl);
-        for (int c = 0; c < 3; ++c)
-            fprintf(o->f, "v %.3f %.3f %.3f\nvn %.4f %.4f %.4f\nvt %.4f %.4f\n", t[i].p[c][0], t[i].p[c][1] + lift,
-                    t[i].p[c][2], t[i].n[c][0], t[i].n[c][1], t[i].n[c][2], t[i].uv[c][0], 1.0f - t[i].uv[c][1]);
-        const uint32_t b = o->verts + 1;
-        fprintf(o->f, "f %u/%u/%u %u/%u/%u %u/%u/%u\n", b, b, b, b + 1, b + 1, b + 1, b + 2, b + 2, b + 2);
-        o->verts += 3;
-    }
+    return acr_write_png8_packed(path, t->w, t->h, t->pixels, t->rgb, t->alpha);
 }
 
 /* ---- glTF (binary) ---- */
@@ -598,6 +645,10 @@ typedef struct glb {
     int nkeys, plain_mat;
     int emblem_mat;                /* [Gen2] the arms' emblem strip's material, -1 none yet */
     int ok;
+    /* [Gen2] animation arrays already written, so a clip's channels share
+     * identical key times and values (about 3000 arrays an AC, 850 unlike) */
+    struct anim_seen { uint32_t hash; size_t at, bytes; int acc; } *seen;
+    int nseen, seen_cap;
 } glb;
 
 static int g_view(glb *g, const void *d, size_t n, int target) {
@@ -625,7 +676,16 @@ static int g_acc(glb *g, const float *d, int count, int comps) {
 
 /* Animation data: no bufferView target; SCALAR times get min/max (required by glTF). */
 static int g_acc_anim(glb *g, const float *d, int count, int comps) {
-    const int v = g_view(g, d, sizeof(float) * (size_t)count * (size_t)comps, 0);
+    const size_t bytes = sizeof(float) * (size_t)count * (size_t)comps;
+    uint32_t h = 2166136261u ^ (uint32_t)comps;
+    for (size_t i = 0; i < bytes; ++i) h = (h ^ ((const uint8_t *)d)[i]) * 16777619u;
+    for (int i = 0; i < g->nseen; ++i) {
+        const struct anim_seen *e = &g->seen[i];
+        if (e->hash == h && e->bytes == bytes && !memcmp(g->bin.p + e->at, d, bytes)) return e->acc;
+    }
+    if (!db_align4(&g->bin, 0)) g->ok = 0;
+    const size_t at = g->bin.n;
+    const int v = g_view(g, d, bytes, 0);
     static const char *const ty[] = { "", "SCALAR", "VEC2", "VEC3", "VEC4" };
     db_printf(&g->acc, "%s{\"bufferView\":%d,\"componentType\":5126,\"count\":%d,\"type\":\"%s\"",
               g->nacc ? "," : "", v, count, ty[comps]);
@@ -635,6 +695,15 @@ static int g_acc_anim(glb *g, const float *d, int count, int comps) {
         db_printf(&g->acc, ",\"min\":[%.9g],\"max\":[%.9g]", lo, hi);
     }
     db_put(&g->acc, "}", 1);
+    if (g->ok && g->nseen == g->seen_cap) {
+        const int cap = g->seen_cap ? 2 * g->seen_cap : 256;
+        struct anim_seen *q = realloc(g->seen, sizeof *q * (size_t)cap);
+        if (q) { g->seen = q; g->seen_cap = cap; }
+    }
+    if (g->nseen < g->seen_cap) {
+        struct anim_seen *e = &g->seen[g->nseen++];
+        e->hash = h; e->at = at; e->bytes = bytes; e->acc = g->nacc;
+    }
     return g->nacc++;
 }
 
@@ -892,6 +961,7 @@ static int g_save(glb *g, const char *path) {
 
 static void g_free(glb *g) {
     free(g->anims.p);
+    free(g->seen);
     free(g->bin.p); free(g->acc.p); free(g->views.p); free(g->meshes.p); free(g->mats.p); free(g->texs.p); free(g->imgs.p);
 }
 
@@ -903,16 +973,10 @@ static glb *g_new(void) {
 
 /* ---- export ---- */
 
-static const char *flat_mtl(const char *kind) {
-    if (!strcmp(kind, "booster")) return "joint";
-    if (!strncmp(kind, "weapon", 6) || !strcmp(kind, "back")) return "weapon";
-    return "frame";
-}
-
-static const char k_flat_mtls[] = "newmtl frame\nKd 0.62 0.64 0.60\nnewmtl joint\nKd 0.40 0.41 0.42\n"
-                                  "newmtl weapon\nKd 0.33 0.34 0.36\n";
-
-/* One part on its own: OBJ + MTL + PNGs + GLB in parts/<kind>/. */
+/* parts/<kind>/NNNN.glb, its textures inside (for looking at a part on its
+ * own; the game doesn't read these). [Gen2] Before 2026-12-17 an NNNN.obj,
+ * .mtl and loose PNGs were written beside it; ones an older import left are
+ * removed. */
 static int export_part(const ac2_part *p, const char *out_dir, acr_ac2_tri *tri) {
     char dir[AC2_PATH], path[AC2_PATH], pre[16];
     snprintf(dir, sizeof dir, "%s/gen2/ac2/parts/%s", out_dir, p->kind);
@@ -920,35 +984,27 @@ static int export_part(const ac2_part *p, const char *out_dir, acr_ac2_tri *tri)
     snprintf(pre, sizeof pre, "%04u", (unsigned)p->id);
     uint32_t n = acr_ac2_model_tris(p->data, p->bytes, NULL, tri, AC2_MAX_TRIS, NULL, 0, NULL);
     if (!n) return 1;
-    if (n > AC2_MAX_TRIS) n = AC2_MAX_TRIS;
-    for (int i = 0; i < p->ntex; ++i) {
+    int ok = 1;
+    for (int i = 0; ok && i < p->ntex; ++i) {
         snprintf(path, sizeof path, "%s/%s-%d.png", dir, pre, i);
-        if (!write_tex_png(path, &p->tex[i])) return 0;
+        ok = write_tex_png(path, &p->tex[i]);
     }
-    snprintf(path, sizeof path, "%s/%s.mtl", dir, pre);
-    FILE *m = fopen(path, "w");
-    if (!m) return 0;
-    fputs(k_flat_mtls, m);
-    for (int i = 0; i < p->ntex; ++i) fprintf(m, "newmtl tex%d\nKd 0.62 0.64 0.60\nmap_Kd %s-%d.png\n", i, pre, i);
-    if (fclose(m) != 0) return 0;
+    glb *g = ok ? g_new() : NULL;
+    if (g) {
+        g_part(g, p, -1, dir, pre, NULL, NULL);
+        snprintf(path, sizeof path, "%s/%s.glb", dir, pre);
+        ok = g_save(g, path);
+        g_free(g);
+        free(g);
+    } else ok = 0;
+    for (int i = 0; i < AC2_MAX_TEX; ++i) {
+        snprintf(path, sizeof path, "%s/%s-%d.png", dir, pre, i);
+        remove(path);
+    }
     snprintf(path, sizeof path, "%s/%s.obj", dir, pre);
-    obj_out o = { fopen(path, "w"), 0 };
-    if (!o.f) return 0;
-    fprintf(o.f, "# Armored Core 2 file %u (%s), shop package %u, Gen 1 model space x%.0f\nmtllib %s.mtl\n",
-            (unsigned)p->id, p->kind, (unsigned)p->f, (double)ACR_AC2_SCALE, pre);
-    for (int i = -1; i < p->ntex; ++i) {
-        char mt[16];
-        snprintf(mt, sizeof mt, "tex%d", i);
-        obj_tris(&o, tri, n, p->kind, i < 0 ? flat_mtl(p->kind) : mt, 0.0f, p, i);
-    }
-    if (fclose(o.f) != 0) return 0;
-    glb *g = g_new();
-    if (!g) return 0;
-    g_part(g, p, -1, dir, pre, NULL, NULL);
-    snprintf(path, sizeof path, "%s/%s.glb", dir, pre);
-    const int ok = g_save(g, path);
-    g_free(g);
-    free(g);
+    remove(path);
+    snprintf(path, sizeof path, "%s/%s.mtl", dir, pre);
+    remove(path);
     return ok;
 }
 
@@ -1062,7 +1118,7 @@ static int write_hand_model(const char *dir, const char *obj_name, const acr_ac2
         uint8_t pal[256 * 3], alpha[256];
         for (int i = 0; i < 256; ++i) { pal[3 * i] = pal[3 * i + 1] = pal[3 * i + 2] = (uint8_t)i; alpha[i] = 255; }
         snprintf(path, sizeof path, "%s/texture.png", dir);
-        if (!acr_write_png8(path, at->w, at->h, at->pix, pal, alpha)) return 0;
+        if (!acr_write_png8_packed(path, at->w, at->h, at->pix, pal, alpha)) return 0;
     }
     snprintf(path, sizeof path, "%s/part.mtl", dir);
     FILE *m = fopen(path, "w");
@@ -1862,11 +1918,35 @@ static int fcs_read(ac2_src *a, uint32_t f, ac2_fcs *o) {
     return o->ok;
 }
 
+/* [Gen2] 2026-12-17: an extension pod's model: B base + k for F 3600 + k
+ * (base 761 the right pod, 801 the left), 0 none. */
+static uint32_t ext_b_of(uint32_t f, uint32_t base) {
+    return f >= 3600 && f <= 3607 ? base + (f - 3600) : 0;
+}
+
+/* Where an extension pod sits (Gen 1 model space, like the back mounts):
+ * AC2 hangs the pods (unit +0xC58 / +0xC5C) on a node not traced yet, so
+ * this is a stand-in: on top of the shoulder, over the core's back mount
+ * on that side (side 0 the left, +x), level with the core's middle. Each
+ * pod model is built out to its own side of its origin. */
+static void ext_mount(const float mount[2][3], const int mount_ok[2], int side, float out[3]) {
+    const float sx = side == 0 ? 1.0f : -1.0f;
+    if (mount_ok[side]) {
+        out[0] = mount[side][0] - sx * 0.3f * ACR_AC2_SCALE;
+        out[1] = mount[side][1] + 0.4f * ACR_AC2_SCALE;
+        out[2] = 0.0f;
+    } else {
+        out[0] = sx * 1.6f * ACR_AC2_SCALE;
+        out[1] = 9.2f * ACR_AC2_SCALE;
+        out[2] = 0.0f;
+    }
+}
+
 /* build.toml: what acr_gen2_acfile_parse (src/gen2/acr_gen2_acfile.c) reads. */
 static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (*w)[AC2_REC_WORDS],
                             char (*names)[24], const uint32_t *b_ids, int nslots, double height, uint32_t drawn,
                             int textured, int anims, uint16_t (*mw)[AC2_REC_WORDS], char (*mnames)[24],
-                            const int fold[2], const ac2_fold *fd, const ac2_fcs *fcs) {
+                            const int fold[2], const ac2_fold *fd, const ac2_fcs *fcs, const unsigned extw[5]) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r",
@@ -1928,8 +2008,20 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
         fprintf(f, "\n# AC2's AI (SLUS_200.14 0x134290, 0x1347B0, 0x146FB8): the parts' kinds, 255 = none\n"
                    "ai_left_kind = %u   # left-arm part w7 low byte: 0 / 1 blades, 2 shields\n"
                    "ai_arms_type = %u   # arms w11 low byte: 0 hands, 1 weapon arms, 2 blade arms\n"
-                   "ai_ext_kind = %u    # extension w7 low byte: 0 back booster, 2 radar, 3 interceptor ...\n",
+                   "ai_ext_kind = %u    # extension w7 low byte: 0 back booster, 1 dive booster, 2 relation missile, 3+ interceptor\n",
                 left, (unsigned)(w[2][11] & 0xFF), d->more[1] ? (unsigned)(mw[1][7] & 0xFF) : 255u);
+    }
+    if (d->more[1] >= 3600 && d->more[1] <= 3607) {   /* [Gen2] 2026-12-17: its extension */
+        const uint16_t *E = mw[1];
+        fprintf(f, "\n# Its extension (%s; SLUS_200.14 0x142260, docs/research/gen2-extensions.md):\n"
+                   "# [kind (w7 low: 0 back booster, 1 dive booster, 2 relation missile, 3 interceptor), w8 boost power,\n"
+                   "# w9 energy a boost, w10 (low: thrust frames, high: end frame), w12 (low: %% a frame to take a missile\n"
+                   "# on, high: %% a shot misses), w13 angle (degrees), w14 range (squared metres)]\n"
+                   "extension_def = [%u, %u, %u, %u, %u, %u, %u]\n"
+                   "# its weapon (file 10 row w11): [ammo, energy a shot, reload frames, attack, the pods' launch points]\n"
+                   "extension_weapon = [%u, %u, %u, %u, %u]\n",
+                mnames[1], (unsigned)(E[7] & 0xFF), (unsigned)E[8], (unsigned)E[9], (unsigned)E[10], (unsigned)E[12],
+                (unsigned)E[13], (unsigned)E[14], extw[0], extw[1], extw[2], extw[3], extw[4]);
     }
     if (d->more[2] >= 3735 && d->more[2] <= 3738) {   /* [Gen2] 2026-12-10: its shield (F 3735-3738) */
         const uint16_t *S = mw[2];
@@ -1999,9 +2091,14 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                       : d->more[2] >= 3735 && d->more[2] <= 3738 ? 566u + (d->more[2] - 3735u) : 0u, "weapon-l", "weapon-l" },
         { d->back_l ? back_l_b_of(d->back_l) : 0, "back", "back-l" },
         { d->back_r ? b_of(d->back_r) : 0, "back", "back-r" },
+        /* [Gen2] 2026-12-17: the extension's two pods (F 3600 + k): the left
+         * one (+x) is B 801 + k, the right B 761 + k (ELF names exb01 ... exm04) */
+        { ext_b_of(d->more[1], 801), "extension", "ext-l" },
+        { ext_b_of(d->more[1], 761), "extension", "ext-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
-    enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8 };
+    enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8,
+           T_EXT_L_SLOT = 9, T_EXT_R_SLOT = 10 };
     /* Stats: head core arms legs booster fcs generator radiator arm_r arm_l back_l back_r */
     enum { NS = 12 };
     uint16_t w[NS][AC2_REC_WORDS];
@@ -2031,7 +2128,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         }
     }
     for (int i = 0; i < NT; ++i)
-        if ((i > T_BLADE_SLOT && !(&d->head)[9 + (i - T_BLADE_SLOT)]) || (i == T_BLADE_SLOT && !k_test[i].id) ||
+        if ((i == T_BACK_L_SLOT && !d->back_l) || (i == T_BACK_R_SLOT && !d->back_r) ||
+            (i >= T_EXT_L_SLOT && !k_test[i].id) || (i == T_BLADE_SLOT && !k_test[i].id) ||
             (i == 4 && !d->booster) ||
             (i == T_WEAPON_SLOT && !d->weapon_r))
             memset(&p[i], 0, sizeof p[i]);   /* none */
@@ -2054,7 +2152,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
      * the left), as they are stored: barrels forward, as AC2 shows them
      * deployed. How AC2 folds them when not in use is not decoded. */
     float mount[2][3];
-    int mount_ok[2] = { 0, 0 };
+    int mount_ok[2] = { 0, 0 }, ext_points = 0;
     for (int i = 0; i < NT; ++i) {
         start[i] = used;
         if (!p[i].data) continue;   /* an empty optional slot */
@@ -2080,6 +2178,15 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         if (s >= 0 && s < 2 && mount_ok[s])
             for (uint32_t t = first; t < used; ++t)
                 for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += mount[s][k];
+        const int e = i - T_EXT_L_SLOT;   /* [Gen2] an extension pod: on its shoulder (ext_mount) */
+        if (e >= 0 && e < 2) {
+            float em[3];
+            ext_mount(mount, mount_ok, e, em);
+            for (uint32_t t = first; t < used; ++t) {
+                if (tri[t].marker) ++ext_points;   /* its launch points (0x142350) */
+                for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += em[k];
+            }
+        }
     }
     start[NT] = used;
     /* Parts are stored assembled on two-legged legs (the waist about 7.2 m
@@ -2113,46 +2220,22 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
     else snprintf(dir, sizeof dir, "%s/gen2/ac2/%s", out_dir, d->folder);
     snprintf(path, sizeof path, "%s", dir);
     ok = make_dirs(dir);
-    /* Textures: <part>-K.png beside ac.obj; a material each (the renderer's
-     * MTL holds 16: three flat ones, the rest textures, then flat again). */
-    int textured = 0;
+    /* Textures: <part>-K.png, read back into ac.glb (g_part) and removed
+     * after it: the game reads only ac.glb (gen2_ac.c). [Gen2] Before
+     * 2026-12-17 an ac.obj / ac.mtl copy was written as well (about 0.9 MB an
+     * AC, never read); one an older import left is removed. */
     for (int i = 0; ok && i < NT; ++i)
         for (int k = 0; k < p[i].ntex; ++k) {
             snprintf(path, sizeof path, "%s/%s-%d.png", dir, k_test[i].name, k);
             ok = write_tex_png(path, &p[i].tex[k]);
         }
-    if (ok) {
-        snprintf(path, sizeof path, "%s/ac.mtl", dir);
-        FILE *m = fopen(path, "w");
-        ok = m != NULL;
-        if (ok) {
-            fputs(k_flat_mtls, m);
-            for (int i = 0; i < NT; ++i)
-                for (int k = 0; k < p[i].ntex && textured < 13; ++k, ++textured)
-                    fprintf(m, "newmtl %s-%d\nKd 0.62 0.64 0.60\nmap_Kd %s-%d.png\n", k_test[i].name, k, k_test[i].name, k);
-            ok = fclose(m) == 0;
-        }
-    }
-    if (ok) {
-        snprintf(path, sizeof path, "%s/ac.obj", dir);
-        obj_out o = { fopen(path, "w"), 0 };
-        ok = o.f != NULL;
-        if (ok) {
-            fprintf(o.f, "# Armored Core 2 test AC, Gen 1 model space (x%.0f), feet on 0\nmtllib ac.mtl\n",
-                    (double)ACR_AC2_SCALE);
-            int budget = 13;
-            for (int i = 0; i < NT; ++i)
-                for (int k = -1; p[i].data && k < p[i].ntex; ++k) {
-                    char mt[48];
-                    const int tex = k >= 0 && budget > 0;
-                    if (k >= 0) --budget;
-                    snprintf(mt, sizeof mt, "%s-%d", k_test[i].name, k);
-                    obj_tris(&o, tri + start[i], start[i + 1] - start[i], k_test[i].name,
-                             tex ? mt : flat_mtl(k_test[i].kind), -floor_y, &p[i], k);
-                }
-            ok = fclose(o.f) == 0;
-        }
-    }
+    int textured = 0;    /* build.toml's count: the textures the old MTL held (13 at most) */
+    for (int i = 0; i < NT; ++i) textured += p[i].ntex;
+    if (textured > 13) textured = 13;
+    snprintf(path, sizeof path, "%s/ac.obj", dir);
+    remove(path);
+    snprintf(path, sizeof path, "%s/ac.mtl", dir);
+    remove(path);
     if (ok) {   /* one glTF: the arms' right hand carries the weapon */
         glb *g = g_new();
         ok = g != NULL;
@@ -2219,6 +2302,20 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                 gnode *m0 = &g->nodes[bn.node[0]];   /* the unit's first mesh is at its origin */
                 for (int c = 0; c < 3; ++c) m0->t[c] = mount[s][c] / ACR_AC2_SCALE;   /* same axes as the glTF */
             }
+            for (int e = 0; e < 2; ++e) {   /* [Gen2] the extension's pods on the waist, at ext_mount */
+                ac2_part *ep = &p[T_EXT_L_SLOT + e];
+                if (!ep->data) continue;
+                part_nodes en;
+                memset(&en, 0, sizeof en);
+                const int root = g_part(g, ep, waist, dir, k_test[T_EXT_L_SLOT + e].name, NULL, &en);
+                if (!pn[1].n || !en.n) continue;
+                g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
+                g->nodes[root].t[2] = pn[1].pos[0][2];
+                float em[3];
+                ext_mount(mount, mount_ok, e, em);
+                gnode *m0 = &g->nodes[en.node[0]];
+                for (int c = 0; c < 3; ++c) m0->t[c] += em[c] / ACR_AC2_SCALE;
+            }
             int lg = -1;
             const int set = gset = motion_set(p[1].f, p[3].f, p[0].f, &lg);
             float hm[3];   /* head on the set's head mount (node 12), not the head file's pivot */
@@ -2240,6 +2337,14 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
             g_free(g);
             free(g);
         }
+    }
+    {   /* the loose textures are in ac.glb now */
+        char png[AC2_PATH];
+        for (int i = 0; i < NT; ++i)
+            for (int k = 0; k < AC2_MAX_TEX; ++k) {
+                snprintf(png, sizeof png, "%s/%s-%d.png", dir, k_test[i].name, k);
+                remove(png);
+            }
     }
     if (ok && gait_ok) {   /* the walk numbers the movement code reads (gen2_ac.c gen2_ac_gait) */
         snprintf(path, sizeof path, "%s/gait.toml", dir);
@@ -2292,8 +2397,23 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         }
         ac2_fcs fcs;
         if (d->fcs) fcs_read(a, d->fcs, &fcs); else memset(&fcs, 0, sizeof fcs);
+        /* [Gen2] the extension's weapon row (w11, kinds 2 and 3: file 10) */
+        unsigned extw[5] = { 0, 0, 0, 0, (unsigned)ext_points };
+        if (d->more[1] && ((mw[1][7] & 0xFF) == 2 || (mw[1][7] & 0xFF) == 3)) {
+            size_t n10 = 0;
+            uint8_t *f10 = src_read(a, 10, &n10);
+            const size_t wo = AC2_WEAPON_ROWS + 0x80u * mw[1][11];
+            if (f10 && mw[1][11] < 128 && wo + 0x80 <= n10) {
+                const int energy = le16(f10 + wo + 24) == 0x27;
+                extw[0] = le16(f10 + wo + 4);                    /* ammo w2 */
+                extw[1] = energy ? le16(f10 + wo + 6) : 0u;     /* energy a shot w3 (energy rows only) */
+                extw[2] = le16(f10 + wo + 16) & 0xFF;            /* reload: w8 low byte */
+                extw[3] = le16(f10 + wo + 26);                   /* attack w13 */
+            }
+            free(f10);
+        }
         ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims, mw, mnames, fold,
-                              fd, &fcs);
+                              fd, &fcs, extw);
     }
     for (int i = 0; i < NT; ++i) part_free(&p[i]);
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", path);
@@ -2439,9 +2559,11 @@ static int export_shop(ac2_src *a, const char *out_dir) {
 }
 
 /* [Gen2] B2: the disc files the garage's AC builder needs (acr_ac2_assemble),
- * copied as a split folder, gen2/ac2/src/<group>/NNNNN.bin: file 10 (the
- * weapon rows), the B block (part models, motion sets, motion banks) and
- * the F block (shop packages: textures and records). About 100 MB. */
+ * as a split folder, gen2/ac2/src/<group>/NNNNN.z: file 10 (the weapon
+ * rows), the B block (part models, motion sets, motion banks) and the F block
+ * (shop packages: textures and records). Each is compressed (u32 size, then
+ * a zlib stream; src_read inflates it): 110 MB as plain copies, about 18 MB
+ * so. A plain NNNNN.bin an older import left is removed (same bytes). */
 static int copy_sources(ac2_src *a, const char *out_dir) {
     static const struct { uint32_t lo, hi; } k[] = { { 10, 10 }, { 300, 899 }, { 3400, 3801 } };
     char path[AC2_PATH];
@@ -2453,14 +2575,21 @@ static int copy_sources(ac2_src *a, const char *out_dir) {
             if (!d) continue;
             snprintf(path, sizeof path, "%s/gen2/ac2/src/%s", out_dir, group_of(id));
             int ok = make_dirs(path);
+            size_t zn = 0;
+            uint8_t *z = ok ? acr_zlib_compress(d, n, &zn) : NULL;
+            free(d);
+            ok = z != NULL;
             if (ok) {
-                snprintf(path, sizeof path, "%s/gen2/ac2/src/%s/%05u.bin", out_dir, group_of(id), (unsigned)id);
+                snprintf(path, sizeof path, "%s/gen2/ac2/src/%s/%05u.z", out_dir, group_of(id), (unsigned)id);
+                const uint8_t size[4] = { (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24) };
                 FILE *f = fopen(path, "wb");
-                ok = f && fwrite(d, 1, n, f) == n;
+                ok = f && fwrite(size, 1, 4, f) == 4 && fwrite(z, 1, zn, f) == zn;
                 if (f && fclose(f) != 0) ok = 0;
             }
-            free(d);
+            free(z);
             if (!ok) return 0;
+            snprintf(path, sizeof path, "%s/gen2/ac2/src/%s/%05u.bin", out_dir, group_of(id), (unsigned)id);
+            remove(path);
             ++copied;
         }
     return copied > 0;
@@ -2490,7 +2619,7 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", folder);
     free(p);
     free(tri);
-    free(a);
+    src_close(a);
     return ok;
 }
 
@@ -2666,10 +2795,15 @@ typedef struct aa_stream {
     int fp_at;
     uint32_t cached;
     uint8_t sec[2048];
+    /* [Gen2] the AC2 import's compressed copies (copy_sources): files whose
+     * path ends .z are inflated whole when first read, one at a time */
+    uint8_t *mem;
+    int mem_at;
 } aa_stream;
 
 static void aa_stream_close(aa_stream *s) {
     if (s->fp) fclose(s->fp);
+    free(s->mem);
     free(s->path);
     free(s->start);
     memset(s, 0, sizeof *s);
@@ -2679,15 +2813,23 @@ static int aa_stream_split(aa_stream *s, const char *dir, uint32_t lo, uint32_t 
     memset(s, 0, sizeof *s);
     s->path = calloc(hi - lo + 1, sizeof *s->path);
     s->start = calloc(hi - lo + 1, sizeof *s->start);
-    s->fp_at = -1;
+    s->fp_at = s->mem_at = -1;
     if (!s->path || !s->start) return 0;
     for (uint32_t id = lo; id <= hi; ++id) {
         char p[AC2_PATH];
         snprintf(p, sizeof p, "%s/%s/%05u.bin", dir, group_of(id), (unsigned)id);
         FILE *f = fopen(p, "rb");
         if (!f) { snprintf(p, sizeof p, "%s/%05u.bin", dir, (unsigned)id); f = fopen(p, "rb"); }
+        long n = -1;
+        if (!f) {   /* [Gen2] a compressed copy: its size is its first 4 bytes */
+            snprintf(p, sizeof p, "%s/%s/%05u.z", dir, group_of(id), (unsigned)id);
+            f = fopen(p, "rb");
+            uint8_t h[4];
+            if (f && fread(h, 1, 4, f) == 4) n = (long)le32(h);
+        } else {
+            n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+        }
         if (!f) continue;
-        long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
         fclose(f);
         if (n <= 0) continue;
         memcpy(s->path[s->nfiles], p, sizeof p);
@@ -2713,6 +2855,27 @@ static int aa_read(aa_stream *s, uint64_t off, uint8_t *out, size_t n) {
         } else {
             int k = s->fp_at >= 0 && off >= s->start[s->fp_at] ? s->fp_at : 0;
             while (k + 1 < s->nfiles && s->start[k + 1] <= off) ++k;
+            const size_t pl = strlen(s->path[k]);
+            if (pl > 2 && !strcmp(s->path[k] + pl - 2, ".z")) {   /* [Gen2] compressed copy */
+                const uint64_t end = k + 1 < s->nfiles ? s->start[k + 1] : s->total;
+                if (s->mem_at != k) {
+                    free(s->mem);
+                    s->mem = NULL;
+                    s->mem_at = -1;
+                    size_t zn = 0;
+                    uint8_t *z = load_path(s->path[k], &zn);
+                    const size_t len = (size_t)(end - s->start[k]);
+                    s->mem = z && zn > 4 ? malloc(len ? len : 1) : NULL;
+                    if (s->mem && acr_inflate_zlib(z + 4, zn - 4, s->mem, len) != (long)len) { free(s->mem); s->mem = NULL; }
+                    free(z);
+                    if (!s->mem) return 0;
+                    s->mem_at = k;
+                }
+                got = end - off < n ? (size_t)(end - off) : n;
+                memcpy(out, s->mem + (off - s->start[k]), got);
+                off += got; out += got; n -= got;
+                continue;
+            }
             if (k != s->fp_at) {
                 if (s->fp) fclose(s->fp);
                 s->fp = fopen(s->path[k], "rb");
@@ -3271,7 +3434,7 @@ int acr_export_ac2_models(acr_disc *disc, const char *out_dir, uint32_t *parts, 
     ac2_src *a = calloc(1, sizeof *a);
     if (!a) { set_err(err, err_size, "out of memory", NULL); return 0; }
     int ok = src_open_disc(a, disc, err, err_size) && export_all(a, out_dir, parts, err, err_size);
-    free(a);
+    src_close(a);
     return ok;
 }
 
@@ -3281,6 +3444,6 @@ int acr_export_ac2_models_split(const char *split_dir, const char *out_dir, uint
     if (!a) { set_err(err, err_size, "out of memory", NULL); return 0; }
     a->dir = split_dir;
     const int ok = export_all(a, out_dir, parts, err, err_size);
-    free(a);
+    src_close(a);
     return ok;
 }

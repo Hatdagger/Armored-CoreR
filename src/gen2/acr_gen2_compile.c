@@ -17,7 +17,8 @@ const acr_gen2_tuning acr_gen2_tuning_ac2 = {
     12000.0f, 1.2f, 2.0f,
     3000.0f, 0.8f, 4.0f, 0.05f,
     1.15f,
-    0.55f, 1.48f, 0.042f, 1.74f, 13.0f
+    0.55f, 1.48f, 0.042f, 1.74f, 13.0f,
+    0.4f, 1.8f
 };
 
 /* Another Age (SLUS_202.49): the same code, eight values changed. */
@@ -33,7 +34,8 @@ const acr_gen2_tuning acr_gen2_tuning_aa = {
     12000.0f, 1.2f, 2.0f,
     3000.0f, 0.8f, 4.0f, 0.05f,
     1.15f,
-    0.55f, 1.48f, 0.042f, 1.74f, 13.0f
+    0.55f, 1.48f, 0.042f, 1.74f, 13.0f,
+    0.4f, 1.8f
 };
 
 float acr_gen2_clampf(float x, float k, float lo, float hi)
@@ -167,4 +169,31 @@ void acr_gen2_compile(const acr_gen2_tuning *t, const acr_gen2_build *b, acr_gen
     out->boost_max = (int32_t)g2_add((float)b->max_charge,
                                      (b->option_mask & ACR_GEN2_OPT_CHARGE) ? t->opt_charge_add : 0.0f);
     out->boost_redarea = b->red_zone;
+
+    /* [Gen2] the extension (0x146640 boosters, 0x145B94 interceptors,
+     * 0x146B5C its energy cost) */
+    /* every extension field set, none left as the caller's memory had it */
+    out->ext_kind = ACR_GEN2_EXT_NONE;
+    out->ext_cost = out->ext_thrust = out->ext_end = 0;
+    out->ext_accel = out->ext_kick = out->ext_range = out->ext_angle = 0.0f;
+    out->ext_chance = out->ext_miss = out->ext_ammo = out->ext_reload = 0;
+    out->ext_shot_energy = out->ext_points = out->ext_attack = 0;
+    if (b->extension.present && b->ai_ext_kind < 5) {
+        const float p = g2_div((float)b->ext_power, t->std_boost_power);
+        out->ext_kind = b->ai_ext_kind >= 3 ? ACR_GEN2_EXT_GUARD : b->ai_ext_kind + 1;
+        out->ext_accel = g2_mul(p, t->ext_accel_rate);
+        out->ext_kick = g2_mul(p, t->ext_kick_rate);
+        out->ext_thrust = b->ext_time & 0xFF;
+        out->ext_end = b->ext_time >> 8;
+        out->ext_cost = b->ext_cost;
+        out->ext_range = (float)b->ext_range;
+        out->ext_angle = g2_div(g2_mul((float)(int16_t)b->ext_angle, 3.1415927f), 180.0f);
+        out->ext_chance = b->ext_w12 & 0xFF;
+        out->ext_miss = b->ext_w12 >> 8;
+        out->ext_ammo = b->ext_ammo;
+        out->ext_reload = b->ext_reload;
+        out->ext_shot_energy = b->ext_shot_energy;
+        out->ext_points = b->ext_points;
+        out->ext_attack = b->ext_attack;
+    }
 }

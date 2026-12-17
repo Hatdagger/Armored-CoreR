@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's own stage names
+
+**Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to the AC2 arena
+screens and split screen VERSUS: AC2's stages were listed as AC2 ARENA 1-8, AC2 VS MAP 1-6 and AC2 VS ARENA 1-8.
+
+**Now.** Every AC2 arena and VS stage carries AC2's own name from the game's battlefield list (ORBITAL RING, EMERAUDE
+CARIER, ABYSS, BATTLE DOME, ETAL BASE, SLUICE GATE, ABANDONED HIGHWAY, CAVE; OLD DOME OF MURAKUMO, MALEA BASE, LAVA
+ZONE, ARDEN RIVER, ZIO MATRIX'S MARS HQ, FALNA CRATERS), in the stage pickers at once and in stage.toml after the next
+import. Which file is which comes from the game's map table and the stages' own textures
+(src/gen2/acr_gen2_stage_names.h). Gen 1 builds are unchanged.
+
+**Way back.** Revert the PR (the header and its lines in stage_list.c and acr_stages_ac2.c).
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
 **Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
@@ -845,6 +857,22 @@ test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
 **Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
 garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
+
+**Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.
+Owner, 2026-12-16: do as much meaningful Gen 2 work as possible.
+
+**Now.** All behind `ACR_GEN2`; details in docs/research/gen2-extensions.md.
+- The 8 AC2 extensions behave as in SLUS_200.14: back and dive boosters (energy, kick, thrust frames), relation
+  missiles (a missile from each launch point with the AC's own volley, then a reload), anti-missile / anti-laser
+  pods (range, angle, chance, misses; REX pays energy a shot).
+- Player (GEN 2 PILOT): L3, Y with DUAL ANALOG, Z on the keyboard. HUD: type, rounds and state bottom right.
+- AC2's arena AI presses its extension (the #443 plans).
+- acr-import: `extension_def` / `extension_weapon` lines in build.toml, the pods on the AC model. Needs RE-IMPORT
+  DISC for AC2.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Older build.toml files without the new lines
+load as before (the extension only weighs and drains).
 ## 2026-12-17: [Gen2] AC2 emblems on the player's Gen 2 AC (and the arena Ravens')
 
 **Why.** Owner approved the Gen 2 task list on 2026-12-17, item 16: AC2's emblem picker (Gen 2 project).
@@ -894,6 +922,23 @@ over many PRs and menus.
 (over boost, extension), and each Gen 2 mode with what to press and expect. Docs only; no code change.
 
 **Way back.** Delete the file.
+
+## 2026-12-17: [Gen2] Armored Core 2 import a third the size, read once, and tested end to end
+
+**Why.** Owner approved (2026-12-17, queued tasks 17 and 19): tests so AC2 imports can't silently break, and a
+faster, smaller AC2 import (the garage's disc copies alone were 110 MB).
+
+**Now.** An AC2 import is 127 MB in 1,731 files instead of 358 MB in 3,464, with the same models, textures and
+animations: AC2 PNGs are really compressed (new `tools/acr_import/acr_deflate.c`), the garage's disc copies are
+compressed (`gen2/ac2/src/*/NNNNN.z`), the `ac.obj` / `ac.mtl` / loose PNG copies nothing read are gone (assembled
+ACs and `parts/` keep `.glb` only), and animation arrays a clip repeats are stored once. The import keeps recently
+read disc files in memory (64 MB at most), so it reads about 470 MB from the disc instead of 1 GB. New tests:
+`gen2_deflate` (CI) and `gen2_import_disc`, the whole import on real AC2 disc files (every part, AC, arena Raven,
+stage and shop entry, and a garage AC built with each shop part), skipped where the disc files aren't there, as in
+CI. Gen 1 imports are unchanged. docs/research/gen2-import.md.
+
+**Way back.** Revert the PR. Imports made with it still load in older builds except the Gen 2 garage, which needs
+RE-IMPORT DISC to get plain `.bin` copies back.
 
 ## 2026-12-16: Intro movie, title screen and attract demo
 

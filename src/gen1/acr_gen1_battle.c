@@ -1500,6 +1500,97 @@ static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *
     }
 }
 
+/* [Gen 2] Relation missiles (SLUS_200.14 0x142958, called from the missile
+ * launch through unit +0xD54): one more missile from each pod at the
+ * launch's target, a round each, then the extension reloads (the AC2 body,
+ * acr_gen2_ext_fired). They fly as the launch's own missile and hit with
+ * the extension's attack. The pods sit on the shoulders. */
+static void gen2_relation(acr_gen1_battle *b, int i, int wi, int t) {
+    acr_gen1_fighter *f = &b->f[i];
+    if (!f->gen2 || f->gen2_ext_kind != ACR_GEN2_EXT_KIND_RELATION || !f->gen2_ext_armed) return;
+    const int n = f->gen2_ext_points ? f->gen2_ext_points : 1;
+    for (int k = 0; k < n && f->gen2_ext_ammo; ++k) {
+        const int32_t side = (k & 1) ? -90 : 90, fan = (k >> 1) * 0x100 * ((k & 1) ? -1 : 1);
+        f->last_missile = -1;
+        launch_missile(b, i, wi, side, fan, t);
+        if (f->last_missile < 0) break;
+        acr_gen1_shot *s = &b->shot[f->last_missile];
+        s->gen2_rel = 1;
+        s->attack = f->gen2_ext_attack;
+        --f->gen2_ext_ammo;
+    }
+    f->gen2_ext_armed = 0;
+    f->gen2_ext_fired = 1;
+}
+
+/* [Gen 2] An AC2 interceptor extension, this step's AC2 frames (see the
+ * fighter's gen2_ext_*). The game keeps a list of the missiles coming at
+ * the AC (unit +0x3800); here every enemy missile in the air is looked at,
+ * in shot order. */
+static void gen2_ext_tick(acr_gen1_battle *b, int i) {
+    acr_gen1_fighter *f = &b->f[i];
+    if (!f->gen2 || f->gen2_ext_kind != ACR_GEN2_EXT_KIND_GUARD || !f->gen2_ext_armed || f->ap <= 0 || b->over) { f->gen2_ext_acc = 0; return; }
+    const int64_t m = (int64_t)ACR_GEN2_SIM_PER_M;
+    const int32_t mid_up = (int32_t)(ACR_GEN2_AC_MID_M * ACR_GEN2_SIM_PER_M);
+    f->gen2_ext_acc += ACR_GEN2_FRAMES_X1000;
+    for (; f->gen2_ext_acc >= 1000; f->gen2_ext_acc -= 1000) {
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            acr_gen1_shot *s = &b->shot[k];
+            if (!s->active || !s->missile || s->owner == i ||
+                acr_gen1_battle_team(b, s->owner) == acr_gen1_battle_team(b, i)) continue;
+            const int64_t dx = s->x - f->ac.x, dy = s->y - (f->ac.y - mid_up), dz = s->z - f->ac.z;
+            /* the game compares the squared distance in metres with w14 (0x1397A4) */
+            if (dx > 64 * m || dx < -64 * m || dy > 64 * m || dy < -64 * m || dz > 64 * m || dz < -64 * m) continue;
+            if (dx * dx + dy * dy + dz * dz > (int64_t)f->gen2_ext_range * m * m) continue;
+            uint16_t yaw;
+            int16_t pitch;
+            dir_of(dx / 64, dy / 64, dz / 64, &yaw, &pitch);
+            const int32_t ry = wrap((int32_t)yaw - f->ac.yaw);
+            if ((ry < 0 ? -ry : ry) > f->gen2_ext_angle) continue;
+            if (!((int32_t)(rnd(b) % 100) < f->gen2_ext_chance) && !(f->gen2_ext_turn & 1)) continue;
+            ++f->gen2_ext_turn;
+            /* 0x142AC8 -> 0x147FD0: a round, and an energy shot pays first */
+            if (!f->gen2_ext_ammo) continue;
+            if (f->gen2_ext_shot_energy) {
+                if (!f->gen2_energy_on || f->gen2_charging ||
+                    f->gen2_energy - f->gen2_en_spent < (int32_t)f->gen2_ext_shot_energy) continue;
+                f->gen2_en_spent += f->gen2_ext_shot_energy;
+            }
+            --f->gen2_ext_ammo;
+            f->gen2_ext_side ^= 1;
+            /* the shot leaves the pod on that side's shoulder */
+            int32_t fx, fz;
+            fwd_vec(f->ac.yaw, &fx, &fz);
+            const int32_t sd = (f->gen2_ext_side ? 1 : -1) * (int32_t)(ACR_GEN2_POD_SIDE_M * ACR_GEN2_SIM_PER_M);
+            f->intercept_from[0] = f->ac.x + (int32_t)((int64_t)sd * fz / 4096);
+            f->intercept_from[1] = f->ac.y - (int32_t)(ACR_GEN2_POD_UP_M * ACR_GEN2_SIM_PER_M);
+            f->intercept_from[2] = f->ac.z - (int32_t)((int64_t)sd * fx / 4096);
+            ++f->intercept_seq;
+            f->intercept_shot = (int16_t)k;
+            if ((int32_t)(rnd(b) % 100) < f->gen2_ext_miss) {   /* 0x1399E8: off by a few degrees */
+                f->intercept_fired = 2;
+                const int32_t oy = (int32_t)(rnd(b) % 10) - 5, op = (int32_t)(rnd(b) % 10) - 5;
+                int32_t ux, uy, uz;
+                uint16_t ty;
+                int16_t tp;
+                dir_of((s->x - f->intercept_from[0]) / 64, (s->y - f->intercept_from[1]) / 64,
+                       (s->z - f->intercept_from[2]) / 64, &ty, &tp);
+                vec_of((uint16_t)((ty + oy * 4096 / 360) & 4095), (int16_t)wrap(tp + op * 4096 / 360), &ux, &uy, &uz);
+                const int64_t reach = 2 * m * 16 / 4096;   /* 32 m: as far as the pods look, and some */
+                f->intercept_to[0] = f->intercept_from[0] + (int32_t)(ux * reach);
+                f->intercept_to[1] = f->intercept_from[1] + (int32_t)(uy * reach);
+                f->intercept_to[2] = f->intercept_from[2] + (int32_t)(uz * reach);
+                continue;
+            }
+            f->intercept_fired = 1;
+            f->intercept_to[0] = s->x; f->intercept_to[1] = s->y; f->intercept_to[2] = s->z;
+            s->active = 0;
+            ++f->gen2_ext_downed;
+            break;   /* a hit ends this frame's looks (0x139978) */
+        }
+    }
+}
+
 /* Missile firing (VS 0x80081888), one tick: with a lock and fire held (or
  * SP-M/AUTO with every lock taken) a volley run starts: locks x 4 ticks,
  * a volley from both sides every fourth, one lock each. */
@@ -1536,6 +1627,7 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
                 fired_any = 1;
                 if (on_b || s < paid_a) --f->ammo[wi];
             }
+            if (fired_any) gen2_relation(b, i, wi, vt);   /* [Gen 2] an AC2 relation missile extension */
             eac_shot_at(b, i, vt, 2);                  /* message 2 after a launch (0x80083338) */
             if (f->locks) --f->locks;
             if (!f->volley_ticks) { f->cooldown = refire_wait(f, w, w->interval + 1u, 0); f->locks = 0; }   /* + 1: as guns (VS 0x800818F0) */
@@ -1709,6 +1801,7 @@ static void fighter_tick(acr_gen1_battle *b, int i, int fire) {
         f->bloom = (uint16_t)(f->bloom > d ? f->bloom - d : 0);
     }
     if (f->def) intercept_tick(b, i);
+    gen2_ext_tick(b, i);                                /* [Gen 2] an AC2 interceptor extension */
     if (f->ap <= 0 || !f->weapons) return;
     const acr_gen1_weapon *w = &f->weapon[f->current];
     /* Post-shot hold and refire wait. The VS gun and cannon routines
@@ -2367,7 +2460,8 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
      * 0x80085600, MoA 0x800896D0); timed shells their own record whole
      * (0x80080130). */
     const int whole = w->timed && !(s && s->missile);
-    bl->attack = whole ? w->attack : (uint16_t)(w->attack >> 3);
+    const uint16_t atk = s && s->gen2_rel ? s->attack : w->attack;   /* [Gen 2] a relation missile's own */
+    bl->attack = whole ? atk : (uint16_t)(atk >> 3);
     bl->impact = whole ? w->impact : (uint8_t)(w->impact >> 2);
 }
 
@@ -2568,7 +2662,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             const int32_t a[3] = { x0 / 64, y0 / 64, z0 / 64 }, e[3] = { s->x / 64, s->y / 64, s->z / 64 };
             hits_wall = acr_gen1_stage_segment(b->stage, a, e, &wall_t);
         }
-        const uint16_t attack = w ? w->attack : s->attack;
+        const uint16_t attack = w && !s->gen2_rel ? w->attack : s->attack;
         const int energy = w ? w->energy : s->wave_energy;
         const uint8_t impact = w ? w->impact : s->wave_impact;
         const int was_active = s->active;
