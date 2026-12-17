@@ -59,6 +59,9 @@ typedef struct game_settings {
     /* FIGHT INTRO (2026-12-07, docs/FIGHT-INTRO.md): 1 (standard) a skippable intro (a glide, the match card,
        close-ups) before READY in Arena and VS fights (online: the host's), 0 straight to READY as before */
     int fight_intro;
+    /* TITLE SCREEN (2026-12-16, docs/TITLE.md): 2 (standard) the intro movie, then the title screen (left
+       alone it plays demos); 1 the title screen only; 0 straight to the hub, as before */
+    int title_screen;
     /* PLAYERS' EMBLEMS (2026-12-15): 1 (standard) other players' emblems show on their ACs online
        (pictures of their own too, sent from their PC), 0 their shoulders stay bare */
     int player_emblems;
