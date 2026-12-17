@@ -12,7 +12,7 @@
 
 id        = "C35"
 name      = "Raider Waves"   # was "Thirty ACs" (30 ACs at once) until 2026-12-13
-requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
+requester = "Raven's Nest"   # a Nest job (2026-12-12; was Murakumo Millennium)
 map       = 15
 reward    = 60000
 
