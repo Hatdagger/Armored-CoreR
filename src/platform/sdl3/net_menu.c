@@ -28,6 +28,7 @@ static const char k_keys[] = "0123456789.:";
 enum { ROW_LIST = 0,          /* LOBBIES: ROW_LIST + i, the i-th merged entry */
        ROW_SHOW_LAN = 100, ROW_SHOW_LIST, ROW_SHOW_CODE, ROW_DELAY, ROW_START,   /* HOST */
        ROW_BIG_MODE, ROW_BIG_ACS, ROW_BIG_TEAMS, ROW_BIG_STAGE, ROW_BIG_START, ROW_BIG_FOE,   /* HOST: a big match */
+       ROW_QUICK_VS = 50, ROW_QUICK_COOP,                                          /* LOBBIES: QUICK MATCH */
        ROW_ADDRESS = 200, ROW_BRIEF, ROW_BIG_JOIN,                                /* JOIN */
        ROW_BACK = 300 };
 #define ROW_IDS (NET_MENU_LIST + 8)
@@ -36,6 +37,7 @@ static int row_list(const net_menu *m, int *ids) {
     int n = 0;
     if (m->tab == NET_TAB_LOBBIES) {
         for (int i = 0; i < m->list_n; ++i) ids[n++] = ROW_LIST + i;
+        ids[n++] = ROW_QUICK_VS; ids[n++] = ROW_QUICK_COOP;
     } else if (m->tab == NET_TAB_HOST) {
         ids[n++] = ROW_SHOW_LAN; ids[n++] = ROW_SHOW_LIST; ids[n++] = ROW_SHOW_CODE;
         ids[n++] = ROW_DELAY; ids[n++] = ROW_START;
@@ -173,6 +175,7 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
     if (r == ROW_DELAY) { m->delay = (m->delay + 1) % 5; return NM_NONE; }
     if (r == ROW_START) return net_menu_host_online(m) ? NM_HOST_ONLINE : NM_HOST;
     if (r == ROW_BRIEF) return NM_JOIN_BRIEF;
+    if (r == ROW_QUICK_VS || r == ROW_QUICK_COOP) { m->quick = r == ROW_QUICK_COOP ? 2 : 1; return NM_QUICK; }
     if (r == ROW_BIG_MODE) return net_menu_input(m, GA_RIGHT, keyboard, join_to, join_size);
     if (r == ROW_BIG_ACS) { m->big_acs = m->big_acs >= big_max(m) ? 2 : m->big_acs + 1; return NM_NONE; }
     if (r == ROW_BIG_TEAMS) { m->big_teams = m->big_teams >= 16 ? 2 : m->big_teams + 1; return NM_NONE; }
@@ -198,7 +201,7 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
             return NM_NONE;
         }
         SDL_strlcpy(join_to, g->addr, (size_t)join_size);
-        if (!m->list_lan[r - ROW_LIST]) { m->join_lobby = g->id; return NM_JOIN_LOBBY; }
+        if (!m->list_lan[r - ROW_LIST]) { m->join_lobby = g->id; m->quick = g->quick; return NM_JOIN_LOBBY; }
         return NM_JOIN;
     }
     if (addr_row) {
@@ -271,11 +274,11 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
 
     if (m->tab == NET_TAB_LOBBIES) {
         acr_hud_text(x, y, "GAMES TO JOIN  (LAN FIRST)", DIM); y += 16;
-        if (!m->list_n) { acr_hud_text(x, y, "LOOKING...  NONE YET: HOST ON THE OTHER PC FIRST.", DIM); y += 18; }
+        if (!m->list_n) { acr_hud_text(x, y, "LOOKING...  NONE YET: HOST ONE, OR QUICK MATCH BELOW.", DIM); y += 18; }
         for (int i = 0; i < m->list_n; ++i) {
             const net_found *g = &m->list[i];
             const int sel = r == ROW_LIST + i, bad = !g->same_build || !g->same_data;
-            SDL_snprintf(line, sizeof line, "%-6s %-12.12s %-12.12s %s", m->list_lan[i] ? "LAN" : "ONLINE",
+            SDL_snprintf(line, sizeof line, "%-6s %-12.12s %-12.12s %s", m->list_lan[i] ? "LAN" : g->quick ? "QUICK" : "ONLINE",
                          g->name[0] ? g->name : "AC", g->pilot[0] ? g->pilot : (g->this_pc ? "THIS PC" : "RAVEN"),
                          bad && sel ? found_what(g) : "");
             row_text(x, y, sel, line);
@@ -283,6 +286,10 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
             y += 18;
         }
         y += 8;
+        /* QUICK MATCH (quick_match.h): someone online, else an AI after the wait */
+        acr_hud_text(x, y, "QUICK MATCH  (NOBODY IN 30 S? AN AI STEPS IN)", DIM); y += 16;
+        row_text(x, y, r == ROW_QUICK_VS, "QUICK MATCH: VERSUS"); y += 18;
+        row_text(x, y, r == ROW_QUICK_COOP, "QUICK MATCH: CO-OP  (2 OF YOU VS 2 AI)"); y += 22;
         if (m->lobby_state == LOBBY_UNREACHABLE) { acr_hud_text(x, y, "RELAY OFFLINE: ONLY LAN GAMES SHOWN.", BAD); y += 18; }
         else if (m->lobby_state == LOBBY_NO_RELAY) { acr_hud_text(x, y, "NO LOBBY SERVER IN THIS BUILD: LAN ONLY.", DIM); y += 18; }
     } else if (m->tab == NET_TAB_HOST) {

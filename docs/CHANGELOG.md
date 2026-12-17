@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: QUICK MATCH online, with an AI filling in when nobody comes
+
+**Why.** Owner, 2026-12-16/17: autonomous improvement work ("run 5 threads constantly"). Finding someone online
+took hosting, waiting and picking; an empty lobby list meant no game at all.
+
+**Now.** (docs/NETPLAY.md#quick-match) NETWORK > LOBBIES > QUICK MATCH: VERSUS / CO-OP. Joins a waiting quick
+lobby of the same kind, else hosts one (relay lobby mode 4 / 5, no relay change) and waits 30 s; two players
+pressing at once meet (the larger lobby id joins the smaller). Found: the direct online match, no hubs. Nobody:
+an offline fight against an AI ghost pilot (a Community Arena player's AI, else an arena AC) or, for co-op, with an
+AI wingman against 2 AI ACs; all labelled "(AI)", booked nowhere, never recorded for AI pilot training. Also: the
+NETWORK screen's message no longer vanishes at once after a fight (the time away counted as screen time).
+
+**Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
+`arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
 ## 2026-12-17: Four more of our own maps (177-180) and two missions on each (C55-C62)
 
 **Why.** Owner, 2026-12-17: "run 5 threads constantly"; the project chat asked for 3-4 more of our own maps built
