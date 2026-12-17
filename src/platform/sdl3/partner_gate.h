@@ -33,7 +33,13 @@ typedef struct partner_gate {
     int online;
     int local;       /* ... the partner is the other hub on this PC (split screen's two hubs) */
     char blocked[64];
+    /* Split screen (local, 2026-12-17, docs/WINGMEN.md "Split screen"): a
+     * third row, AI WINGMEN < 0..2 >: the co-op's empty seats (four in all)
+     * flown by ACR ARENA Ravens. Kept between fights (partner_gate_open
+     * doesn't clear it). */
+    int wings;       /* 0..PARTNER_WINGS_MAX */
 } partner_gate;
+#define PARTNER_WINGS_MAX 2
 
 void partner_gate_open(partner_gate *g, int p2_in, const char *what);
 partner_result partner_gate_input(partner_gate *g, int who, garage_action a);

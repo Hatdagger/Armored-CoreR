@@ -49,6 +49,7 @@ typedef struct acr_gen2_shop_part {
     uint16_t f;                 /* shop package (F block id) */
     uint8_t cat;                /* ACR_GEN2_CAT_* */
     uint8_t maker;              /* 0 Zio, 1 Emeraude, 2 the third */
+    uint8_t aa;                 /* an Another Age part (shop-aa.toml), not in AC2 */
     char name[20], type[20];
     uint32_t price;
     uint16_t w[ACR_GEN2_REC_WORDS];   /* the record's u16 words from +114 (gen2-archive.md) */
@@ -63,6 +64,10 @@ typedef struct acr_gen2_shop {
 
 /* Reads shop.toml's text; how many parts (0: none). */
 int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out);
+/* [Gen2] Adds more parts after those already read: Another Age's new parts
+ * (gen2/ac2/shop-aa.toml, from an AA disc import), listed after AC2's own.
+ * Ids already in the shop are skipped. The shop's new count. */
+int acr_gen2_shop_parse_more(const char *text, acr_gen2_shop *out);
 const acr_gen2_shop_part *acr_gen2_shop_find(const acr_gen2_shop *s, uint16_t f);
 
 /* What a part is, by its record. */

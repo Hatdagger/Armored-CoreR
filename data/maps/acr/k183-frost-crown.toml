@@ -1,0 +1,21 @@
+# Armored-CoreR map 183: Frost Crown (big-match arena). docs/maps/BIG-ARENAS.md.
+# Built at import time from PP map 63 (Destroy Receiving Base's snowfield):
+# its round rocky hill five times, one in the middle and one on each side,
+# open snow between and round them. Made for 8 to 16 ACs: the starts ring
+# the hills (radius 25,500). The hills are the high ground and the cover:
+# take the middle one and you see the whole field, and everyone sees you.
+id      = 183
+version = 1
+name    = "Frost Crown"
+sky     = 63
+# snow everywhere first (the hills go on top: a fill after them left a gap round the middle one)
+fill    = [63, 0, -26250, -26250, 26250, 26250, 7500, 0]
+pick    = [63, -26250, -18750, -11250, -3750, 0, 0, 0, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, 0, -16500, 1, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, 16500, 0, 2, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, 0, 16500, 3, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, -16500, 0, 0, 0, 2]
+drop    = [0, 0, -25500, 0]
+start_1 = [0, 0, -25500, 0]
+start_2 = [0, 0, 25500, 2048]
+area    = [-29000, -29000, 29000, 29000]

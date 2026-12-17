@@ -1,0 +1,62 @@
+# C63 Long Shot: Armored-CoreR's own mission (docs/missions/CUSTOM.md), a
+# boss AC showdown from the second boss set (2026-12-17; coordinator's "add
+# 3-4 more boss showdowns with new patterns", building on C52-C54). Master
+# of Arena's Destroy Giant Tank desert (map 15), open sand with the giant
+# tank's still hull in the middle (layout none: no tank unit, only the map's hull).
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Peregrine, a sniper
+# (pattern HAWK): it keeps far off and plants for a long aimed shot (the
+# SNIPER LOCK warning: change direction as it fires), boosts away when you
+# close in, adds missile salvos in phase 2, and in phase 3 circles you and
+# leaps for skyfall volleys. At phase 2 two decoy ACs join in.
+
+id        = "C63"
+name      = "Long Shot"
+requester = "Raven's Nest"
+against   = "Murakumo Millennium"
+map       = 15
+reward    = 66000
+layout    = "none"
+fence     = 14300
+start_at  = [0, 0, -9500, 0]      # south of the hull, facing north
+intro     = "rival"
+music      = 19                   # one of the disc's fight songs (sound-map.md section 7); a guess, easy to change
+boss_music = 54                   # phase 3: another fight song; a guess too
+
+# Peregrine: core XCL-01, head HD-12-RADAR, arms AN-201, legs LN-S3, no blade,
+# no back left, FCS QX-9009, generator GRD-RX7, booster B-VR-33
+boss_card  = [1, 11, 1, 9, 0, 255, 255, 255, 7, 4, 0, 0, 5]
+boss_paint = [46, 40, 26, 24, 18, 10, 8, 8, 8, 60, 44, 10]   # sand, umber, black, amber lens
+boss_ap     = 150
+boss_damage = 35
+# 50: the boss, north-east of the hull (off the line from your start)
+boss = ["Peregrine", "GLINT", 6, 2, -4000, 0, 9000, 2048, "HAWK"]   # WG-RF/5 sniper rifle, WM-S60/4
+boss_lines = [
+  "I had you in my scope before you landed. Run, if you like.",
+  "You keep closing the gap. Decoys, draw its fire.",
+  "No more distance to hide in. Then I'll come to you.",
+  "Missed... the one shot... that counted...",
+]
+
+# 51-52: decoys, light AC units, in when it reaches phase 2
+squad_card  = [1, 7, 0, 14, 0, 255, 255, 255, 0, 1, 0, 0, 2]   # light reverse-joint (C39's)
+squad_paint = [44, 38, 26, 22, 16, 10, 10, 10, 10, 40, 30, 8]
+squad_ap     = 40
+squad_damage = 35
+ac_unit = ["Mirage A", "DUNE", 2, 255, 6000, 0, 4000, 2048, "FLANK", 2]    # WG-MGA1
+ac_unit = ["Mirage B", "DUNE", 2, 255, -6000, 0, 4000, 2048, "RUSH", 2]    # WG-MGA1
+later = [51, 52]
+
+trigger = ["time", 3, 0, 0, 0, "say", "Peregrine is a sniper. When the lock warning shows, change direction!"]
+trigger = ["boss", 2, 0, 0, 0, "spawn", 51, 52]
+trigger = ["boss", 2, 0, 0, 0, "say", "Two decoy ACs, east and west. Don't lose sight of Peregrine."]
+trigger = ["boss", 3, 0, 0, 0, "say", "Peregrine is closing in. It's circling you!"]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Murakumo's sniper Peregrine has\nshut the desert road: three\nconvoys lost to one rifle.",
+  "Destroy @1Peregrine@0. It aims for a\nlong moment before each shot:\nwhen the warning shows, @1change\ndirection@0. It falls back if\nyou get close: keep pushing.",
+  "Theater of operations: \n  Desert\nEnemy forces:\n  AC x1 (boss)\n  AC x2 (decoys)\nObjective: Destroy Peregrine",
+]

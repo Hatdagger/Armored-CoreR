@@ -67,9 +67,11 @@ static int number_list(const char *q, long *v, int max) {
     return n;
 }
 
-int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
-    memset(out, 0, sizeof *out);
-    if (!text) return 0;
+/* Adds text's parts after those out already has; entries whose id is already
+ * there are dropped (AC2's own part wins). */
+static int shop_parse_into(const char *text, acr_gen2_shop *out) {
+    const int first = out->count;
+    if (!text) return first;
     acr_gen2_shop_part *p = NULL;
     for (const char *line = text; line && *line; ) {
         while (*line == ' ' || *line == '\t') ++line;
@@ -89,6 +91,7 @@ int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
             else if ((q = line_value(line, "type"))) quoted(q, p->type, sizeof p->type);
             else if ((q = line_value(line, "price")) && number_list(q, v, 1) == 1 && v[0] >= 0) p->price = (uint32_t)v[0];
             else if ((q = line_value(line, "maker")) && number_list(q, v, 1) == 1) p->maker = (uint8_t)v[0];
+            else if ((q = line_value(line, "aa")) && number_list(q, v, 1) == 1) p->aa = v[0] != 0;
             else if ((q = line_value(line, "weapon")) && number_list(q, v, 4) == 4) {
                 p->has_weapon = 1;
                 for (int i = 0; i < 4; ++i) p->weapon[i] = (uint16_t)v[i];
@@ -100,12 +103,25 @@ int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
         line = strchr(line, '\n');
         if (line) ++line;
     }
-    /* drop entries without an id or a known category */
-    int k = 0;
-    for (int i = 0; i < out->count; ++i)
-        if (out->part[i].f && out->part[i].cat < ACR_GEN2_CATS) out->part[k++] = out->part[i];
+    /* drop entries without an id or a known category, or already listed */
+    int k = first;
+    for (int i = first; i < out->count; ++i) {
+        const acr_gen2_shop_part *e = &out->part[i];
+        int dup = 0;
+        for (int j = 0; j < k && !dup; ++j) dup = out->part[j].f == e->f;
+        if (e->f && e->cat < ACR_GEN2_CATS && !dup) out->part[k++] = *e;
+    }
     out->count = k;
     return k;
+}
+
+int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
+    memset(out, 0, sizeof *out);
+    return shop_parse_into(text, out);
+}
+
+int acr_gen2_shop_parse_more(const char *text, acr_gen2_shop *out) {
+    return shop_parse_into(text, out);
 }
 
 const acr_gen2_shop_part *acr_gen2_shop_find(const acr_gen2_shop *s, uint16_t f) {
