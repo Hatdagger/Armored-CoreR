@@ -36,6 +36,28 @@ jobs:
           name: community-list
           path: data/community/arena.txt
 
+  # The changelog notes (docs/changelog.d/README.md): one file per pull
+  # request, each with one "## date: title" heading. A PR that edits
+  # docs/CHANGELOG.md itself gets a warning: that is what made every open PR
+  # conflict whenever main moved. Quick, and nothing waits on it.
+  changelog:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the changelog notes
+        run: python3 tools/changelog/changelog.py check
+      - name: Warn on direct changelog edits
+        if: github.event_name == 'pull_request'
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          changed=$(git diff --name-only --diff-filter=AMD "$base"...HEAD)
+          if echo "$changed" | grep -qx 'docs/CHANGELOG.md' && \
+             ! git diff --name-only --diff-filter=D "$base"...HEAD | grep -q '^docs/changelog.d/'; then
+            echo "::warning file=docs/CHANGELOG.md::Add a note in docs/changelog.d/ instead of editing docs/CHANGELOG.md (tools/changelog/changelog.py new \"Title\"). Only a release moves notes into the changelog."
+          fi
+
   build:
     needs: community
     strategy:
