@@ -55,7 +55,8 @@ the AC you build there.
 **Where:** GARAGE > GEN 2 GARAGE. **Do:** buy AC2 parts and fit them. A new Gen 2 garage starts with the test AC and
 0 credits, every part unlocked (AC2's real starting parts and credits aren't decoded yet). **Expect:** AC2's fitting
 rules (legs and core weight, energy drain against the generator, no arm weapons on weapon arms, no booster on
-caterpillar or hover legs). Gen 2 garage and credits are separate from Gen 1's (`gen2-garage.toml`).
+caterpillar or hover legs). Gen 2 garage and credits are separate from Gen 1's (`gen2-garage.toml`). The EMBLEM
+page picks a preset emblem, drawn on the AC's shoulder.
 
 ### GEN 2 TEST
 
@@ -76,9 +77,9 @@ opponent using AC2's blade lunge, shields and special moves.
 
 **Where:** GARAGE > AC2 ARENA. **Do:** you start at rank 50 and can challenge only the Raven one rank above; pick one
 of the 8 AC2 arena stages. **Expect:** a win swaps ranks, a first win pays AC2's prize, a beaten Raven can't be
-fought again. Damage and heat use AC2's arena rates (x3.6 damage, x2.6 heat). With PR #435: you fly your Gen 2
-garage AC (unless GEN 2 PILOT is YOUR AC), an AC that fails AC2's fitting check can't sortie, and prizes go to the
-Gen 2 garage credits.
+fought again. Damage and heat use AC2's arena rates (x3.6 damage, x2.6 heat). You fly your Gen 2 garage AC (unless
+GEN 2 PILOT is YOUR AC), an AC that fails AC2's fitting check can't sortie, and prizes go to the Gen 2 garage
+credits.
 
 ### Split-screen VERSUS (PR #438)
 
