@@ -154,6 +154,16 @@ void acr_gen2_garage_ac_default(acr_gen2_garage_ac *ac) {
     snprintf(ac->name, sizeof ac->name, "GEN 2 AC");
 }
 
+/* AC2's own starting AC (SLUS_200.14 0x1EC570 writes it as one index per
+ * shop category: 0, 1, 1, 0, 0, 0, 0, 0, none, none, 0, 20, 0, 0, no
+ * optional parts; docs/research/gen2-garage.md "A new game"). */
+void acr_gen2_garage_ac_start(acr_gen2_garage_ac *ac) {
+    static const uint16_t k[ACR_GEN2_SLOTS] = { 3400, 3421, 3431, 3460, 3500, 3520, 3540, 3560, 0, 0, 3640, 3620, 3700, 3730 };
+    memset(ac, 0, sizeof *ac);
+    memcpy(ac->slot, k, sizeof k);
+    snprintf(ac->name, sizeof ac->name, "GEN 2 AC");
+}
+
 /* ---- fitting ---- */
 
 static int slots_used(const acr_gen2_shop *s, uint16_t options) {
@@ -315,10 +325,10 @@ static void own_add(acr_gen2_garage *g, uint16_t f, int n) {
 
 void acr_gen2_garage_new(acr_gen2_garage *g) {
     memset(g, 0, sizeof *g);
-    acr_gen2_garage_ac_default(&g->ac);
+    acr_gen2_garage_ac_start(&g->ac);   /* AC2's new game: its starting AC's parts, nothing else */
     for (int i = 0; i < ACR_GEN2_SLOTS; ++i) own_add(g, g->ac.slot[i], 1);
-    g->credits = 0;
-    g->all_parts = 1;
+    g->credits = ACR_GEN2_START_CREDITS;
+    g->all_parts = 0;
 }
 
 int acr_gen2_owned(const acr_gen2_garage *g, uint16_t f) {

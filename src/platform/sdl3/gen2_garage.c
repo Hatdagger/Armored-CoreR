@@ -6,6 +6,7 @@
 #include "acr_render.h"
 #include "acr_gen2_garage.h"
 #include "acr_models_ac2.h"
+#include "gen2_ac.h"
 #include "emblem.h"
 #include "pref_path.h"
 #include "ui_style.h"
@@ -21,11 +22,20 @@ static int g_player;
 #define g_loaded (g_loadeds[g_player])
 #define g_have_save (g_have_saves[g_player])
 static char g_import[1024];
+/* the 3D preview (gen2_garage_draw_ac) */
+static SDL_Thread *g_pv_thread;
+static SDL_AtomicInt g_pv_done;
+static int g_pv_ok, g_pv_flip;
+static acr_gen2_garage_ac g_pv_job;
+static char g_pv_job_dir[1200], g_pv_job_key[256];
+static char g_pv_want[256], g_pv_shown_key[256], g_pv_shown_dir[1200], g_pv_failed[256];
+static Uint64 g_pv_want_ms;
 
 void gen2_garage_init(const char *import_dir) {
     SDL_strlcpy(g_import, import_dir ? import_dir : "", sizeof g_import);
     g_shop.count = 0;   /* read again (a re-import) */
     g_loadeds[0] = g_loadeds[1] = 0;
+    g_pv_shown_key[0] = g_pv_failed[0] = 0;   /* the preview is built again from the new import */
 }
 
 void gen2_garage_use_player(int player) { g_player = player == 1; }
@@ -74,6 +84,11 @@ static void garage_save(void) {
 
 /* ---- the built AC ---- */
 
+/* acr_ac2_assemble keeps its work in static buffers: one build at a time
+ * (the preview's thread and the sortie AC's). */
+static SDL_Mutex *g_build_lock;
+
+
 static void ac_key(const acr_gen2_garage_ac *ac, char *out, size_t size) {
     size_t n = 0;
     out[0] = 0;
@@ -110,11 +125,12 @@ static int assemble(const acr_gen2_garage_ac *a, const char *name, const char *d
     };
     char src[1200], err[300];
     SDL_snprintf(src, sizeof src, "%s/gen2/ac2/src", g_import);
-    if (!acr_ac2_assemble(src, dir, &c, err, sizeof err)) {
-        SDL_Log("gen 2 garage: the AC couldn't be built (%s); re-import the Armored Core 2 disc", err);
-        return 0;
-    }
-    return 1;
+    if (!g_build_lock) g_build_lock = SDL_CreateMutex();
+    if (g_build_lock) SDL_LockMutex(g_build_lock);
+    const int ok = acr_ac2_assemble(src, dir, &c, err, sizeof err);
+    if (g_build_lock) SDL_UnlockMutex(g_build_lock);
+    if (!ok) SDL_Log("gen 2 garage: the AC couldn't be built (%s); re-import the Armored Core 2 disc", err);
+    return ok;
 }
 
 const char *gen2_garage_active_dir(void) {
@@ -545,6 +561,132 @@ int gen2_garage_input(gen2_garage_ui *ui, garage_action a) {
     return r;
 }
 
+/* ---- the AC in 3D (beside the pages) ---- */
+
+/* The AC the preview shows: the one built, or with the part in view tried
+ * on (the ASSEMBLY list's, the SHOP's when it fits a slot), as AC2's garage
+ * shows a part on the AC before it is bought or fitted. */
+static void preview_ac(const gen2_garage_ui *ui, acr_gen2_garage_ac *out) {
+    *out = g_g.ac;
+    uint16_t f = 0;
+    int slot = -1;
+    if (ui->page == PG_ASSEMBLY && ui->list_open) {
+        uint16_t l[ACR_GEN2_SHOP_MAX + 1];
+        const int n = slot_list(ui->slot, l, ACR_GEN2_SHOP_MAX + 1);
+        if (n && ui->list < n) { f = l[ui->list]; slot = ui->slot; }
+        if (!f && slot >= 0) { int rm; acr_gen2_equip(&g_shop, out, slot, 0, &rm); return; }
+    } else if (ui->page == PG_SHOP) {
+        const acr_gen2_shop_part *p[ACR_GEN2_SHOP_MAX];
+        const int n = cat_parts(ui->shop_cat, p, ACR_GEN2_SHOP_MAX);
+        if (n && ui->shop < n) f = p[ui->shop]->f;
+        for (int s = 0; s < ACR_GEN2_SLOTS && f; ++s)
+            if (acr_gen2_slot_cat(s) == ui->shop_cat) {
+                slot = s == ACR_GEN2_SLOT_BACK_L ? ACR_GEN2_SLOT_BACK_R : s;   /* a back unit: on the right */
+                break;
+            }
+    }
+    if (!f || slot < 0) return;
+    acr_gen2_garage_ac t = *out;
+    int rm;
+    if (acr_gen2_equip(&g_shop, &t, slot, f, &rm) == ACR_GEN2_EQ_OK) *out = t;
+}
+
+/* Built on a thread of its own, into two folders in turn (one shown while
+ * the other is built), a moment after the part in view stops changing. */
+
+static int SDLCALL preview_build(void *unused) {
+    (void)unused;
+    g_pv_ok = assemble(&g_pv_job, g_pv_job.name[0] ? g_pv_job.name : "GEN 2 AC", g_pv_job_dir);
+    SDL_SetAtomicInt(&g_pv_done, 1);
+    return 0;
+}
+
+static void preview_finish(void) {
+    if (g_pv_ok) {
+        SDL_strlcpy(g_pv_shown_dir, g_pv_job_dir, sizeof g_pv_shown_dir);
+        SDL_strlcpy(g_pv_shown_key, g_pv_job_key, sizeof g_pv_shown_key);
+        g_pv_flip ^= 1;
+    } else SDL_strlcpy(g_pv_failed, g_pv_job_key, sizeof g_pv_failed);
+}
+
+static void preview_poll(const gen2_garage_ui *ui) {
+    if (g_pv_thread && SDL_GetAtomicInt(&g_pv_done)) {
+        SDL_WaitThread(g_pv_thread, NULL);
+        g_pv_thread = NULL;
+        preview_finish();
+    }
+    {   /* the emblem picked (EMBLEM page) on the preview too */
+        static char em_dir[1200], em[sizeof g_g.ac.emblem];
+        if (g_pv_shown_dir[0] && (SDL_strcmp(em_dir, g_pv_shown_dir) || SDL_strcmp(em, g_g.ac.emblem))) {
+            emblem_file(g_pv_shown_dir);
+            SDL_strlcpy(em_dir, g_pv_shown_dir, sizeof em_dir);
+            SDL_strlcpy(em, g_g.ac.emblem, sizeof em);
+        }
+    }
+    acr_gen2_garage_ac a;
+    char key[256];
+    preview_ac(ui, &a);
+    ac_key(&a, key, sizeof key);
+    const Uint64 now = SDL_GetTicks();
+    if (SDL_strcmp(key, g_pv_want)) { SDL_strlcpy(g_pv_want, key, sizeof g_pv_want); g_pv_want_ms = now; }
+    if (g_pv_thread || !SDL_strcmp(key, g_pv_shown_key) || !SDL_strcmp(key, g_pv_failed)) return;
+    if (g_pv_shown_key[0] && now - g_pv_want_ms < 180) return;   /* still scrolling */
+    if (!g_build_lock) g_build_lock = SDL_CreateMutex();
+    char *pref = acr_pref_path();
+    SDL_snprintf(g_pv_job_dir, sizeof g_pv_job_dir, "%sgen2/garage-preview-%d", pref ? pref : "", g_pv_flip);
+    SDL_free(pref);
+    g_pv_job = a;
+    SDL_strlcpy(g_pv_job_key, key, sizeof g_pv_job_key);
+    SDL_SetAtomicInt(&g_pv_done, 0);
+    g_pv_thread = SDL_CreateThread(preview_build, "gen2-preview", NULL);
+    if (!g_pv_thread) { preview_build(NULL); preview_finish(); }   /* no thread: build it here */
+}
+
+/* Where the pages and the preview go: the pages to the left and the AC on
+ * the right, when the screen is wide enough (16:9); else the pages in the
+ * middle and no AC. */
+#define PAGES_W 600.0f
+static int preview_rect(float hud_w, float *lx, float *box) {
+    const float room = hud_w - PAGES_W - 3 * 14.0f;
+    if (room < 150.0f) { *lx = hud_w * 0.5f - PAGES_W * 0.5f; return 0; }
+    *lx = 14.0f;
+    box[0] = *lx + PAGES_W + 14.0f; box[1] = UI_TOP + 26; box[2] = hud_w - box[0] - 14.0f; box[3] = UI_BOTTOM - box[1] - 30;
+    return 1;
+}
+
+void gen2_garage_draw_back(gen2_garage_ui *ui, float hud_w) {
+    float lx, b[4];
+    ui_back(hud_w);
+    if (!preview_rect(hud_w, &lx, b)) return;
+    ui_panel(b[0], b[1], b[2], b[3]);
+    preview_poll(ui);
+}
+
+void gen2_garage_draw_ac(gen2_garage_ui *ui, int pw, int ph, float hud_w, const acr_lighting *light) {
+    float lx, b[4];
+    if (ph < 1 || !preview_rect(hud_w, &lx, b) || !g_pv_shown_dir[0]) return;
+    (void)ui; (void)pw;
+    gen2_ac *g = gen2_ac_load_dir(g_pv_shown_dir);
+    float mn[3], mx[3];
+    if (!g || !gen2_ac_bounds(g, mn, mx)) return;
+    const float s = (float)ph / 480.0f;
+    const int x = (int)(b[0] * s) + 2, y = (int)(b[1] * s) + 2, w = (int)(b[2] * s) - 4, h = (int)(b[3] * s) - 4;
+    if (w < 8 || h < 8) return;
+    /* the whole AC, ~86% of the box's height or its width, a little from above */
+    const float tall = mx[1] - mn[1], wide = SDL_max(mx[0] - mn[0], mx[2] - mn[2]);
+    const float fov = 30.0f * 3.14159265f / 180.0f, aspect = (float)w / (float)h;
+    const float need = SDL_max(tall, wide * 1.1f / aspect) / 0.86f;
+    const float dist = need * 0.5f / SDL_tanf(fov * 0.5f) + wide * 0.5f;
+    float proj[16], viewm[16];
+    const float eye[3] = { 0, mn[1] + tall * 0.5f + dist * 0.08f, -dist }, fwd[3] = { 0, -0.08f, 1 }, up[3] = { 0, 1, 0 };
+    acr_mat_perspective(proj, fov, aspect, 20.0f, 60000.0f);
+    acr_mat_look(viewm, eye, fwd, up);
+    for (int i = 0; i < 4; ++i) viewm[4 * i] = -viewm[4 * i];
+    acr_render_view3d(x, y, w, h, proj, viewm, NULL);
+    const float yaw = (float)(SDL_GetTicks() % 20000) / 20000.0f * 6.2831853f;   /* a turn every 20 s */
+    gen2_ac_draw(g, 0, 0, 0, 3.14159265f + yaw, 1.0f, 0, light);
+}
+
 /* ---- drawing ---- */
 
 static void text(float x, float y, const char *t, float size, int bad, int good, int dim) {
@@ -644,8 +786,9 @@ static void draw_status(float x, float y) {
 
 void gen2_garage_draw(gen2_garage_ui *ui, float hud_w) {
     char line[96];
-    const float w = 600, lx = hud_w * 0.5f - w * 0.5f, lw = 300, rx = lx + lw + 12, rw = w - lw - 12;
-    ui_back(hud_w);
+    float lx, box[4];
+    const int pv = preview_rect(hud_w, &lx, box);
+    const float w = PAGES_W, lw = 300, rx = lx + lw + 12, rw = w - lw - 12;
     /* (B3: the AC2 ARENA pays in while the test switch is on too: shown both ways) */
     if (g_g.all_parts) SDL_snprintf(line, sizeof line, "TEST: EVERY PART  %ld C", (long)g_g.credits);
     else SDL_snprintf(line, sizeof line, "%ld C", (long)g_g.credits);
@@ -816,12 +959,17 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w) {
             text(rx + 10, top + 42, "(AC2 BUTTONS, R3 OVER BOOST).", 9, 0, 0, 0);
             text(rx + 10, top + 62, "GEN 1: YOUR GEN 1 GARAGE AC.", 9, 0, 0, 0);
         } else if (ui->data == DATA_NEW) {
-            text(rx + 10, top + 10, "THE TEST AC AGAIN, NO CREDITS,", 9, 0, 0, 0);
-            text(rx + 10, top + 26, "NOTHING STORED. GEN 1 SAVES", 9, 0, 0, 0);
-            text(rx + 10, top + 42, "ARE NOT TOUCHED.", 9, 0, 0, 0);
+            text(rx + 10, top + 10, "AC2'S NEW GAME: ITS STARTING AC,", 9, 0, 0, 0);
+            text(rx + 10, top + 26, "5000 C, NOTHING STORED. GEN 1", 9, 0, 0, 0);
+            text(rx + 10, top + 42, "SAVES ARE NOT TOUCHED.", 9, 0, 0, 0);
         }
         draw_status(rx + 10, top + h - 22);
         hint = ui->data < DATA_SLOTS ? "A LOAD   X STORE HERE   L1/R1 PAGE   B BACK" : "A CHANGE   L1/R1 PAGE   B BACK";
     }
+    if (pv && !SDL_strcmp(g_pv_want, g_pv_failed)) {
+        acr_hud_text_size(box[0] + 8, box[1] + 8, "NO PICTURE:", 9, UI_DIM, 255);
+        acr_hud_text_size(box[0] + 8, box[1] + 22, "RE-IMPORT THE AC2 DISC", 9, UI_DIM, 255);
+    } else if (pv && SDL_strcmp(g_pv_want, g_pv_shown_key)) acr_hud_text_size(box[0] + 8, box[1] + 8, "BUILDING...", 9, UI_DIM, 255);
+    else if (pv && !g_pv_shown_dir[0]) acr_hud_text_size(box[0] + 8, box[1] + 8, "NO AC", 9, UI_DIM, 255);
     ui_footer(hud_w, hint, ui->message[0] ? ui->message : NULL);
 }
