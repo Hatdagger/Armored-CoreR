@@ -1,0 +1,52 @@
+# C66 Revenant: Armored-CoreR's own mission (docs/missions/CUSTOM.md), a boss
+# AC showdown from the second boss set (2026-12-17). Master of Arena's
+# octagonal hall (map 19, C54's: floor 0, about 9,000 across to the walls).
+# A straight duel, nobody else. (Map 7 was tried first: its open ground at
+# the middle is outside the disc mission's area, "Out of area" at once.)
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Lazarus, a heavy AC
+# that sheds its weight (pattern REVENANT): slow in phase 1 (missile salvos,
+# aimed shots, suppressing fire), a rusher with charges and circling runs in
+# phase 2, and in phase 3 half again as fast as its build with a special
+# move every few seconds. Save something for the end.
+
+id        = "C66"
+name      = "Revenant"
+requester = "Raven's Nest"
+against   = "Chrome"
+map       = 19
+reward    = 80000
+layout    = "none"
+fence     = 8400
+start_at  = [0, 0, -6500, 0]      # south side of the hall, facing north
+intro     = "rival"
+music      = 16                   # one of the disc's fight songs (sound-map.md section 7); a guess, easy to change
+boss_music = 17                   # phase 3: another fight song; a guess too
+
+# Lazarus: core XCH-01, head HD-REDEYE, arms AN-863-B, legs LN-D-8000R, blade
+# LS-200G, back left WC-CN35, FCS QX-9009, generator GBG-10000, booster B-T001
+boss_card  = [2, 3, 6, 11, 0, 1, 28, 255, 7, 5, 0, 0, 2]
+boss_paint = [14, 12, 12, 34, 6, 6, 4, 4, 4, 58, 20, 6]      # ash grey, blood red, black, ember joints
+boss_ap     = 190
+boss_damage = 45
+# 50: the boss, north side
+boss = ["Lazarus", "ASHEN", 3, 3, 0, 0, 5500, 2048, "REVENANT"]   # WG-MG500 machine gun, WM-S60/6
+boss_lines = [
+  "They've buried me three times. You'll make it four?",
+  "Armour's only weighing me down. Off it comes.",
+  "Nothing left to lose! Nothing left to slow me!",
+  "Finally... I can rest...",
+]
+
+trigger = ["time", 3, 0, 0, 0, "say", "Lazarus starts slow. Don't let that fool you."]
+trigger = ["boss", 2, 0, 0, 0, "say", "It's dumping armour plates! It's getting faster!"]
+trigger = ["boss", 3, 0, 0, 0, "say", "That speed... it's burning itself out. Hold on!"]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Chrome's Lazarus has been\nreported destroyed three times.\nIt is back, in the sealed\nhall. Make it the last time.",
+  "Destroy @1Lazarus@0. It is slow at\nfirst but sheds armour as it is\nhit: @1each phase is faster@0, and\nthe last is the fastest AC you\nwill meet.",
+  "Theater of operations: \n  Octagonal hall\nEnemy forces:\n  AC x1 (boss)\nObjective: Destroy Lazarus",
+]

@@ -1,0 +1,64 @@
+# C52 Hailstorm: Armored-CoreR's own mission (docs/missions/CUSTOM.md), the
+# first boss AC showdown (2026-12-17; owner picked "Boss ACs: a few big
+# story-style showdowns against an AC with unique patterns and its own
+# music"). Master of Arena's Destroy Cannon map (map 3), the snowy plateau
+# inside its ring-shaped trench (floor 0 out to about 7,000 from the middle;
+# the trench drops 5,000): the fence keeps the fight on the plateau.
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Hailstone, a missile
+# artillery AC (pattern STORM): it keeps its distance and plants for fans of
+# missiles, then from phase 2 rises for skyfall volleys, and in phase 3
+# rushes in. At phase 2 its two spotters (light AC units) join in.
+# Killing Hailstone wins; the spotters are optional.
+
+id        = "C52"
+name      = "Hailstorm"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 3
+reward    = 62000
+layout    = "none"
+fence     = 5800
+start_at  = [0, 0, -5500, 0]      # south edge of the plateau, facing north
+intro     = "rival"
+music      = 35                   # the disc's mission 5 song (sound-map.md section 7); a guess, easy to change
+boss_music = 52                   # phase 3: mission 8's song; a guess too
+fog       = [6000, 26000]
+
+# Hailstone: core XCH-01, head HD-08-DISH, arms AN-863-B, legs LN-D-8000R,
+# no blade, back left WM-MVG802, FCS QX-9009, generator GBG-10000, booster B-T001
+boss_card  = [2, 8, 6, 11, 0, 255, 5, 255, 7, 5, 0, 0, 2]
+boss_paint = [52, 52, 56, 18, 30, 46, 60, 60, 60, 10, 12, 16]   # snow white, steel blue, black joints
+boss_ap     = 160
+boss_damage = 50
+# 50: the boss, north-east of the mound in the middle (a pyramid 6,000 wide, 2,250 up:
+# cover; not between you and her at the start)
+boss = ["Hailstone", "SOLSTICE", 1, 3, 5000, 0, 2500, 2560, "STORM"]   # WG-RF35 rifle, WM-S60/6
+boss_lines = [
+  "Range locked. Let's see how long you can stay under the hail.",
+  "You're quicker than the briefing said. Spotters, light it up!",
+  "No more distance. I'll bury you myself!",
+  "Out of... ammunition... and out of time...",
+]
+
+# 51-52: her spotters, light AC units, in when she reaches phase 2
+squad_card  = [1, 7, 0, 14, 0, 255, 255, 255, 0, 1, 0, 0, 2]   # light reverse-joint (C39's)
+squad_paint = [44, 46, 50, 14, 22, 36, 60, 60, 60, 10, 10, 12]
+squad_ap     = 45
+squad_damage = 40
+ac_unit = ["Flurry", "BRANT", 3, 255, -3000, 0, 5200, 2048, "FLANK", 2]     # WG-MG500
+ac_unit = ["Graupel", "PIPPET", 2, 255, 1500, 0, 5400, 2048, "RUSH", 2]        # WG-MGA1
+later = [51, 52]
+
+trigger = ["boss", 2, 0, 0, 0, "spawn", 51, 52]
+trigger = ["boss", 2, 0, 0, 0, "say", "Two light ACs inbound from the north: her spotters!"]
+trigger = ["boss", 3, 0, 0, 0, "say", "She's dropping the artillery act. Brace for close range!"]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Chrome's artillery ace Hailstone\nhas dug in on the cannon plateau\nand is shelling our supply road\nfrom there.",
+  "Destroy @1Hailstone@0. She fires fans\nof missiles from range: when the\nwarning shows, @1move sideways@0.\nShe changes tactics as she takes\ndamage.",
+  "Theater of operations: \n  Cannon plateau\nEnemy forces:\n  AC x1 (boss)\n  AC x2 (spotters)\nObjective: Destroy Hailstone",
+]
