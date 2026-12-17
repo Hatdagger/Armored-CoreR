@@ -6,7 +6,51 @@ machine (rollback netplay relies on the same thing), so the pads are all it
 takes to watch a fight again, from any camera. Design: [DESIGN.md](DESIGN.md),
 "Replays" and "Spectating".
 
-## Where it stands (2026-11-25)
+## Watching a fight again and photo mode (2026-12-17)
+
+In the game now, on this PC (not saved to files yet):
+
+- **Recording.** Every fight run on this PC (Arena, VS and split screen, AC TEST,
+  Rogue Arena, missions, SPAR) is recorded while it runs: the battle every 10 s
+  (a base), each step's controls for every AC (the computer pilots' too) and,
+  when the game changed the battle between two steps by itself (intros putting
+  ACs on their spots, refills, a challenger dropping in), exactly what changed.
+  About 1 KB a second, the last 8 minutes kept, in memory only. A new round
+  starts a new recording. Not online fights (both PCs would have to wait), not
+  the rankings, not the title screen's film. `src/platform/sdl3/fight_replay.{h,c}`,
+  tests in `tests/test_fight_replay.c`.
+- **REC** on the HUD while it records, in the Arena and VS only (never in
+  missions, the owner's 2026-11-19 rule).
+- **Watching.** Once a round is over, **Y** (Tab) opens the replay: the fight's
+  own step runs again on the same controls, so it plays out exactly as it did,
+  with its effects and sounds. The result waits while you watch. Headless runs
+  check it: every 30 steps the replay compares the battle with the recording
+  ("replay: played to the end, 0 checks played out differently" in the log).
+  - A play / pause, LB / RB 5 s back / on (Q / E), d-pad up / down speed (1/4 to
+    4x), d-pad left / right which AC (Z / C), X the camera: **CHASE** (the game's
+    own camera on that AC), **ORBIT** (round it, sticks steer), **TV** (set
+    cameras near the AC, a cut every few seconds; the first one shown), **FREE**
+    (fly anywhere: left stick moves, right stick looks, LT / RT down / up;
+    WASD, IJKL, R / F). Back (H) hides the words, B (Esc) back to the result.
+- **Photo mode.** From the pause menu (PHOTO MODE, mid-fight) or Y in a replay:
+  the fight stands still, the HUD goes, a free camera with zoom (LB / RB, Q / E).
+  X picks the look: **CRT** (cut to 4:3, a 640 x 480 signal, scanlines, the
+  shadow mask's stripes, the glass's curve and a slight glow), **CRT FLAT** (the
+  same without the curve) or **CLEAN** (the window as drawn). A (Enter) saves a
+  PNG to `photos/` in the save folder (`ACR-<date>-<time>.png`, 1280 x 960 for
+  the CRT looks). `src/platform/sdl3/fight_cam.{h,c}`, `photo_filter.{h,c}`
+  (`tests/test_photo_filter.c`).
+- Testing aids: `ACR_ROUND_MS=ms` (the first fight's round that long),
+  `ACR_REPLAY_AT=ms` (opens the replay that long after the round ends),
+  `ACR_REPLAY_SEEK=ms`, `ACR_REPLAY_CAM=0..3` (CHASE ORBIT TV FREE),
+  `ACR_REPLAY_PAUSE=1`, `ACR_PHOTO_AT=ms` (a photo that long after the start),
+  `ACR_PHOTO_STYLE=0..2`, `ACR_PHOTO_DIR=folder`. Example:
+  `ACR_STAGE=39 ACR_NO_INTRO=1 ACR_ROUND_MS=12000 ACR_REPLAY_AT=1000 ACR_REPLAY_CAM=2 tools/headless/shot.sh <import> /tmp/h /tmp/r.bmp 30000 "" 640x480 --test --ai-vs-ai`.
+- Not yet: saving a replay to a file (the `ACRP` format below is ready; the
+  setup block would have to rebuild the fight's builds and stage), online
+  fights, spectating.
+
+## Where it stood (2026-11-25)
 
 **In:** the engine part, `src/net/acr_replay.{h,c}`, with its tests
 (`tests/test_replay.c`). No files, clocks or memory allocation in it, so it

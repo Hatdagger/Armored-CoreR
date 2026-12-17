@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Fight replays and photo mode
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 2, save a fight, watch it
+from free cameras and take CRT-style screenshots.
+
+**Now.** See docs/REPLAYS.md, "Watching a fight again and photo mode".
+- Every offline fight is recorded in memory while it runs (`fight_replay.c`: 10 s bases, every AC's controls, the
+  game's own changes between steps). Hooked around `acr_gen1_battle_step` in main.c's step loop; `fr_reset` at the
+  end of SETUP_FIGHTERS. Skipped for the rankings (`g_rank`) and the title film (`g_rogue_fight == 6`).
+- After a round: Y / Tab opens the replay (CHASE, ORBIT, TV, FREE cameras, speeds, seeking). The live battle is
+  kept aside (`g_live_keep`) and put back on B. The result's own timers (menu fights' `rogue_over_at`, split VS
+  quit) wait while it is up. The HUD, height marker and result words are hidden; AI pilot training doesn't see the
+  replay's battle.
+- Pause menu: RESUME / PHOTO MODE / QUIT (was two rows). Photo mode saves PNGs to `<save folder>/photos/`.
+- REC light now on while a fight is recorded (Arena and VS; never missions, as before).
+- New testing aids: ACR_ROUND_MS, ACR_REPLAY_AT / _SEEK / _CAM / _PAUSE, ACR_PHOTO_AT / _STYLE / _DIR.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it (photos are plain
+files).
+
 ## 2026-12-17: Eight new missions (C44-C51)
 
 **Why.** Owner, 2026-12-16: "let's queue up a lot of improvements, features and work to make the game better. go on
