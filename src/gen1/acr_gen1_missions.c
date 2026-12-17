@@ -1,7 +1,6 @@
 /* Gen 1 missions: list, sortie check, report and record. See
  * acr_gen1_missions.h for where each rule comes from. */
 #include "acr_gen1_missions.h"
-#include "acr_gen1_faction.h"
 #include "acr_gen1_mission.h"
 #include "acr_gen1_battle.h"
 #include "acr_gen1_custom.h"
@@ -578,8 +577,6 @@ size_t acr_gen1_mission_record_write(const acr_gen1_mission_record *rec, char *b
      * for the record; the story doesn't count them). */
     put(&o, "moa_before   = ");
     put_ids(&o, rec, ACR_GEN1_MISSION_BEFORE_BIT);
-    /* The side the pilot swore to (docs/FACTIONS.md); none yet = no line. */
-    if (rec->allegiance) put(&o, "allegiance   = \"%s\"\n", acr_faction_key(rec->allegiance));
     /* Mission grades (2026-12-17): "id grade found" per graded mission,
      * grade 1 D .. 5 S, found = the hidden objectives ever met (bits). */
     put(&o, "grades       = [");
@@ -662,12 +659,8 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
                 else if (!strcmp(key, "failed")) read_ids(rec, p, ACR_GEN1_MISSION_FAILED_BIT);
                 else if (!strcmp(key, "moa_before")) read_ids(rec, p, ACR_GEN1_MISSION_BEFORE_BIT);
                 else if (!strcmp(key, "grades")) read_grades(rec, p);
-                else if (!strcmp(key, "allegiance") && *p == '"') {
-                    char w[16];
-                    read_string(p, w, sizeof w);
-                    const int f = acr_faction_from_key(w);
-                    rec->allegiance = (uint8_t)(acr_faction_pickable(f) ? f : 0);   /* a Nest pick (before 2026-12-13): pick again */
-                }
+                /* (an `allegiance` line from 2026-12-12..16 saves is skipped and
+                 * dropped on the next save: factions were removed) */
             }
         }
         line = next ? next + 1 : NULL;

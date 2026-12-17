@@ -62,8 +62,8 @@ typedef struct acr_gen1_mission_info {
     char     id[ACR_GEN1_MISSION_ID];   /* "MOA-00".."MOA-19", "PP-00".."PP-16", or Armored-CoreR's own ("P4") */
     char     name[40];
     char     sender[40], requester[40]; /* "" = none on the briefing */
-    char     against[40];               /* our mission files' `against`: whose interests the job hurts ("" = the
-                                         * client's rival; acr_gen1_faction.h) */
+    char     against[40];               /* our mission files' `against`: whose interests the job hurts (story
+                                         * only since factions were removed, 2026-12-16) */
     int32_t  reward;
     int16_t  map;                       /* mission map 0-19 (MoA), 50-66 (Project Phantasma) */
     uint8_t  own;                       /* Armored-CoreR's own mission (not from the disc) */
@@ -222,7 +222,6 @@ typedef struct acr_gen1_mission_record {
     uint8_t  flags[ACR_GEN1_MISSION_RECORD_MAX];   /* ACR_GEN1_MISSION_*_BIT */
     acr_gen1_moa_story moa;                         /* Master of Arena's chapter, points, mail, end */
     uint8_t  before_story;                          /* read from a save with no story in it (not saved): acr_gen1_moa_adopt */
-    uint8_t  allegiance;                            /* the side the pilot swore to (ACR_FACTION_*; 0 = not picked yet) */
     uint8_t  grade[ACR_GEN1_MISSION_RECORD_MAX];    /* best grade (ACR_GEN1_GRADE_*; 0 none yet), save key `grades` */
     uint8_t  found[ACR_GEN1_MISSION_RECORD_MAX];    /* hidden bonus objectives ever met: bit k = hidden[k] */
 } acr_gen1_mission_record;

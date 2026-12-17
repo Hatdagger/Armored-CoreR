@@ -1,0 +1,64 @@
+# C55 Depot Sweep: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 (owner: "run 5 threads constantly"; coordinator: new maps of our
+# own and missions on them). Our Rail Depot (map 177, docs/maps/KITBASH.md):
+# three lines side by side (game z -15,000, 0 and 15,000) with four long goods
+# sheds between them (game x +-11,250, z +-7,500; roofed, floor 0, open at the
+# ends). Chrome holds the yard; clear it line by line. An AC pair waits past
+# the north line and only comes in when you cross the main line.
+#
+# Unit x is the map file's (= -game x); trigger boxes and start_at are game axes.
+
+id        = "C55"
+name      = "Depot Sweep"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 177
+reward    = 40000
+layout    = "none"
+fence     = 24000
+music     = 50
+intro     = "recon"    # the AC pair is held back, so not a rival intro
+par       = "4:30"
+hidden    = ["sweep", "ap 60", "kills 12"]
+
+enemy_damage = 50
+enemy_impact = 50
+
+# 50-52: the south line: two tanks on the tracks, a heavy MT at the crossing
+unit = ["51:2", 6000, 0, -15000, 2048]
+unit = ["51:2", -6000, 0, -14000, 2048]
+unit = ["16:1", 0, 0, -12500, 2048]
+# 53-56: the south sheds: MTs inside the west one, a siege MT in the east one
+unit = ["16:2", 12500, 0, -7500, 1024]
+unit = ["16:2", 9500, 0, -7000, 1024]
+unit = ["58:2", -11250, 0, -7500, 3072]
+unit = ["16:2", -13500, 0, -8000, 3072]
+# 57-60: the north sheds: spider MTs, between them a heavy MT on the road
+unit = ["50:3", 11250, 0, 7500, 2048]
+unit = ["50:3", -11250, 0, 7500, 2048]
+unit = ["50:3", -9000, 0, 8000, 2048]
+unit = ["16:1", 0, 0, 8500, 2048]
+# 61-62: missile trucks on the north line
+unit = ["58:5", 4000, 0, 15500, 2048]
+unit = ["58:5", -4000, 0, 15500, 2048]
+
+# 63-64: Chrome's AC pair, past the north line
+squad_card  = [3, 4, 4, 9, 0, 1, 255, 255, 0, 4, 0, 0, 5]     # C43's light build
+squad_paint = [44, 40, 20, 6, 8, 12, 50, 50, 52, 30, 30, 30]  # sand and rust
+squad_ap     = 50
+squad_damage = 45
+ac_unit = ["Switchman", "POINTS", 4, 2, 3000, 0, 22000, 2048, "BALANCED", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Brakevan", "COUPLER", 3, 1, -3000, 0, 22500, 2048, "FLANK", 1]     # WG-MG500, WM-S40/2
+later = [63, 64]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Chrome's in every shed. Work north, line by line."]
+trigger = ["area", -24000, 2000, 24000, 24000, "spawn", 63, 64]
+trigger = ["after", 1, 2, 0, 0, "say", "Two ACs coming down from the north line!"]
+
+win       = "destroy all"
+
+pages = [
+  "Chrome took the Rail Depot last\nnight: three lines and four goods\nsheds. We want the yard back\nbefore the morning freight.",
+  "Destroy @1every Chrome unit@0 in the\nyard. Check inside the sheds:\nthey are open at both ends.\nAn AC pair watches the far line.",
+  "Theater of operations: \n  Rail Depot\nEnemy forces:\n  MT x7, Spider MT x3, tank x2\n  Siege MT x1, missile truck x2\n  AC x2\nObjective: Destroy all",
+]

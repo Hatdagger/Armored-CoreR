@@ -37,6 +37,10 @@ int         gen2_roster_selected(void);
  * slot 1 (255: a Raven the import doesn't have). main.c draws and fights
  * such an opponent as the Gen 2 AC. */
 #define GEN2_FOE_MARK 254
+/* [Gen2] B3: with GEN2_FOE_MARK in slot 0, this in slot 1 stands for the
+ * player's own Gen 2 GARAGE AC (gen2_garage.h): fighter 0 of an AC2 ARENA
+ * fight flown as a Gen 2 pilot (arena_fight_gen2_pilot). */
+#define GEN2_GARAGE_INDEX 253
 /* [Gen2] Roster entry i's AC (loaded once, as gen2_ac_load), whatever is
  * selected: the arena's pictures of its Ravens. NULL if none. */
 gen2_ac *gen2_ac_load_index(const char *import_dir, int i);
@@ -51,6 +55,11 @@ gen2_ac *gen2_ac_load(const char *import_dir);
  * Loaded again only when its build.toml changed; NULL if there is none. Don't
  * gen2_ac_free it. */
 gen2_ac *gen2_ac_load_dir(const char *folder);
+/* [Gen2] The emblem on its left shoulder (AC2 draws it on a square on every
+ * arms part): an emblem.h id ("g:N" one of AC2's 40, "u:NAME" the player's
+ * own ...), "" for none (the square isn't drawn). An arena Raven wears its
+ * own from the start; gen2_ac_load_dir sets the folder's emblem.txt pick. */
+void gen2_ac_set_emblem(gen2_ac *g, const char *id);
 /* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
 const char *gen2_ac_build_text(const gen2_ac *g);
 /* [Gen2] Its ai.toml text: an arena Raven's computer pilot for ACR's AI
