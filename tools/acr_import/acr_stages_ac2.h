@@ -11,7 +11,8 @@
  *   <out>/gen2/ac2/stages/<ID>/stage.toml       name, start points, out-of-area boxes
  *   <out>/gen2/ac2/stages/<ID>/lights.txt       the light set ACs are lit with
  *
- * <ID> is the AC2DATA.BIN file id (150-157, the arena's eight stages). Every
+ * <ID> is the AC2DATA.BIN file id (150-157, the arena's eight stages; 170-183,
+ * the VS mode's fourteen). Every
  * file is in the formats of the Gen 1 stage import (acr_stages_moa.h), in
  * Gen 1 world units (ACR_AC2_SCALE / 4 a unit of AC2's), so the engine loads
  * them as it loads a Gen 1 stage. */
@@ -24,6 +25,11 @@
 /* The arena's stages: AC2DATA.BIN files 150-157. */
 #define ACR_AC2_ARENA_FIRST 150u
 #define ACR_AC2_ARENA_COUNT 8u
+/* [Gen2] B4: the VS mode's stages, AC2DATA.BIN files 170-183: 170-175 are
+ * VS copies of mission maps 121, 101, 108, 127, 133 and 130, 176-183 of the
+ * eight arenas (docs/research/gen2-stages.md). */
+#define ACR_AC2_VS_FIRST 170u
+#define ACR_AC2_VS_COUNT 14u
 
 typedef struct acr_ac2_stage_info {
     uint32_t nodes, objects, textures;

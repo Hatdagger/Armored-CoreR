@@ -846,6 +846,15 @@ int arena_season_emblems(char out[][40], int max) {
     return n;
 }
 
+int arena_season_titles(char out[][64], int max) {
+    int n = 0;
+    for (int i = A.s.season.nlog - 1; i >= 0 && n < max; --i) {
+        acr_gen1_season_title(&A.s.season.log[i], out[n], 64);
+        if (out[n][0]) ++n;
+    }
+    return n;
+}
+
 void arena_season_headline(char *out, size_t size) {
     if (!out || !size) return;
     char when[16];

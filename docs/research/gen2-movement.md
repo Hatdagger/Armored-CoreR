@@ -396,6 +396,38 @@ opponent lunged Gen 1's way.
 Not done: the hit on AC2's frames and reach, the swing's heat (`0x13ecb0`), the energy rules
 inside a swing, AC2's own blade sounds and trails.
 
+## The drawn motion (2026-12-17)
+
+Each state's frame handler plays its motion every frame through `0x128148` (player, motion, blend frames,
+loop); a motion already playing keeps its frame and blend count and only takes the new blend length
+(`0x127c10`). Some states then write their own blend lengths into three nodes: node 3 (the core's twist),
+node 22 (the pelvis) and node 1 (the centre). The lengths come from a per-legs-group table at `0x3c8c48`
+(64 bytes a row, row = motion set number & 7 = legs group + 1, `0x145f10` -> unit +0x7c0; the debug menu names
+them walk_core, walk_center, walk_waist, dash_start, dash_brake, jump, land, land_core, land_center, land_waist,
+dmgland, gnddamage, airdamage):
+
+| Row (legs) | walk core / centre / waist | dash start / brake | jump | land (core / centre / waist) | dmgland |
+| --- | --- | --- | --- | --- | --- |
+| 1 humanoid (group 0) | 100 / 20 / 150 | 300 / 150 | 40 | 15 (15 / 8 / 30) | 11 |
+| 2 humanoid (group 1) | 45 / 20 / 65 | 300 / 100 | 40 | 15 (15 / 8 / 30) | 11 |
+| 3 humanoid (group 2) | 45 / 20 / 65 | 300 / 74 | 40 | 15 (15 / 8 / 30) | 11 |
+| 4, 5 reverse joint | 100 / 20 / 150, 45 / 20 / 65 | 90 / 150 | 40 | 15 (15 / 8 / 30) | 11 |
+| 6 four legs | 45 / 500 / 500 | 90 / 150 | 40 | 15 (180 / 8 / 500) | 11 |
+| 7 caterpillar | 45 / 20 / 500 | 90 / 150 | 40 | 15 (180 / 8 / 500) | 11 |
+| 0 hover | 45 / 20 / 240 | 90 / 150 | 40 | 15 (15 / 8 / 30) | 11 |
+
+Two legs (`0x3c8368`): stand 0 / 120 (`0x13b8f8`); idle loop 47 / 30 (state 2, `0x13bfb0`); walk start 1 + 2d,
+8 on its first frame, then 15 from the state's frame count (`0x1445c0`), walk loop 2 + 2d / 20 keeping the old
+loop's phase (`0x1447e8`), both with walk core (node 3) and walk waist (node 22); turn 33 while turn left is held,
+else 34, / 120 (`0x13b9f0`); ground boost 17-24 / dash start (`0x13ba80`); slide 25 + d / dash brake
+(`0x13bce0`); squat 35 / 20; air (`0x13c0d0`): a direction held 39 + d, else turn left 69, turn right 70, else
+the booster (not charging) 36, else the jump's rise 36 while going up after a squat (flag unit +0xd00), else
+37; blend jump for the rise, 180 otherwise; landing 38 / land with the land regions (`0x13d2e8`); hard landing
+51 / dmgland; overboost 63-65 / 300, looped; blade 60 (30 from the lunge frame); after the blade 0 / 500.
+Four legs and caterpillar (`0x3c8020`) stand with the walk regions and glide in the loop motions 2 + 2d / 180,
+looped, with all three walk regions (`0x1439a8`, `0x143a70`); hover (`0x3c86d8`) the same, its boost as two legs.
+Ported in `gen2_ac.c` `gen2_ac_follow`.
+
 ## Unconfirmed
 
 Read from code but not run, in the emulator or the game:
