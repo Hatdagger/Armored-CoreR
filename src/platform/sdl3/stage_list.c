@@ -1,3 +1,4 @@
+#include "../../gen2/acr_gen2_stage_names.h"
 #include "stage_list.h"
 #include "stage_preview.h"
 #include "ui_style.h"
@@ -45,13 +46,13 @@ int stage_list_own_arena(int id) { return id >= 181 && id <= 183; }
 
 const char *stage_list_name(int id) {
     if (STAGE_LIST_AC2(id)) {   /* [Gen2] Armored Core 2's (acr_stages_ac2.c names them so too) */
-        static char n_[4][24];
+        static char n_[4][32];
         static int k_;
         char *const o_ = n_[k_++ & 3];
         const int f_ = id - 1000;
-        if (f_ >= 150 && f_ <= 157) SDL_snprintf(o_, sizeof n_[0], "AC2 ARENA %d", f_ - 149);
-        else if (f_ >= 176 && f_ <= 183) SDL_snprintf(o_, sizeof n_[0], "AC2 VS ARENA %d", f_ - 175);
-        else if (f_ >= 170 && f_ <= 175) SDL_snprintf(o_, sizeof n_[0], "AC2 VS MAP %d", f_ - 169);
+        /* AC2's own names (acr_gen2_stage_names.h): the arena's eight and the VS list */
+        const char *nm_ = f_ >= 0 ? acr_gen2_stage_name((unsigned)f_) : NULL;
+        if (nm_) SDL_snprintf(o_, sizeof n_[0], "%s", nm_);
         else SDL_snprintf(o_, sizeof n_[0], "AC2 STAGE %d", f_);
         return o_;
     }
