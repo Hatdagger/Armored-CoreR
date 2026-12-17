@@ -717,7 +717,7 @@ static void prep_draw(float hud_w) {
             store_item(R.cur, &cat, &idx, &owner, &locked);
             if (owner >= 0) { SDL_snprintf(note, sizeof note, "BROUGHT BY P%d", owner + 1); text_at(rr.x + 8, rr.y + rr.h - 46, note, T_SMALL, AMBER); }
         }
-        text_at(rr.x + 8, rr.y + rr.h - 16, "TRIANGLE  COMPARE", T_SMALL, DIM);
+        text_at(rr.x + 8, rr.y + rr.h - 16, "Y  COMPARE", T_SMALL, DIM);
     } else if (has) {
         char name[40], cat[96];
         offer_title(&o, name, sizeof name, cat, sizeof cat);

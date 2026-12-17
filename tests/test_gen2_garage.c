@@ -308,6 +308,8 @@ static void test_garage_and_shop(void) {
     snprintf(g.stored[1].name, sizeof g.stored[1].name, "SPARE \"ONE\"");
     snprintf(g.ac.name, sizeof g.ac.name, "MY AC");
     g.ac.options = 0x24;
+    snprintf(g.ac.emblem, sizeof g.ac.emblem, "g:12");          /* [Gen2] AC2's preset emblem 12 */
+    snprintf(g.stored[1].emblem, sizeof g.stored[1].emblem, "u:user-003\"x");   /* a stray quote is dropped */
     g.credits = -1234;
     g.versus_gen1 = 1;   /* [Gen2] B4 */
     static char text[16384];
@@ -321,6 +323,8 @@ static void test_garage_and_shop(void) {
     CHECK(acr_gen2_owned(&r, 3620) == 2 && acr_gen2_owned(&r, 3420) == 1 && r.own_count == g.own_count);
     CHECK(!r.stored_used[0] && r.stored_used[1] && r.stored[1].slot[ACR_GEN2_SLOT_CORE] == 3420);
     CHECK(!strcmp(r.stored[1].name, "SPARE  ONE "));
+    CHECK(!strcmp(r.ac.emblem, "g:12") && !strcmp(r.stored[1].emblem, "u:user-003x"));
+    CHECK(!r.stored[0].emblem[0]);
     CHECK(acr_gen2_garage_write(&g, text, 40) == 0);   /* too small */
     CHECK(!acr_gen2_garage_parse("credits = 5\n", &r) && r.all_parts == 1);   /* not a Gen 2 garage: a new one */
     CHECK(!acr_gen2_garage_parse(NULL, &r));
