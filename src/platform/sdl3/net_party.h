@@ -10,7 +10,8 @@
  *   host  -> guest SEAT   the guest's seat, players, fighters, teams, stage,
  *                         roster version, started + random seed, and the
  *                         co-op mission's id ("" versus), the host's FIGHT INTRO,
- *                         the versus mission flag
+ *                         the versus mission flag, the host's picks for the
+ *                         empty co-op seats (version 7, 2026-12-17)
  *                  ENTRY  one seat's build, names and paint (only while the
  *                         guest lacks this roster version)
  *                  REFUSE with a reason (other game data, other build,
@@ -38,6 +39,7 @@
 
 #define NET_PARTY_SEATS   16     /* = ACR_GEN1_MAX_FIGHTERS */
 #define NET_PARTY_PORT    7779
+#define NET_PARTY_WINGS   3      /* empty co-op seats at most (4 seats, the host in one) */
 #define NET_PARTY_MISSION 8      /* a mission id with its end ("C35") */   /* its own port, so a big match and a 1v1 host can share a PC */
 
 typedef struct net_party net_party;
@@ -60,6 +62,8 @@ typedef struct net_party_setup {
     int intro;                    /* host: its FIGHT INTRO setting (a versus match shows the team intro) */
     int versus;                   /* host: the mission is flown players against players: seat k on side k % 2,
                                      side 1 at the mission's side_b_at (2026-12-13) */
+    uint8_t wing[NET_PARTY_WINGS][2];   /* host: its own picks for a co-op match's empty seats, (arena, disc
+                                     rank) each, 0 = none (the seed picks): wingmen.h, version 7 */
     int lag_ms, loss_pct;         /* testing */
     const uint8_t *emblem;        /* this player's emblem picture (acr_emblem_wire.h; NULL / 0: none) */
     int emblem_len;
@@ -73,6 +77,7 @@ typedef struct net_party_info {
     int intro;                    /* the host's FIGHT INTRO: a versus match opens with the intro */
     int versus;                   /* a versus mission: seat k on side k % 2 */
     int local;                    /* our seat */
+    uint8_t wing[NET_PARTY_WINGS][2];   /* the host's picks for the empty co-op seats (0, 0: the seed picks) */
     uint32_t seed;
     uint16_t missing;             /* host: seats whose PC never said it had started (the AI flies them) */
     int parts[NET_PARTY_SEATS][NET_PARTS];

@@ -1,4 +1,5 @@
 #include "rogue.h"
+#include "career.h"
 #include "acr_gen1_rogue_mod.h"
 #include "stage_list.h"
 #include "pref_path.h"
@@ -521,6 +522,7 @@ const rogue_fight *rogue_fight_info(void) { return &R.fight; }
 
 void rogue_fight_over(int result) {
     if (!R.live) return;
+    career_rogue(R.fight.bonus ? "BONUS ROUND" : R.fight.name[1], result == 1, 0);   /* the pilot career (career.h) */
     if (R.fight.bonus) {
         /* A bonus round: a win adds an upgrade that fits the build; a loss
          * costs nothing. Then the pop-up, then PREPARATION as usual. */

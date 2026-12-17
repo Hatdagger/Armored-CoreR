@@ -22,7 +22,7 @@
 #define NET_MENU_FOUND 8
 #define NET_MENU_LIST 10                 /* LOBBIES rows (LAN + online merged) */
 #define NET_MENU_LOBBIES 6                /* open lobbies shown (online) */
-#define NET_MENU_STAGES 22   /* stage_list.h STAGE_LIST_VERSUS_N */
+#define NET_MENU_STAGES 24   /* stage_list.h STAGE_LIST_VERSUS_N */
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
 #define NET_MENU_MISSIONS 64              /* big match co-op missions offered */
 #define NET_MENU_COOP_MAX 4               /* players in a big match co-op mission */
@@ -35,7 +35,8 @@ typedef enum net_menu_command {
     NM_JOIN_BRIEF,               /* join over the internet: enter a mission briefing */
     NM_JOIN_LOBBY,               /* join an open lobby: address in join_to, lobby in join_lobby */
     NM_PARTY_HOST,               /* host a big match (net_party.h): big_acs, big_teams, the stage pick */
-    NM_PARTY_JOIN                /* join a big match: address in join_to */
+    NM_PARTY_JOIN,               /* join a big match: address in join_to */
+    NM_QUICK                     /* QUICK MATCH (quick_match.h): the kind in quick */
 } net_menu_command;
 
 /* Kept for old callers: the screen is always everything now. */
@@ -80,6 +81,7 @@ typedef struct net_menu {
     int list_lan[NET_MENU_LIST];     /* 1: found on this network */
     int list_n;
     uint32_t join_lobby;             /* NM_JOIN_LOBBY: the lobby picked */
+    int quick;                       /* NM_QUICK: QUICK_VS or QUICK_COOP (quick_match.h); NM_JOIN_LOBBY: the lobby's (0 none) */
     char message[200];
     int message_ms;
 } net_menu;

@@ -42,21 +42,25 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_missions.c
     src/gen1/acr_gen1_faction.c
     src/gen1/acr_gen1_moa_flow.c
+    src/gen1/acr_gen1_story.c
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
     src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c src/gen1/acr_gen1_pilot.c
     src/gen1/acr_gen1_trainer.c src/gen1/acr_gen1_profile.c
+    src/gen1/acr_gen1_career.c
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_boon.c
     src/gen1/acr_gen1_rogue_mod.c
     src/gen1/acr_gen1_arena.c
+    src/gen1/acr_gen1_season.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     src/gen1/acr_gen1_custom.c
+    src/gen1/acr_gen1_challenge.c
     src/gen1/acr_gen1_roster.c
     src/gen1/acr_gen1_roster_data.c
     src/gen1/acr_gen1_eac.c
@@ -174,6 +178,8 @@ if(NOT MSVC)
     target_link_libraries(test_mouse_aim PRIVATE m)
 endif()
 add_test(NAME mouse_aim COMMAND test_mouse_aim)
+add_executable(test_access tests/test_access.c src/render/acr_vision.c src/platform/sdl3/aim_assist.c)
+add_test(NAME access COMMAND test_access)
 add_executable(test_gen1 tests/test_gen1.c)
 target_link_libraries(test_gen1 PRIVATE acr_gen1)
 add_test(NAME gen1 COMMAND test_gen1)
@@ -252,7 +258,8 @@ add_test(NAME gen1_moves COMMAND acr_gen1_trace --check
 add_executable(test_gen1_pose tests/test_gen1_pose.c)
 target_link_libraries(test_gen1_pose PRIVATE acr_gen1)
 add_test(NAME gen1_pose COMMAND test_gen1_pose)
-add_executable(test_gen1_battle tests/test_gen1_battle.c)
+add_executable(test_gen1_battle tests/test_gen1_battle.c src/platform/sdl3/aim_assist.c)
+target_include_directories(test_gen1_battle PRIVATE src/platform/sdl3)
 target_link_libraries(test_gen1_battle PRIVATE acr_gen1)
 if(NOT MSVC)
     target_link_libraries(test_gen1_battle PRIVATE m)
@@ -316,6 +323,9 @@ add_test(NAME gen1_community COMMAND test_gen1_community ${CMAKE_CURRENT_SOURCE_
 add_executable(test_gen1_rank tests/test_gen1_rank.c)
 target_link_libraries(test_gen1_rank PRIVATE acr_gen1)
 add_test(NAME gen1_rank COMMAND test_gen1_rank)
+add_executable(test_gen1_challenge tests/test_gen1_challenge.c)
+target_link_libraries(test_gen1_challenge PRIVATE acr_gen1)
+add_test(NAME gen1_challenge COMMAND test_gen1_challenge)
 add_executable(test_gen1_garage tests/test_gen1_garage.c)
 target_link_libraries(test_gen1_garage PRIVATE acr_gen1)
 add_test(NAME gen1_garage COMMAND test_gen1_garage)
@@ -331,24 +341,46 @@ add_test(NAME gen1_trainer COMMAND test_gen1_trainer)
 add_executable(test_gen1_profile tests/test_gen1_profile.c)
 target_link_libraries(test_gen1_profile PRIVATE acr_gen1)
 add_test(NAME gen1_profile COMMAND test_gen1_profile)
+add_executable(test_gen1_career tests/test_gen1_career.c)
+target_link_libraries(test_gen1_career PRIVATE acr_gen1)
+add_test(NAME gen1_career COMMAND test_gen1_career)
 add_executable(test_gen1_ai_orig tests/test_gen1_ai_orig.c)
 target_link_libraries(test_gen1_ai_orig PRIVATE acr_gen1)
 add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}/ai-ladder-results.txt)
 add_executable(test_gen1_rogue tests/test_gen1_rogue.c)
 target_link_libraries(test_gen1_rogue PRIVATE acr_gen1)
 add_test(NAME gen1_rogue COMMAND test_gen1_rogue)
+add_executable(test_fight_replay tests/test_fight_replay.c src/platform/sdl3/fight_replay.c)
+target_include_directories(test_fight_replay PRIVATE src/platform/sdl3)
+target_link_libraries(test_fight_replay PRIVATE acr_gen1)
+add_test(NAME fight_replay COMMAND test_fight_replay)
+add_executable(test_photo_filter tests/test_photo_filter.c src/platform/sdl3/photo_filter.c)
+target_include_directories(test_photo_filter PRIVATE src/platform/sdl3)
+if(NOT MSVC)
+    target_link_libraries(test_photo_filter PRIVATE m)
+endif()
+add_test(NAME photo_filter COMMAND test_photo_filter)
 add_executable(test_gen1_coop tests/test_gen1_coop.c)
 target_link_libraries(test_gen1_coop PRIVATE acr_gen1)
 add_test(NAME gen1_coop COMMAND test_gen1_coop)
+add_executable(test_gen1_follow tests/test_gen1_follow.c)
+target_link_libraries(test_gen1_follow PRIVATE acr_gen1)
+add_test(NAME gen1_follow COMMAND test_gen1_follow)
 add_executable(test_gen1_arena tests/test_gen1_arena.c)
 target_link_libraries(test_gen1_arena PRIVATE acr_gen1)
 add_test(NAME gen1_arena COMMAND test_gen1_arena)
+add_executable(test_gen1_season tests/test_gen1_season.c)
+target_link_libraries(test_gen1_season PRIVATE acr_gen1)
+add_test(NAME gen1_season COMMAND test_gen1_season)
 add_executable(test_gen1_missions tests/test_gen1_missions.c)
 target_link_libraries(test_gen1_missions PRIVATE acr_gen1)
 add_test(NAME gen1_missions COMMAND test_gen1_missions)
 add_executable(test_gen1_moa_flow tests/test_gen1_moa_flow.c)
 target_link_libraries(test_gen1_moa_flow PRIVATE acr_gen1)
 add_test(NAME gen1_moa_flow COMMAND test_gen1_moa_flow)
+add_executable(test_gen1_story tests/test_gen1_story.c)
+target_link_libraries(test_gen1_story PRIVATE acr_gen1)
+add_test(NAME gen1_story COMMAND test_gen1_story)
 add_executable(test_gen1_gimmick tests/test_gen1_gimmick.c)
 target_link_libraries(test_gen1_gimmick PRIVATE acr_gen1)
 add_test(NAME gen1_gimmick COMMAND test_gen1_gimmick)
@@ -436,14 +468,17 @@ if(ACR_BUILD_GAME)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/gen2_missions.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
+                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
+                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c src/platform/sdl3/aim_assist.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
-                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
-                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
-                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
+                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/fight_replay.c src/platform/sdl3/replay_file.c src/platform/sdl3/replay_list.c src/platform/sdl3/fight_cam.c src/platform/sdl3/photo_filter.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
+                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/quick_match.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
+                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
-                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
+                   src/platform/sdl3/missions.c src/platform/sdl3/wingmen.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
+                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c src/platform/sdl3/career.c
+                   src/platform/sdl3/challenges.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).
@@ -487,10 +522,10 @@ if(ACR_BUILD_GAME)
         set(ACR_SDL_TARGET SDL3::SDL3-static)
     endif()
     if(ACR_RENDER_GLES)
-        add_library(acr_render_gl STATIC src/render/acr_render_gles.c)
+        add_library(acr_render_gl STATIC src/render/acr_render_gles.c src/render/acr_vision.c)
         target_compile_definitions(armored-corer PRIVATE ACR_GLES=1)
     else()
-        add_library(acr_render_gl STATIC src/render/acr_render_gl.c)
+        add_library(acr_render_gl STATIC src/render/acr_render_gl.c src/render/acr_vision.c)
     endif()
     target_include_directories(acr_render_gl PUBLIC src/render)
     target_include_directories(armored-corer PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
