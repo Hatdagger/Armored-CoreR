@@ -25,14 +25,23 @@ import java.net.URL;
  * reads the state every frame; the work runs on a thread of its own.
  *
  * Every push to main publishes its APK on the "android-latest" GitHub
- * release with a version.txt beside it (build number, commit, date). A
+ * release with a version.txt beside it (build number, commit, date); the
+ * owner copies a tested one to "android-stable" (UPDATE CHANNEL below). A
  * build number higher than this app's versionCode is an update. The APK
  * is streamed straight into an Android PackageInstaller session; Android
  * then shows its own "Do you want to update this app?" screen.
  */
 public final class Updater {
-    static final String BASE =
-        "https://github.com/Hatdagger/Armored-CoreR/releases/download/android-latest/";
+    static final String RELEASES =
+        "https://github.com/Hatdagger/Armored-CoreR/releases/download/";
+    /* UPDATE CHANNEL (docs/UPDATES.md; keep in step with CH_* in update.c):
+     * 0 = "android-stable", builds the owner promoted after testing (the
+     * default); 1 = "android-latest", replaced by every push to main. The C
+     * side keeps the choice and sends it before each check; a download reads
+     * the release its check read. */
+    static volatile int channel = 0;
+    static volatile String base = RELEASES + "android-stable/";
+    public static void setChannel(int ch) { channel = ch == 1 ? 1 : 0; }
     /* [Gen2] The Gen 2 test app (package ...armoredcorer.gen2, built with
      * -Pgen2, docs/GEN2-GATE.md) is not published on any release until the
      * owner says so: it never updates itself, and never into the normal app. */
@@ -82,15 +91,18 @@ public final class Updater {
         if (gen2(a)) { fail("ACR Gen 2 is a private test build: install a newer one from GitHub Actions."); return; }
         state = CHECKING;
         message = "";
+        remoteBuild = 0;   /* nothing from the other channel's last check is offered if this one fails */
+        final String from = RELEASES + (channel == 1 ? "android-latest/" : "android-stable/");
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    HttpURLConnection c = open(BASE + "version.txt");
+                    HttpURLConnection c = open(from + "version.txt");
                     BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
                     final String build = r.readLine(), commit = r.readLine(), date = r.readLine();
                     r.close();
                     c.disconnect();
                     remoteBuild = Integer.parseInt(build.trim());
+                    base = from;
                     remoteText = (commit != null ? commit.trim() : "") + "  " + (date != null ? date.trim() : "");
                     final int here = localBuild(a);
                     state = remoteBuild > here ? AVAILABLE : remoteBuild < here ? NEWER_HERE : UP_TO_DATE;
@@ -129,7 +141,7 @@ public final class Updater {
         PackageInstaller.Session session = null;
         try {
             listen(a);
-            HttpURLConnection c = open(BASE + "armored-corer-android.apk");
+            HttpURLConnection c = open(base + "armored-corer-android.apk");
             final long size = c.getContentLength();
             PackageInstaller pi = a.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams p =
@@ -206,7 +218,7 @@ public final class Updater {
         c.setRequestProperty("Cache-Control", "no-cache");
         c.setRequestProperty("User-Agent", "Armored-CoreR-updater");
         final int code = c.getResponseCode();
-        if (code == 404) throw new Exception("no Android release published yet");
+        if (code == 404) throw new Exception("no Android build published on this channel yet");
         if (code != 200) throw new Exception("HTTP " + code);
         return c;
     }

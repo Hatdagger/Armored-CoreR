@@ -116,7 +116,8 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
       # The updater's own check, download and unpack, started the way the
-      # game starts them, against the desktop-latest release (2026-12-01:
+      # game starts them, against the desktop-latest release (always that
+      # one, whatever the channel: update_selftest) (2026-12-01:
       # the Windows build could not start curl at all; docs/UPDATES.md), then
       # two harmless requests to the relay (docs/NETPLAY.md). Exit codes:
       # 1-3 the updater (fails the build after three tries), 4 the relay only
@@ -175,7 +176,9 @@ jobs:
           name: update-${{ matrix.name }}
           path: pack/
 
-  # The desktop-latest release the PC updater reads. version.txt is build
+  # The desktop-latest release: the TEST build (UPDATE CHANNEL > TEST on the
+  # UPDATES page). Players read desktop-stable, which only promote.yml
+  # changes, by hand (docs/UPDATES.md). version.txt is build
   # number, commit, date, Windows zip size, Linux tar size; it goes up last
   # so it never names an archive that isn't there.
   desktop-release:
@@ -215,7 +218,7 @@ jobs:
           cp pack/community/arena.txt pack/community-arena.txt
           gh release upload desktop-latest pack/community-arena.txt --clobber
           gh release upload desktop-latest pack/version.txt --clobber
-          gh release edit desktop-latest --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The game updates itself from here: SYSTEM > SETTINGS > UPDATES. To install by hand, download the zip (Windows) or tar.gz (Linux) and unpack it over your copy."
+          gh release edit desktop-latest --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The newest build from main, not yet tested. The game reads it with SYSTEM > SETTINGS > UPDATES > UPDATE CHANNEL: TEST; tested builds are on desktop-stable. To install by hand, download the zip (Windows) or tar.gz (Linux) and unpack it over your copy."
 
   # The tests again with the address and undefined-behaviour sanitizers
   # (2026-12-17 audit): they stop at reads and writes past a buffer that a
@@ -375,7 +378,7 @@ jobs:
           fi
           gh release upload android-latest out/armored-corer-android.apk --clobber
           gh release upload android-latest out/version.txt --clobber
-          gh release edit android-latest --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The app updates itself from here: SYSTEM > SETTINGS > UPDATES. To install by hand, download armored-corer-android.apk on the tablet."
+          gh release edit android-latest --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The newest build from main, not yet tested. The app reads it with SYSTEM > SETTINGS > UPDATES > UPDATE CHANNEL: TEST; tested builds are on android-stable. To install by hand, download armored-corer-android.apk on the tablet."
 
   # A numbered release (2026-11-29): pushing a tag vX.Y.Z publishes it with
   # the Windows, Linux and Android builds of that commit. Notes come from

@@ -23,7 +23,44 @@
 #define ANDROID_UI 0
 #endif
 
-enum { R_CHECK, R_INSTALL, R_BACK, R_COUNT };
+enum { R_CHECK, R_INSTALL, R_CHANNEL, R_BACK, R_COUNT };
+
+/* UPDATE CHANNEL (2026-12-17 audit, docs/UPDATES.md): which release the page
+ * reads. STABLE (the default) is the "desktop-stable" / "android-stable"
+ * release, which only changes when the owner promotes a build that was
+ * tested (the "Promote to stable" workflow). TEST is "desktop-latest" /
+ * "android-latest", replaced by every push to main. The choice is one word
+ * in <pref>/update-channel.txt; no file, or anything else in it, is STABLE. */
+enum { CH_STABLE, CH_TEST };
+static int g_channel = -1;       /* -1: not read yet */
+static int g_channel_forced = 0; /* the self-test always reads TEST (see update_selftest) */
+
+static void channel_file(char *out, size_t size) {
+    char *pref = acr_pref_path();
+    SDL_snprintf(out, size, "%supdate-channel.txt", pref ? pref : "");
+    SDL_free(pref);
+}
+
+static int channel(void) {
+    if (g_channel_forced) return CH_TEST;
+    if (g_channel < 0) {
+        char path[1100];
+        channel_file(path, sizeof path);
+        size_t n = 0;
+        char *txt = (char *)SDL_LoadFile(path, &n);
+        g_channel = txt && SDL_strncmp(txt, "test", 4) == 0 ? CH_TEST : CH_STABLE;
+        SDL_free(txt);
+    }
+    return g_channel;
+}
+
+static void channel_set(int ch) {
+    char path[1100];
+    channel_file(path, sizeof path);
+    const char *word = ch == CH_TEST ? "test\n" : "stable\n";
+    acr_save_file(path, word, SDL_strlen(word));
+    g_channel = ch;
+}
 
 #ifdef SDL_PLATFORM_ANDROID
 #include <jni.h>
@@ -111,11 +148,20 @@ static void local_name(char *out, size_t size) {
 
 int update_selftest(const char *report) { (void)report; return 0; }   /* Updater.java does the work */
 int update_supported(void) { return 1; }
-static void do_check(void) { call_activity("check", "(Landroid/app/Activity;)V"); }
+/* Updater.java reads the release this names (0 stable, 1 test). */
+static void send_channel(void) {
+    JNIEnv *env = jenv();
+    if (!env) return;
+    jmethodID m = (*env)->GetStaticMethodID(env, g_cls, "setChannel", "(I)V");
+    if (!m) { clear(env); return; }
+    (*env)->CallStaticVoidMethod(env, g_cls, m, (jint)channel());
+    clear(env);
+}
+static void do_check(void) { send_channel(); call_activity("check", "(Landroid/app/Activity;)V"); }
 static void do_install(void) { call_activity("install", "(Landroid/app/Activity;)V"); }
 static int local_build(void) { return call_activity("localBuild", "(Landroid/app/Activity;)I"); }
 
-#else   /* Windows / Linux: the "desktop-latest" GitHub release */
+#else   /* Windows / Linux: the "desktop-stable" / "desktop-latest" GitHub release */
 
 /* The PC build fetches with the system's curl and unpacks with tar (both
  * ship with Windows 10+ and every desktop Linux). The new files go to a
@@ -138,7 +184,8 @@ static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 #ifndef ACR_BUILD_NUMBER
 #define ACR_BUILD_NUMBER 0
 #endif
-#define ACR_URL "https://github.com/Hatdagger/Armored-CoreR/releases/download/desktop-latest/"
+#define ACR_URL_STABLE "https://github.com/Hatdagger/Armored-CoreR/releases/download/desktop-stable/"
+#define ACR_URL_TEST   "https://github.com/Hatdagger/Armored-CoreR/releases/download/desktop-latest/"
 
 static SDL_AtomicInt g_state, g_remote;
 static SDL_AtomicInt g_busy;
@@ -339,7 +386,7 @@ static void curl_reason(int code) {
 static SDL_AtomicInt g_progress;
 static int download(const char *file, const char *to, Sint64 progress_size) {
     char url[256];
-    SDL_snprintf(url, sizeof url, "%s%s", ACR_URL, file);
+    SDL_snprintf(url, sizeof url, "%s%s", channel() == CH_TEST ? ACR_URL_TEST : ACR_URL_STABLE, file);
     g_why[0] = 0;
     int started = 0;
     for (int i = 0; i < DL_TOOLS; ++i) {
@@ -378,6 +425,7 @@ static int check_thread(void *u) {
     char path[1100];
     SDL_snprintf(path, sizeof path, "%sversion.txt", dir());
     SDL_RemovePath(path);
+    SDL_SetAtomicInt(&g_remote, 0);   /* nothing from the other channel's last check is offered if this one fails */
     if (!download("version.txt", path, 0)) {
         char m[160];
         SDL_snprintf(m, sizeof m, "Could not reach GitHub (%s)", g_why);
@@ -505,6 +553,9 @@ int update_supported(void) { return 1; }
 int update_selftest(const char *report) {
     char text[512];
     int rc = 0;
+    /* Always the TEST release: the build runs this, and that release is the
+     * one every push to main fills (the stable one changes only by hand). */
+    g_channel_forced = 1;
     SDL_SetAtomicInt(&g_busy, 1);
     check_thread(NULL);
     if (SDL_GetAtomicInt(&g_state) == UPDATE_FAILED) {
@@ -573,6 +624,14 @@ static void local_name(char *out, size_t size) {
 
 void update_open(update_ui *ui) {
     memset(ui, 0, sizeof *ui);
+    (void)channel();   /* read the saved choice here, before the worker starts */
+    do_check();
+}
+
+/* The channel row: switches, saves the choice and checks the other release.
+ * Anything already downloaded from the old channel is asked for again. */
+static void channel_toggle(void) {
+    channel_set(channel() == CH_TEST ? CH_STABLE : CH_TEST);
     do_check();
 }
 
@@ -598,6 +657,9 @@ int update_input(update_ui *ui, garage_action a) {
     case R_INSTALL:
         if (can_install(state)) do_install();
         return 0;
+    case R_CHANNEL:
+        if (state != UPDATE_CHECKING && state != UPDATE_DOWNLOADING) channel_toggle();
+        return 0;
     default: return 1;
     }
 }
@@ -605,6 +667,7 @@ int update_input(update_ui *ui, garage_action a) {
 void update_draw(update_ui *ui, float hud_w) {
     const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int state = get_int("state"), remote = get_int("remoteBuild");
+    const int test = channel() == CH_TEST;
     char here[64], line[96], msg[160], remote_text[64];
     local_name(here, sizeof here);
     get_string("remoteText", remote_text, sizeof remote_text);
@@ -617,7 +680,7 @@ void update_draw(update_ui *ui, float hud_w) {
     SDL_snprintf(line, sizeof line, "THIS BUILD    %s", here);
     acr_hud_text(lx + 16, 56, line, WHITE);
     if (remote > 0) {
-        SDL_snprintf(line, sizeof line, "LATEST        0.1-TEST.%d %s", remote, remote_text);
+        SDL_snprintf(line, sizeof line, "%s  0.1-TEST.%d %s", test ? "TEST BUILD  " : "STABLE BUILD", remote, remote_text);
         acr_hud_text(lx + 16, 74, line, WHITE);
     }
 
@@ -637,7 +700,7 @@ void update_draw(update_ui *ui, float hud_w) {
     case UPDATE_CONFIRM: status = "DOWNLOADED. CHOOSE RESTART TO FINISH."; break;
 #endif
     case UPDATE_NEEDS_PERMISSION: status = "ALLOW \"INSTALL UNKNOWN APPS\", COME BACK, PRESS A AGAIN."; break;
-    case UPDATE_NEWER_HERE: status = "THIS BUILD IS NEWER THAN THE LATEST RELEASE."; break;
+    case UPDATE_NEWER_HERE: status = test ? "THIS BUILD IS NEWER THAN THE TEST BUILD." : "THIS BUILD IS NEWER THAN THE STABLE BUILD."; break;
     case UPDATE_FAILED: status = ""; break;
     default: break;
     }
@@ -663,7 +726,8 @@ void update_draw(update_ui *ui, float hud_w) {
         const float y = 158 + r * 22.0f;
         const int sel = r == ui->cur;
         if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
-        const char *label = r == R_CHECK ? "CHECK FOR UPDATES" : r == R_BACK ? "BACK" : line;
+        const char *label = r == R_CHECK ? "CHECK FOR UPDATES" : r == R_BACK ? "BACK"
+                          : r == R_CHANNEL ? (test ? "UPDATE CHANNEL    TEST" : "UPDATE CHANNEL    STABLE") : line;
         if (r == R_INSTALL) {
             if (state == UPDATE_CONFIRM && !ANDROID_UI) SDL_strlcpy(line, "RESTART AND UPDATE", sizeof line);
             else if (remote > 0) SDL_snprintf(line, sizeof line, "DOWNLOAD AND INSTALL BUILD %d", remote);
@@ -673,8 +737,14 @@ void update_draw(update_ui *ui, float hud_w) {
         if (dim) acr_hud_text(lx + 16, y, label, DIM);
         else acr_hud_text(lx + 16, y, label, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
     }
-    acr_hud_text(lx + 16, 262, ANDROID_UI ? "ANDROID ASKS BEFORE INSTALLING." : "THE GAME RESTARTS TO UPDATE.", DIM);
-    acr_hud_text(lx + 16, 278, "THE IMPORT AND YOUR SAVES ARE KEPT.", DIM);
+    if (ui->cur == R_CHANNEL) {   /* what the two channels are, while the row is chosen */
+        const char *const st = "STABLE: BUILDS THAT WERE TESTED FIRST.", *const te = "TEST: THE NEWEST BUILD. IT MAY BREAK.";
+        if (test) { acr_hud_text(lx + 16, 262, st, DIM); acr_hud_text(lx + 16, 278, te, HILITE); }
+        else      { acr_hud_text(lx + 16, 262, st, HILITE); acr_hud_text(lx + 16, 278, te, DIM); }
+    } else {
+        acr_hud_text(lx + 16, 262, ANDROID_UI ? "ANDROID ASKS BEFORE INSTALLING." : "THE GAME RESTARTS TO UPDATE.", DIM);
+        acr_hud_text(lx + 16, 278, "THE IMPORT AND YOUR SAVES ARE KEPT.", DIM);
+    }
     ui_footer(hud_w, "UP/DOWN CHOOSE   A SELECT   B BACK", NULL);
 }
 

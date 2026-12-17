@@ -1,11 +1,44 @@
 # Updates (SYSTEM > SETTINGS > UPDATES)
 
-Every platform updates itself from main via a GitHub release; no sign-in needed.
+Every platform updates itself from a GitHub release; no sign-in needed.
 
-| Platform | Release | Done by |
-|---|---|---|
-| Android | `android-latest` | `Updater.java` (see ANDROID.md) |
-| Windows / Linux | `desktop-latest` | `src/platform/sdl3/update.c` |
+| Platform | Stable (players) | Test (every push to main) | Done by |
+|---|---|---|---|
+| Android | `android-stable` | `android-latest` | `Updater.java` (see ANDROID.md) |
+| Windows / Linux | `desktop-stable` | `desktop-latest` | `src/platform/sdl3/update.c` |
+
+## Stable and test builds (2026-12-17)
+
+Until 2026-12-17 every push to main reached every player at once. Now there is a step in between.
+
+- **TEST**: every push to main still replaces `desktop-latest` and `android-latest`, as before.
+- **STABLE**: `desktop-stable` and `android-stable` change only when the owner runs **Promote to stable**
+  (`.github/workflows/promote.yml`). It copies the test builds, file for file, to the stable releases; nothing is
+  built again.
+- The UPDATES page has a row **UPDATE CHANNEL: STABLE / TEST**. STABLE is the default. The choice is one word in
+  `<pref>/update-channel.txt` (`stable` or `test`; no file = stable), read by `update.c` on every platform and
+  sent to `Updater.java` on Android.
+
+**To test from main** (the owner, testers): UPDATES > UPDATE CHANNEL > TEST, once per device. It is remembered.
+
+**To give players a build:** on GitHub, Actions > Promote to stable > Run workflow. Type the build number you
+tested (THIS BUILD on the UPDATES page) and it copies only that build: if a newer push has replaced the test
+build since, it stops and says so. Leave it blank to promote the test builds as they are at that moment.
+
+**To take a bad stable build back:** stable can only move forward to what the test release holds. Revert the bad
+change on main, wait for that build, and promote it. Players update to it like any other build.
+
+Things to know:
+- Builds from before 2026-12-17 know nothing of channels and keep reading the test releases until they update
+  once. After that one update they are on STABLE.
+- A device on TEST that goes back to STABLE keeps its newer build ("THIS BUILD IS NEWER THAN THE STABLE BUILD")
+  until stable catches up; nothing is rolled back.
+- The Community Arena list is part of a build (docs/BUILDS.md): the daily refresh still makes a test build, and
+  stable players get the new list with the next promotion.
+- The stable releases are marked pre-release on GitHub like the test ones, so the newest numbered release
+  (vX.Y.Z) stays the repo's "latest release".
+- `--update-selftest` (and so the build) always reads the test release.
+- Gen 2 test builds are on no release and are not affected.
 
 ## Desktop (Windows / Linux)
 
@@ -56,6 +89,11 @@ fix/pc-update-menu it was still inside `#ifdef SDL_PLATFORM_ANDROID`, so PC
 builds had the updater code but no way to open it.
 
 ## Reverting
+
+To remove the stable step (back to "every push reaches players"): revert its change (the channel code in
+`update.c` and `Updater.java`, `promote.yml`). Reverted builds read `desktop-latest` / `android-latest` again. Players
+on stable need one more promotion to receive that build; after it, delete the `*-stable` releases and tags by hand
+if you like. `update-channel.txt` files left on devices are ignored.
 
 To remove the desktop updater, revert its PR. With it reverted, `update_supported()` returns 0 on PC
 and the menu entry does nothing, as before. You can delete the `desktop-latest` release and tag by hand.
