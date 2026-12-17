@@ -7,6 +7,7 @@
  * GRAPHICS: VISUALS (UPGRADED as standard, 2026-12-08: every look beyond
  * the disc's on; ORIGINAL turns them all off; docs/GRAPHICS.md) and FIGHT
  * INTRO (on as standard; docs/FIGHT-INTRO.md).
+ * ACCESSIBILITY: COLOR VISION, TEXT and AIM ASSIST (docs/ACCESSIBILITY.md).
  * AUDIO: fight sounds, menu sounds, music and controller VIBRATION, 0..10 each. TEST OPPONENT
  * (Gen 2 builds only): AC TEST's opponent (Gen 1 or the Gen 2 test AC).
  * The AI brain / style choices were taken off (2026-12-03): computer pilots
@@ -68,6 +69,14 @@ typedef struct game_settings {
        i + 1 the AC2 AC at place i in the import's gen2/ac2/acs.toml, SETTINGS_GEN2_PILOT_GARAGE (the
        standard) the AC built in GEN 2 GARAGE (B2), or the test AC while there is none */
     int gen2_pilot;
+    /* ACCESSIBILITY (2026-12-17, docs/ACCESSIBILITY.md); none of them changes a fight's rules:
+       COLOR VISION: ACR_VISION_* (acr_vision.h), the palette every HUD and menu colour goes through (0 standard);
+       TEXT: ACR_TEXT_* (acr_render.h), 0 standard, 1 bold, 2 large;
+       AIM ASSIST: AIM_ASSIST_* (aim_assist.h), 0 off (standard). Never online, in split-screen versus or
+       while AI pilot training records the fight. */
+    int color_vision;
+    int text_style;
+    int aim_assist;
 } game_settings;
 #define SETTINGS_GEN2_PILOT_GARAGE 255
 
@@ -80,6 +89,7 @@ int settings_frame_cap_fps(int frame_cap);
 
 #define SETTINGS_PAGE_AI 2
 #define SETTINGS_PAGE_GRAPHICS 3
+#define SETTINGS_PAGE_ACCESS 4
 
 extern game_settings g_settings;
 
@@ -91,7 +101,7 @@ int  settings_save(void);
 void settings_window_size(int index, int *w, int *h);
 
 typedef struct settings_ui {
-    int page;          /* 0 VIDEO, 1 AUDIO, 2 TEST OPPONENT (Gen 2 builds), 3 GRAPHICS */
+    int page;          /* 0 VIDEO, 1 AUDIO, 2 TEST OPPONENT (Gen 2 builds), 3 GRAPHICS, 4 ACCESSIBILITY */
     int cur;
     int apply;         /* set when a value changed: main.c applies g_settings and clears it */
     char message[80];

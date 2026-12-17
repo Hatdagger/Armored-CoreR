@@ -172,6 +172,8 @@ if(NOT MSVC)
     target_link_libraries(test_mouse_aim PRIVATE m)
 endif()
 add_test(NAME mouse_aim COMMAND test_mouse_aim)
+add_executable(test_access tests/test_access.c src/render/acr_vision.c src/platform/sdl3/aim_assist.c)
+add_test(NAME access COMMAND test_access)
 add_executable(test_gen1 tests/test_gen1.c)
 target_link_libraries(test_gen1 PRIVATE acr_gen1)
 add_test(NAME gen1 COMMAND test_gen1)
@@ -241,7 +243,8 @@ add_test(NAME gen1_moves COMMAND acr_gen1_trace --check
 add_executable(test_gen1_pose tests/test_gen1_pose.c)
 target_link_libraries(test_gen1_pose PRIVATE acr_gen1)
 add_test(NAME gen1_pose COMMAND test_gen1_pose)
-add_executable(test_gen1_battle tests/test_gen1_battle.c)
+add_executable(test_gen1_battle tests/test_gen1_battle.c src/platform/sdl3/aim_assist.c)
+target_include_directories(test_gen1_battle PRIVATE src/platform/sdl3)
 target_link_libraries(test_gen1_battle PRIVATE acr_gen1)
 if(NOT MSVC)
     target_link_libraries(test_gen1_battle PRIVATE m)
@@ -424,7 +427,7 @@ if(ACR_BUILD_GAME)
     FetchContent_MakeAvailable(SDL3)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
-                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
+                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c src/platform/sdl3/aim_assist.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
@@ -476,10 +479,10 @@ if(ACR_BUILD_GAME)
         set(ACR_SDL_TARGET SDL3::SDL3-static)
     endif()
     if(ACR_RENDER_GLES)
-        add_library(acr_render_gl STATIC src/render/acr_render_gles.c)
+        add_library(acr_render_gl STATIC src/render/acr_render_gles.c src/render/acr_vision.c)
         target_compile_definitions(armored-corer PRIVATE ACR_GLES=1)
     else()
-        add_library(acr_render_gl STATIC src/render/acr_render_gl.c)
+        add_library(acr_render_gl STATIC src/render/acr_render_gl.c src/render/acr_vision.c)
     endif()
     target_include_directories(acr_render_gl PUBLIC src/render)
     target_include_directories(armored-corer PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)

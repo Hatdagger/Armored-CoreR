@@ -69,6 +69,7 @@
 #include "arena.h"
 #include "missions.h"
 #include "controls.h"
+#include "aim_assist.h"
 #include "settings.h"
 #include "update.h"
 #include "net_relay.h"
@@ -2589,33 +2590,22 @@ static int split_player_of(SDL_Gamepad *const pads[2], const SDL_Event *e) {
     return 0;
 }
 
+/* Menu keys and buttons: the arrows (and WASD, unless a menu action took
+ * the key) move; OK, BACK, the tabs, INFO and EXTRA are as mapped on the
+ * CONTROLS page's MENUS tab (controls_menu_key / _pad, 2026-12-17). */
 static garage_action key_action(SDL_Scancode k) {
+    const garage_action m = controls_menu_key((int)k);
+    if (m != GA_NONE) return m;
     switch (k) {
     case SDL_SCANCODE_UP: case SDL_SCANCODE_W: return GA_UP;
     case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: return GA_DOWN;
     case SDL_SCANCODE_LEFT: case SDL_SCANCODE_A: return GA_LEFT;
     case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_D: return GA_RIGHT;
-    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_SPACE: return GA_OK;
-    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: return GA_CANCEL;
-    case SDL_SCANCODE_Q: return GA_PREV_TAB;
-    case SDL_SCANCODE_E: return GA_NEXT_TAB;
-    case SDL_SCANCODE_TAB: return GA_INFO;
-    case SDL_SCANCODE_F: return GA_EXTRA;
     default: return GA_NONE;
     }
 }
 
-static garage_action button_action(int b) {
-    switch (b) {
-    case SDL_GAMEPAD_BUTTON_SOUTH: return GA_OK;
-    case SDL_GAMEPAD_BUTTON_EAST: return GA_CANCEL;
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return GA_PREV_TAB;
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return GA_NEXT_TAB;
-    case SDL_GAMEPAD_BUTTON_NORTH: return GA_INFO;
-    case SDL_GAMEPAD_BUTTON_WEST: return GA_EXTRA;
-    default: return GA_NONE;
-    }
-}
+static garage_action button_action(int b) { return controls_menu_pad(b); }
 
 /* The garage's part previews (ASSEMBLY, the shop, OPTIONAL PARTS): each
  * part framed to about 80% of its box (owner, 2026-11-30: they looked
@@ -3534,6 +3524,8 @@ int main(int argc, char **argv) {
     g_smooth_anim = g_settings.smooth_anim;
     demo_stage_mirror = g_settings.world_mirror;
     hud_look_set_color(g_settings.hud_color);
+    acr_hud_set_vision(g_settings.color_vision);          /* ACCESSIBILITY (docs/ACCESSIBILITY.md) */
+    acr_hud_set_text_style(g_settings.text_style);
     const int window_env = SDL_getenv("ACR_WINDOW") != NULL;
     if (g_ranker) { win_w = 640; win_h = 480; }   /* the ACR Ranker: a small window of its own */
     if (window_env && SDL_sscanf(SDL_getenv("ACR_WINDOW"), "%dx%d", &win_w, &win_h) != 2) { win_w = 1280; win_h = 720; }
@@ -4780,7 +4772,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (round_over && ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_RETURN) ||
-                                   (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH))) {
+                                   (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && controls_menu_pad(e.gbutton.button) == GA_OK))) {
                     rogue_done = 1;
                     continue;
                 }
@@ -6347,6 +6339,8 @@ int main(int argc, char **argv) {
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
                 hud_look_set_color(g_settings.hud_color);
+                acr_hud_set_vision(g_settings.color_vision);
+                acr_hud_set_text_style(g_settings.text_style);
                 acr_render_set_scale(settings_render_height(g_settings.render_scale));
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
                 ambience_set_volume((float)g_settings.fx_volume / 10.0f);
@@ -6684,9 +6678,9 @@ int main(int argc, char **argv) {
                 else { ac1wb_open(&wbui); mode = MODE_AC1WB; }
             }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
-            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI || gcmd == GC_GRAPHICS) {
+            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI || gcmd == GC_GRAPHICS || gcmd == GC_ACCESS) {
                 if (ACR_GEN2 && gcmd == GC_AI) gen2_roster_load(dir);   /* [Gen2] GEN 2 OPPONENT's names */
-                settings_open(&sui, gcmd == GC_GRAPHICS ? SETTINGS_PAGE_GRAPHICS : gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
+                settings_open(&sui, gcmd == GC_ACCESS ? SETTINGS_PAGE_ACCESS : gcmd == GC_GRAPHICS ? SETTINGS_PAGE_GRAPHICS : gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
                 mode = MODE_SETTINGS;
             }
             if (gcmd == GC_UPDATES && update_supported()) { update_open(&uui); mode = MODE_UPDATE; }
@@ -8053,6 +8047,29 @@ int main(int argc, char **argv) {
             const int dir = ay < -20000 ? -1 : ay > 20000 ? 1 : 0;
             if (dir && dir != pause_stick) { g_pause_sel ^= 1; sfx_ui(SFX_UI_CURSOR); }
             pause_stick = dir;
+        }
+        /* AIM ASSIST (SYSTEM > ACCESSIBILITY, 2026-12-17; aim_assist.h): a pull
+         * toward the target written into the pads' turn / tilt, before the
+         * input is stored or sent. Never online (g_net), never when two people
+         * fight each other on this PC, never while AI pilot training records
+         * the fight; computer-flown fighters overwrite their input after. */
+        if (g_settings.aim_assist && !g_net && !g_paused && !round_over &&
+            !(two_players && acr_gen1_battle_team(&battle, 0) != acr_gen1_battle_team(&battle, 1))) {
+            for (int k = 0; k < LOCAL_N() && k < acr_gen1_battle_fighters(&battle); ++k) {
+                if ((k < 2 && mod[k]) || ai_pilot_recording(k) || battle.f[k].ap <= 0) continue;
+                int32_t dy_, dp_, bw_, bh_;
+                if (acr_gen1_battle_aim_info(&battle, k, &dy_, &dp_, &bw_, &bh_)) {
+                    const int pulled_ = aim_assist_apply(g_settings.aim_assist, dy_, dp_, bw_, bh_, &in2[k].turn,
+                                                         &in2[k].stick_rx, &in2[k].look, &in2[k].stick_ry);
+                    /* Testing aid: ACR_AIM_LOG=1 logs the target's angles and the pull twice a second. */
+                    static Uint64 aim_log_next_;
+                    if (SDL_getenv("ACR_AIM_LOG") && SDL_GetTicks() >= aim_log_next_) {
+                        aim_log_next_ = SDL_GetTicks() + 500;
+                        SDL_Log("aim assist: fighter %d yaw %d pitch %d box %dx%d pull %d (rx %d ry %d)", k, (int)dy_, (int)dp_,
+                                (int)bw_, (int)bh_, pulled_, in2[k].stick_rx, in2[k].stick_ry);
+                    }
+                }
+            }
         }
         g_in[0] = in2[0];
         g_in[1] = in2[1];
