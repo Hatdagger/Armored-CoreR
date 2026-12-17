@@ -2764,17 +2764,17 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     free(tri);
     free(p);
     if (ok) export_stages(a, out_dir);   /* [Gen2] the arena's stages (roadmap step 1) */
-    if (ok) {   /* [Gen2] the story missions: list, briefings, mission maps, their units and radio */
-        char why[256] = "";
-        if (!acr_ac2_missions_export(missions_read, a, out_dir, why, sizeof why))
-            fprintf(stderr, "Armored Core 2 missions left out: %s\n", why);
-    }
     if (ok) {   /* [Gen2] the fight's sounds and the computer voices (acr_sfx_ac2.h) */
         char why[256] = "";
         if (!acr_ac2_sfx_export(sfx_read, a, out_dir, why, sizeof why))
             fprintf(stderr, "Armored Core 2 sounds left out: %s\n", why);
     }
     if (ok) export_fx(a, out_dir);       /* [Gen2] weapon and hit effects */
+    if (ok) {   /* [Gen2] the story missions: list, briefings, mission maps, their units and radio */
+        char why[256] = "";
+        if (!acr_ac2_missions_export(missions_read, a, out_dir, why, sizeof why))
+            fprintf(stderr, "Armored Core 2 missions left out: %s\n", why);
+    }
     return ok;
 }
 

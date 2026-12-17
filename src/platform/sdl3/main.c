@@ -1507,9 +1507,9 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
+#define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
 #define MODE_GEN2_MISSIONS 41 /* [Gen2] MISSION > AC2 MISSIONS: AC2's story missions (gen2_missions.c) */
 static int g_gen2_fly_stage = -1;        /* [Gen2] AC2 MISSIONS: the map GEN 2 TEST flies next (-1: its arena) */
-#define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 #define MODE_TITLE      37   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
 static int g_ai_mode = 0;

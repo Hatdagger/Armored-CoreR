@@ -54,11 +54,11 @@ enum {
     M_AR_ACR,                 /* ARENA > ACR ARENA: our own 49 ACs in seven classes (2026-12-15, docs/ACR-ARENA.md) */
     M_AR_ACR2,                /* ARENA > DEEP LEAGUE: our second 49 (2026-12-15) */
     M_TRAINING,               /* MISSION > TRAINING: the new-player training (2026-12-17, docs/TRAINING.md) */
-    M_GEN2_MISSIONS,          /* [Gen2] MISSION > AC2 MISSIONS: AC2's story missions (gen2_missions.c), Gen 2 builds only */
     M_CAREER,                 /* MISSION > PILOT CAREER: lifetime record, sortie log, titles (2026-12-17, docs/CAREER.md) */
     M_CHALLENGES,             /* MISSION > CHALLENGES: daily and weekly challenges (2026-12-17, docs/CHALLENGES.md) */
     M_ACCESS,                 /* SYSTEM > ACCESSIBILITY: colour vision, text, aim assist (2026-12-17, docs/ACCESSIBILITY.md) */
     M_REPLAYS,                /* DATA > REPLAYS: saved fight replays (2026-12-17, docs/REPLAYS.md) */
+    M_GEN2_MISSIONS,          /* [Gen2] MISSION > AC2 MISSIONS: AC2's story missions (gen2_missions.c), Gen 2 builds only */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -81,11 +81,11 @@ static const char *const k_menu[M_COUNT] = {
     "ACR ARENA",
     "DEEP LEAGUE",
     "TRAINING",
-    "AC2 MISSIONS",
     "PILOT CAREER",
     "CHALLENGES",
     "ACCESSIBILITY",
-    "REPLAYS"
+    "REPLAYS",
+    "AC2 MISSIONS"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */

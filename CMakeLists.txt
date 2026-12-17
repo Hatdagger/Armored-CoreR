@@ -251,6 +251,8 @@ add_test(NAME fx_gen2 COMMAND test_fx_gen2)
 add_executable(test_gen2_arena tests/test_gen2_arena.c)
 target_link_libraries(test_gen2_arena PRIVATE acr_import_lib)
 add_test(NAME gen2_arena COMMAND test_gen2_arena)
+# [Gen2] AC2's story missions: the game's reader of the import (its own line: fewer merge clashes).
+target_sources(acr_gen2_link PRIVATE src/gen2/acr_gen2_missions.c)
 # [Gen2] AC2's story missions: the list, briefings, placements, radio (made-up data).
 add_executable(test_gen2_missions tests/test_gen2_missions.c)
 target_link_libraries(test_gen2_missions PRIVATE acr_import_lib acr_gen2_link)
