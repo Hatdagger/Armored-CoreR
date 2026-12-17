@@ -1,0 +1,73 @@
+# C51 Bounty Gauntlet: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch. Project Phantasma's walled compound (map 59, Search the
+# Facility; no mission of ours there before). A paid-by-the-kill job: a small
+# base fee and 2,500 for every kill, over five rounds that grow each time
+# (four `wave` lines: each comes in once the field is clear): walkers, then
+# siege MTs and moth snipers, then helicopters and blue walkers, then a
+# prototype MT with heavy walkers, last an AC trio. Every unit kind here was
+# tried headless off its own map (docs: mission-variety notes).
+#
+# You start on open ground west of the compound (`start_at`, game axes: game
+# x -15,000 is unit-line x 15,000, unit lines take the map file's mirrored x;
+# without it you'd start on PP's own drop, in the facility's tunnel under the
+# compound). The rounds come in from the open ground to the north (floor 0).
+
+id        = "C51"
+name      = "Bounty Gauntlet"
+requester = "Raven's Nest"
+map       = 59
+reward    = 20000
+layout    = "none"
+fence     = 24000
+start_at  = [-15000, 0, 0, 0]   # facing north
+kill_pay  = 2500
+music     = 50
+intro     = "recon"    # the rounds are held back, so not a rival intro
+
+enemy_damage = 55
+enemy_impact = 50
+
+# 50-53: round 1, chicken walkers
+unit = ["101:1", 13000, 0, 9000, 2048]
+unit = ["101:1", 17000, 0, 9000, 2048]
+unit = ["101:1", 14000, 0, 11500, 2048]
+unit = ["101:1", 16000, 0, 11500, 2048]
+# 54-58: round 2, siege MTs and moth snipers
+unit = ["62:2", 13000, 0, 16000, 2048]
+unit = ["62:2", 17000, 0, 16000, 2048]
+unit = ["62:3", 11000, -1800, 18000, 2048]
+unit = ["62:3", 15000, -1800, 19000, 2048]
+unit = ["62:3", 19000, -1800, 18000, 2048]
+# 59-63: round 3, helicopters and blue walkers
+unit = ["54:4", 11000, -1800, 17000, 2048]
+unit = ["54:4", 19000, -1800, 17000, 2048]
+unit = ["54:4", 15000, -2200, 19500, 2048]
+unit = ["101:3", 13500, 0, 18500, 2048]
+unit = ["101:3", 16500, 0, 18500, 2048]
+# 64-66: round 4, the prototype MT and two heavy walkers
+unit = ["110:1", 15000, 0, 19000, 2048, 14000]
+unit = ["101:2", 12500, 0, 17000, 2048]
+unit = ["101:2", 17500, 0, 17000, 2048]
+# 67-69: round 5, an AC trio
+squad_card  = [3, 4, 4, 9, 0, 1, 255, 255, 0, 4, 0, 0, 5]   # C43's card build
+squad_paint = [60, 44, 4, 8, 8, 8, 50, 10, 10, 20, 20, 20]  # bounty-hunter orange and black
+squad_ap     = 55
+squad_damage = 50
+ac_unit = ["Price Tag", "TALLY", 4, 2, 15000, 0, 19000, 2048, "BALANCED", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Fine Print", "LEDGER", 3, 1, 12500, 0, 18000, 2048, "RUSH", 1]     # WG-MG500, WM-S40/2
+ac_unit = ["Collector", "ASSAY", 2, 4, 17500, 0, 20500, 2048, "SNIPER", 1]     # WG-MGA1, WM-MVG404
+wave = [54, 55, 56, 57, 58]
+wave = [59, 60, 61, 62, 63]
+wave = [64, 65, 66]
+wave = [67, 68, 69]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Five rounds. 2,500 a head. Every round pays better than it looks."]
+trigger = ["destroyed", 64, 0, 0, 0, "say", "Prototype down! Last round: three Ravens want the pot."]
+
+win       = "destroy all"
+
+pages = [
+  "A bounty job from the Nest: hold\nthe ground by the old compound\nagainst whatever they send, five\nrounds, each bigger than the last.",
+  "Destroy @1all of it@0. The fee is small:\n@12,500 for every kill@0 you make.\nThe last round is three ACs.",
+  "Theater of operations: \n  Walled compound\nEnemy forces:\n  Walker x8, Siege MT x2\n  Moth x3, Helicopter x3\n  Prototype MT x1, AC x3\nObjective: Destroy all",
+]

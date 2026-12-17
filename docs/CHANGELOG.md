@@ -26,6 +26,35 @@ docs/research/gen2-main-sync.md):
 **Way back.** Revert this change. For the turning alone: drop the `turn_amount` lines in `acr_gen2_link_input`.
 For the effects alone: remove the two `gen2_fx_rig` calls in `main.c`.
 
+## 2026-12-17: Eight new missions (C44-C51)
+
+**Why.** Owner, 2026-12-16: "let's queue up a lot of improvements, features and work to make the game better. go on
+without my approvals ... I want to be surprised". A batch of our own missions, each a kind of job we didn't have yet.
+
+**Now.** Mission files only (no code): C44 Arcade Gauntlet (ambushes by `area` trigger on the Long Arcade), C45
+Blackbox Run (a 6:00 race to a wreck, `capture`), C46 Snow Relay (an Uplink Hack on PP's snow base, counters on a
+clock), C47 Mirror Match (4 against 4 AC units), C48 Ace Hunt (an ace, his wingmen come in when he falls), C49 Hold
+the Pass (hold 3:00 with a `"time" ... "win"` trigger), C50 Hangar Lockdown (defend two transports from 3 waves),
+C51 Bounty Gauntlet (5 rounds, 2,500 per kill). Details in docs/missions/CUSTOM.md. `test_gen1_mspec.c` counts 48
+missions and checks each new one's keys.
+
+**Way back.** Delete `data/missions/acr/c44-*.toml` to `c51-*.toml`, the rows and paragraph in CUSTOM.md, and set the
+test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
+## 2026-12-17: RAVEN NEWS: a news ticker on the hub, a daily digest, rival taunts and challenges
+
+**Why.** Owner, 2026-12-16: queue up improvements and surprise me. Make the hub feel populated.
+
+**Now.** (docs/RAVEN-NEWS.md)
+- A scrolling RAVEN NEWS band across the top of the hub. Tags: LIVE (real players' clears and records from the
+  relay's new `GET /v1/news`), SIM (simulated Ravens, clearly tagged, only to fill a quiet board), ARENA (ACR
+  ARENA / DEEP LEAGUE pilots), CITY (Calder City headlines), YOU (your challenge and results).
+- MAIL > RAVEN NEWS thread: a welcome that explains the tags, a daily digest, and your rival (the ACR ARENA pilot
+  one rank above you) sends a taunt or a challenge: clear an offered mission with N% AP left, or under a real
+  record plus a third, for 5,000-60,000 COAM paid on landing. Open 3 days.
+- `ACR_NO_NEWS=1` turns it off; state in `raven-news.txt` (pref folder).
+
+**Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
+garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
 ## 2026-12-17: [Gen2] AC2 emblems on the player's Gen 2 AC (and the arena Ravens')
 
 **Why.** Owner approved the Gen 2 task list on 2026-12-17, item 16: AC2's emblem picker (Gen 2 project).
@@ -40,6 +69,17 @@ saved per AC (`emblem = "g:N"` in gen2-garage.toml, stored ACs keep theirs) and 
 
 **Way back.** Pick NONE on the EMBLEM page (the square isn't drawn). To take it out: revert the PR; older builds
 ignore the `emblem` keys and files.
+## 2026-12-17: Stability sweep, batch 2 (Rogue preparation button label)
+
+**Why.** The sweep's second half (ACR Arena, Rogue Arena, split-screen and online versus, online co-op missions
+C2 and C38 over 127.0.0.1: all ran, no desync) found one wrong label.
+
+**Now.** Rogue Arena's PREPARATION pane said "TRIANGLE COMPARE" while the bottom bar says "Y COMPARE"; it says
+"Y COMPARE" now (`rogue_prep.inc`). Split-screen HUD text running off each half was looked at: it only happens on a
+test import without `hud/` (the fallback font); a real disc import's HUD fits.
+
+**Way back.** Revert the one string in `src/platform/sdl3/rogue_prep.inc`.
+
 
 ## 2026-12-16: Intro movie, title screen and attract demo
 
@@ -84,6 +124,7 @@ without approvals, 2026-12-16; looks must stay the same.
 **Way back.** Revert this change. Or, for the stage buffers alone: run with `ACR_NO_KEPT=1`, or change
 `acr_render_mesh_kept(` back to `acr_render_mesh(` in `demo_stage_draw`. For the sprites alone: restore
 `flush_sprites` in `hangar3d.c` from before this change.
+
 ## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
 
 **Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
@@ -103,6 +144,7 @@ the MoA, Project Phantasma and AC1 imports) and looked at the menus at 640x480.
 
 **Way back.** Revert this change: the `intro_playing` test in `acr_gen1_mspec.c` and the two `control_at = -1`
 lines in `main.c`; the details-box block in `garage.c`; the retry / cache / rm lines in `.github/workflows/build.yml`.
+
 
 ## 2026-12-17: [Gen2] Fly the AC2 ARENA in your Gen 2 garage AC (Phase B step B3)
 
@@ -124,6 +166,7 @@ garage.
 
 **Way back.** Revert this change (`arena_set_gen2_pilot` and its checks in arena.c, the arena block in main.c, the
 `GEN2_PILOT_ON()` arena case, `gen2_garage_pay` and friends).
+
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
@@ -170,6 +213,7 @@ This pass makes picking parts quicker: what a part changes, what you can afford,
 input and `script_action`), `shop_sort` / `shop_cmp` / `cat_fitted` and the preview block in
 `assembly_parts_tab` (garage.c), `bld_open(ui, d)` and the `GA_START` case (garage_builds.inc).
 
+
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
@@ -197,6 +241,7 @@ they opened the arena's RANK column.
 
 **Way back.** Revert this change. Older games and an older relay ignore what the other side adds (`#bout` lines,
 `BOUT` lines, `cnews` records); the two new files in the save folder can be deleted.
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue
