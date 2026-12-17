@@ -3017,7 +3017,7 @@ static void draw_result(float hud_w) {
     static Uint64 rf_t0, rf_last;
     if (rf_off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); rf_off = e && *e && *e != '0'; }
     const Uint64 rf_now = SDL_GetTicks();
-    if (rf_now - rf_last > 250) rf_t0 = rf_now;   /* not drawn for a moment: it has just opened */
+    if (rf_now - rf_last > 250 || ui_transition_input_blocked(rf_now)) rf_t0 = rf_now;   /* just opened, or still under the RETURNING card */
     rf_last = rf_now;
     const int rt = rf_off ? 1000000 : (int)SDL_min(rf_now - rf_t0, (Uint64)1000000);
     const float rup = SDL_clamp((float)(rt - 350) / 700.0f, 0.0f, 1.0f), rcount = 1.0f - (1.0f - rup) * (1.0f - rup);   /* numbers count up */
