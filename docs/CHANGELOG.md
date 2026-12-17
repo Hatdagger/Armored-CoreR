@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Player feel pass: overboost timing, weapon switching, view tilt (Phase B step B6)
+
+**Why.** Phase B step B6 (owner approved the queued task list, 2026-12-17): compare flying your own AC2 AC with AC2's
+code. Three controls followed Gen 1's or a guess instead of AC2's.
+
+**Now.** Only for AC2 bodies (`ACR_GEN2` builds; Gen 1 ACs unchanged):
+- Overboost: the core opens first (10 frames), then 90 frames of charge; a second press while charging does nothing;
+  after one ends the button does nothing for 60 frames while the core closes; a hard landing no longer calls a
+  charge off.
+- Weapon switching: at once, mid-reload too; each weapon keeps its own reload while put away (also Gen 2
+  opponents).
+- View tilt (LOOK UP / DOWN) for your AC2 AC: AC2's speed-up and slow-down, 67.5 degree limit, both buttons level it.
+Checklist and code addresses: docs/research/gen2-feel-pass.md "Phase B".
+
+**Way back.** Revert the PR (`overboost_switch` in acr_gen2_move.c, the `f->gen2` switch block in
+acr_gen1_battle.c, `acr_gen2_link_look` and its call in main.c). No save or import change.
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."

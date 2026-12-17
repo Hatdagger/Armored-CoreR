@@ -416,6 +416,8 @@ typedef struct acr_gen1_fighter {
     uint8_t  gen2_energy_on, gen2_charging;
     int32_t  gen2_energy, gen2_energy_max, gen2_en_spent;
     int32_t  gen2_reload_carry;                /* thousandths of a frame the last refire was short */
+    uint16_t gen2_wait[ACR_GEN1_MAX_WEAPONS];  /* [Gen 2] the refire wait each weapon put away kept: AC2
+                                                * counts a reload only while the weapon is in hand (0x14a47c) */
     int32_t  gen2_temp, gen2_temp_limit, gen2_cool, gen2_cool_over;
     int32_t  gen2_frame_acc;                   /* thousandths of a frame owed */
     /* [Gen 2] A left-arm shield (acr_gen2_body.h): gen2_shield_up is set

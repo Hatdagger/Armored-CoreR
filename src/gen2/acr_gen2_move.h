@@ -89,7 +89,10 @@ typedef struct acr_gen2_ac {
     uint8_t move_dir;       /* direction the walk / boost is going */
     int32_t dash_idle;      /* ground boost: frames with no direction held */
     int32_t dash_coast;     /* ground boost: frames since it was let go */
-    int32_t ob_charge;      /* overboost: frames into the charge, 0 = not charging */
+    int32_t ob_charge;      /* overboost: frames since the press while the core opens and charges
+                             * (task +0xd0 phases 1-2), 0 = not charging */
+    int32_t ob_close;       /* overboost: frames left while the core closes after one (phase 4);
+                             * the button does nothing until then */
     float   speed_shown;    /* the HUD's smoothed speed (x 216 = km/h) */
     int32_t blade_wait;     /* frames before the next swing may start (unit +0xc82) */
     int32_t motion_frame;   /* frames into the swing's motion (unit +0xc48 -> +0x1bc) */
@@ -103,7 +106,14 @@ typedef struct acr_gen2_ac {
 } acr_gen2_ac;
 
 #define ACR_GEN2_KMH_PER_SPEED 216.0f   /* HUD: speed x 60 x 60 x 60 x 10 / 1000, shown / 10 */
-#define ACR_GEN2_OB_CHARGE_FRAMES 90    /* overboost: button to ignition */
+/* Overboost (task at unit +0xd0, 0x141b20; phases 0x3c7ff0): the press opens
+ * the core (motion 62 blended in over 10 frames), then 90 frames of charge,
+ * then ignition; once it ends the core closes (motion 0 over 60 frames) and a
+ * press does nothing until it has. A press while charging does nothing. */
+#define ACR_GEN2_OB_OPEN_FRAMES   10
+#define ACR_GEN2_OB_CHARGE_FRAMES 90
+#define ACR_GEN2_OB_CLOSE_FRAMES  60
+#define ACR_GEN2_OB_IGNITE_FRAMES (ACR_GEN2_OB_OPEN_FRAMES + 2 + ACR_GEN2_OB_CHARGE_FRAMES)   /* press to ignition, the press frame being 1 */
 #define ACR_GEN2_BLADE_SPD0 3.0f        /* the ground lunge's speed, every AC (compiled +0x480) */
 #define ACR_GEN2_BLADE_BRK  0.3f        /* its braking once let go (compiled +0x484) */
 #define ACR_GEN2_AC_RADIUS  7.0f        /* every AC2 AC's radius (unit +0xc34, 0x141568) */
