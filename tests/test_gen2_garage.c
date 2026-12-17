@@ -324,8 +324,32 @@ static void test_garage_and_shop(void) {
     CHECK(!acr_gen2_garage_parse(NULL, &r));
 }
 
+/* B3: AC2 ARENA prize money into the Gen 2 garage (AC2's pay, 0x253BD8). */
+static void test_earn(void) {
+    acr_gen2_garage g;
+    acr_gen2_garage_new(&g);
+    CHECK(g.credits == 0);
+    CHECK(acr_gen2_garage_earn(&g, 15000 * 100) == 1500000 && g.credits == 1500000);   /* rank 1's prize x 100 */
+    CHECK(acr_gen2_garage_earn(&g, 0) == 0 && acr_gen2_garage_earn(&g, -5) == 0 && g.credits == 1500000);
+    g.credits = -20000;   /* in debt (AC2 allows it): paid down first */
+    CHECK(acr_gen2_garage_earn(&g, 50000) == 50000 && g.credits == 30000);
+    g.credits = 9990000;  /* the cap */
+    CHECK(acr_gen2_garage_earn(&g, 600000) == 9999 && g.credits == ACR_GEN2_CREDITS_MAX);
+    CHECK(acr_gen2_garage_earn(&g, 1) == 0 && g.credits == ACR_GEN2_CREDITS_MAX);
+    g.credits = ACR_GEN2_CREDITS_MAX + 5;   /* (a hand-edited save) never taken down */
+    CHECK(acr_gen2_garage_earn(&g, 100) == 0 && g.credits == ACR_GEN2_CREDITS_MAX + 5);
+    CHECK(acr_gen2_garage_earn(&g, (int64_t)1 << 40) == 0);   /* no overflow */
+    /* the save keeps it */
+    g.credits = 1234500;
+    static char text[16384];
+    CHECK(acr_gen2_garage_write(&g, text, sizeof text) > 0);
+    acr_gen2_garage r;
+    CHECK(acr_gen2_garage_parse(text, &r) && r.credits == 1234500);
+}
+
 int main(void) {
     test_parse();
+    test_earn();
     test_default_fits();
     test_fitting();
     test_sortie_check();
