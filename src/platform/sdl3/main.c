@@ -10181,6 +10181,49 @@ int main(int argc, char **argv) {
                 fcam_test_photo(SDL_getenv("ACR_PHOTO_STYLE") ? SDL_atoi(SDL_getenv("ACR_PHOTO_STYLE")) : PHOTO_CRT);
             }
         }
+        /* Spectating (docs/SPECTATING.md): in a big online match, once your own AC
+         * is down and the round goes on, the replay viewer's cameras watch the
+         * pilots still up. It only looks at the fight: nothing is sent, the match
+         * stays in step. Testing aids: ACR_SPECTATE=1 watches from the start (your
+         * AC still up, flown by nobody), ACR_SPEC_CAM=0..3, ACR_SPEC_NEXT_MS=ms
+         * moves to the next pilot that often; ACR_NO_SPECTATE=1 switches it off. */
+        if (mode == MODE_FIGHT && g_party && battle.count && !round_over && !fcam_photo_on() && !SDL_getenv("ACR_NO_SPECTATE")) {
+            static Uint64 down_at_, next_at_;
+            const int nf_ = acr_gen1_battle_fighters(&battle), me_ = net_info.local;
+            const int forced_ = SDL_getenv("ACR_SPECTATE") != NULL && live_ms >= ACR_GEN1_READY_MS;
+            unsigned alive_ = 0;
+            for (int k = 0; k < nf_; ++k)
+                if (battle.f[k].ap > 0 && !(forced_ && k == me_)) alive_ |= 1u << k;
+            const int down_ = me_ < nf_ && (battle.f[me_].ap <= 0 || forced_) && alive_;
+            if (!down_) {
+                down_at_ = 0;
+                if (fcam_spectate_on()) fcam_spectate_close();
+            } else if (!fcam_spectate_on()) {
+                if (!down_at_) down_at_ = SDL_GetTicks();
+                else if ((forced_ || SDL_GetTicks() - down_at_ > 2500) && !g_paused) {   /* (a moment on your own wreck first) */
+                    int f_ = -1;
+                    for (int k = 0; k < nf_ && f_ < 0; ++k)   /* a teammate first */
+                        if ((alive_ >> k & 1u) && battle.f[k].team == battle.f[me_].team) f_ = k;
+                    fcam_spectate_open(f_ >= 0 ? f_ : me_, nf_, alive_);
+                    g_fcam_last_ns = 0;
+                    next_at_ = SDL_GetTicks();
+                    if (SDL_getenv("ACR_SPEC_CAM")) fcam_test_set(SDL_atoi(SDL_getenv("ACR_SPEC_CAM")), 0, -1);
+                    SDL_Log("spectate: P%d is down, watching fighter %d", me_ + 1, fcam_follow() + 1);
+                }
+            } else {
+                fcam_spectate_alive(alive_);
+                const char *nx_ = SDL_getenv("ACR_SPEC_NEXT_MS");
+                if (nx_ && SDL_GetTicks() - next_at_ >= (Uint64)SDL_atoi(nx_)) {
+                    SDL_Event ev_ = { 0 };
+                    int td_;
+                    ev_.type = SDL_EVENT_KEY_DOWN;
+                    ev_.key.scancode = SDL_SCANCODE_C;
+                    fcam_event(&ev_, &td_);
+                    next_at_ = SDL_GetTicks();
+                    SDL_Log("spectate: now watching fighter %d", fcam_follow() + 1);
+                }
+            }
+        } else if (fcam_spectate_on()) fcam_spectate_close();   /* (the round is over: the result, as ever) */
         if (mode == MODE_FIGHT && fcam_hides_hud()) {
             const Uint64 fc_now_ = SDL_GetTicksNS();
             const float fc_dt_ = g_fcam_last_ns ? (float)(fc_now_ - g_fcam_last_ns) / 1e9f : 0.0f;
@@ -10339,7 +10382,7 @@ int main(int argc, char **argv) {
                 if (o_ >= 0 && o_ != view && o_ < acr_gen1_battle_fighters(&battle) && battle.f[o_].ap > 0 &&
                     battle.f[o_].team == battle.f[view].team) { cam_ = o_; break; }
             }
-        if (fcam_replay_on() && fcam_follow() < acr_gen1_battle_fighters(&battle)) cam_ = fcam_follow();   /* the AC the replay watches */
+        if ((fcam_replay_on() || fcam_spectate_on()) && fcam_follow() < acr_gen1_battle_fighters(&battle)) cam_ = fcam_follow();   /* the AC the replay (or the spectator) watches */
         const acr_gen1_ac ac = battle.f[cam_].ac;
         const acr_gen1_ac prev = prevs[cam_];
         /* The AC this view's pilot is aimed at (its target; the other AC in 1v1). */
@@ -11607,7 +11650,8 @@ int main(int argc, char **argv) {
             const uint32_t late_ = party_hr.local ? (uint32_t)(party_hr.target256 / 256) : party_hr.late;
             SDL_snprintf(line, sizeof line, "BIG MATCH  P%d OF %d  %s  %s %u  CHECKS %u", net_info.local + 1, party_hr.players,
                          party_hr.local ? "GUEST" : "HOST", party_hr.local ? "LEAD" : "LATE", late_, party_hr.checks_ok);
-            if (show_help) battle_hud_text(full_w, g_hud_frame, 0, 4, 4, line, 0, 160, 200, 255);
+            if (fcam_spectate_on()) acr_hud_fade(1.0f);   /* (spectating hides the HUD: not these) */
+            if (show_help && !fcam_spectate_on()) battle_hud_text(full_w, g_hud_frame, 0, 4, 4, line, 0, 160, 200, 255);
             const char *alert = NULL;
             if (net_lost == 2) alert = "THE HOST LEFT  (ESC: QUIT)";
             else if (net_lost) alert = "CONNECTION LOST  (ESC: QUIT)";
@@ -11616,7 +11660,7 @@ int main(int argc, char **argv) {
             if (alert) battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(alert), 100, alert, 0, 255, 90, 70);
             if (left_ && !alert) {
                 SDL_snprintf(line, sizeof line, "%d LEFT: THE AI FLIES THEM", left_);
-                battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(line), 226, line, 0, 160, 200, 255);
+                battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(line), fcam_spectate_on() ? 208 : 226, line, 0, 160, 200, 255);
             }
         } else if (g_net) {
             /* Online: who is who, and how the connection is doing. */
@@ -11650,6 +11694,15 @@ int main(int argc, char **argv) {
             if (fcam_replay_on() && fl_ >= 0 && fl_ < ACR_GEN1_MAX_FIGHTERS)
                 SDL_snprintf(fname_, sizeof fname_, "%s", g_intro_ac[fl_][0] ? g_intro_ac[fl_] : fl_ == 0 ? g_hangar.ac_name : "");
             for (char *c_ = fname_; *c_; ++c_) *c_ = (char)SDL_toupper((unsigned char)*c_);
+            if (fcam_spectate_on() && fl_ >= 0 && fl_ < acr_gen1_battle_fighters(&battle)) {   /* the pilot watched, and their AP */
+                const char *nm_ = fl_ < pinfo.players ? (pinfo.pilot[fl_][0] ? pinfo.pilot[fl_] : pinfo.name[fl_])
+                                : fl_ < g_party_side && fl_ - pinfo.players < 4 ? g_party_wing_name[fl_ - pinfo.players] : "";
+                char n2_[24];
+                SDL_strlcpy(n2_, nm_, sizeof n2_);
+                if (!n2_[0]) SDL_snprintf(n2_, sizeof n2_, "AI %d", fl_ + 1);
+                for (char *c_ = n2_; *c_; ++c_) *c_ = (char)SDL_toupper((unsigned char)*c_);
+                SDL_snprintf(fname_, sizeof fname_, "%s  AP %d", n2_, (int)battle.f[fl_].ap);
+            }
             if (!fname_[0]) SDL_snprintf(fname_, sizeof fname_, "AC %d", fl_ + 1);
             fcam_draw(full_w, g_hud_frame, fr_play_pos(), fr_first(), fr_steps(), battle.step_ms, pads[0] != NULL || pads[1] != NULL, fname_);
         } else if (round_over && !g_net && !g_party && !g_rank && g_rogue_fight != 6 && fr_steps() > 0 && !result_locked && !g_paused) {
