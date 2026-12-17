@@ -1954,6 +1954,23 @@ static void draw_rate(float hud_w) {
 /* One line of briefing text with the disc's markup: "@1" .. "@0"
  * highlighted, "%n" (picture n) not drawn but added to `pics` (a bit per
  * picture). */
+/* Results flair (docs/CHANGELOG.md, 2026-12-17 "Results and briefing flair"):
+ * ACR_NO_FLAIR=1 draws these screens still, as before. */
+static int g_no_flair = -1;
+#define GRADE_STAMP_MS 2400   /* when the letter lands */
+/* 0..1 eased out (fast, then settling); 1 at once without flair. */
+static float flair_ease(float f) {
+    if (g_no_flair) return 1.0f;
+    f = SDL_clamp(f, 0.0f, 1.0f);
+    return 1.0f - (1.0f - f) * (1.0f - f);
+}
+
+/* Briefing flair: a page's text types itself out (g_type_left letters still
+ * to draw this frame, -1 = all; g_type_x/y where the last one ended). */
+static int g_type_left = -1;
+static float g_type_x, g_type_y;
+#define BRIEF_TYPE_CPS 150   /* letters a second */
+
 static void markup_line(float x, float y, const char *s, size_t n, int *hi, unsigned *pics) {
     char seg[128];
     size_t k = 0;
@@ -1974,11 +1991,25 @@ static void markup_line(float x, float y, const char *s, size_t n, int *hi, unsi
             ++i;
             continue;
         }
+        if (g_type_left == 0) continue;   /* not typed yet (codes above still count) */
         if (k + 1 < sizeof seg) seg[k++] = s[i];
+        if (g_type_left > 0) { --g_type_left; g_type_x = x + TEXT_SIZE * (float)k; g_type_y = y; }
     }
 }
 
 static void draw_brief(float hud_w) {
+    if (g_no_flair < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); g_no_flair = e && *e && *e != '0'; }
+    /* since this page of this mission came up (briefing flair, docs/CHANGELOG.md) */
+    static Uint64 s_t0;
+    static int s_page = -1;
+    static char s_id[sizeof M.shown.id];
+    const Uint64 now_ = SDL_GetTicks();
+    if (s_page != M.page || SDL_strcmp(s_id, M.shown.id) || now_ - s_t0 > 600000) {
+        if (!(s_page == M.page && !SDL_strcmp(s_id, M.shown.id))) s_t0 = now_;
+        s_page = M.page;
+        SDL_strlcpy(s_id, M.shown.id, sizeof s_id);
+    }
+    const int bt = g_no_flair ? 1000000 : (int)SDL_min(now_ - s_t0, (Uint64)1000000);
     const acr_gen1_mission_info *m = &M.shown;
     char title[64], nm[48];
     upper(m->name, nm, sizeof nm);
@@ -1993,15 +2024,15 @@ static void draw_brief(float hud_w) {
         float y = y0 + 24;
         if (m->sender[0]) {
             SDL_snprintf(line, sizeof line, "Sender:    %s", m->sender);
-            acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, 255);
+            acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, (uint8_t)SDL_clamp(bt * 255 / 200, 0, 255));
             y += TEXT_SIZE * 1.6f;
         }
         SDL_snprintf(line, sizeof line, "Requester: %s", m->requester[0] ? m->requester : "-");
-        acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, 255);
+        acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, (uint8_t)SDL_clamp((bt - 120) * 255 / 200, 0, 255));
         y += TEXT_SIZE * 3.2f;
-        num(pay_of(m), c, sizeof c);
+        num((long)((float)pay_of(m) * flair_ease((float)(bt - 240) / 600.0f)), c, sizeof c);   /* counts up */
         SDL_snprintf(line, sizeof line, "Reward:    %s C", c);
-        acr_hud_text_size(x, y, line, TEXT_SIZE, HILITE, 255);
+        acr_hud_text_size(x, y, line, TEXT_SIZE, HILITE, (uint8_t)SDL_clamp((bt - 240) * 255 / 200, 0, 255));
         y += TEXT_SIZE * 3.2f;
         if (m->own) {
             /* Variant 3 is never briefed: its briefing reads as variant 1's. */
@@ -2038,6 +2069,10 @@ static void draw_brief(float hud_w) {
         const char *t = m->page[M.page - 1];
         float y = y0 + 24;
         int hi = 0;
+        /* the page types itself out, a block cursor at the end of it */
+        g_type_left = g_no_flair ? -1 : bt * BRIEF_TYPE_CPS / 1000;
+        g_type_x = x;
+        g_type_y = y;
         while (*t) {
             const char *nl = SDL_strchr(t, '\n');
             const size_t n = nl ? (size_t)(nl - t) : SDL_strlen(t);
@@ -2045,6 +2080,9 @@ static void draw_brief(float hud_w) {
             y += TEXT_SIZE * 1.6f;
             t += n + (nl ? 1 : 0);
         }
+        if (g_type_left == 0 || (g_type_left > 0 && g_type_left < BRIEF_TYPE_CPS && (bt / 250) % 2 == 0))
+            acr_hud_rect(g_type_x + 1, g_type_y, TEXT_SIZE * 0.6f, TEXT_SIZE, HILITE, 255, 1);
+        g_type_left = -1;
     }
     /* The pictures the page names, beside the text (104 x 100 on the PS1). */
     {
@@ -2054,10 +2092,30 @@ static void draw_brief(float hud_w) {
             if (!(pics & (1u << k)) || !M.pic[k].id || py + pht > y0 + ph - 24) continue;
             const float px = x + w - pw;
             acr_hud_rect(px - 2, py - 2, pw + 4, pht + 4, 70, 90, 100, 255, 0);
-            acr_hud_sprite(M.pic[k].id, M.pic[k].w, M.pic[k].h, 0, 0, (float)M.pic[k].w, (float)M.pic[k].h,
-                           px, py, pw, pht, 255, 255, 255, 255, ACR_HUD_ALPHA);
+            /* the picture scans in from the top, then target corners and a slow scan line */
+            const float in = g_no_flair ? 1.0f : SDL_clamp((float)(bt - 150) / 450.0f, 0.0f, 1.0f);
+            if (in > 0) acr_hud_sprite(M.pic[k].id, M.pic[k].w, M.pic[k].h, 0, 0, (float)M.pic[k].w, (float)M.pic[k].h * in,
+                                       px, py, pw, pht * in, 255, 255, 255, 255, ACR_HUD_ALPHA);
+            if (!g_no_flair) {
+                if (in > 0 && in < 1) acr_hud_line_add(px, py + pht * in, px + pw, py + pht * in, 190, 255, 220, 2);
+                else if (in >= 1) {
+                    const int st = (bt - 600) % 4200;   /* a scan line now and then */
+                    if (st < 900) acr_hud_line_add(px, py + pht * (float)st / 900.0f, px + pw, py + pht * (float)st / 900.0f, 60, 110, 80, 1);
+                    const float g = 10.0f + 2.0f * SDL_sinf((float)bt * 0.004f), o = 4.0f;
+                    const uint8_t ca = 255;
+                    const float x0 = px + o, y0_ = py + o, x1 = px + pw - o, y1 = py + pht - o;
+                    acr_hud_line(x0, y0_, x0 + g, y0_, HILITE, ca); acr_hud_line(x0, y0_, x0, y0_ + g, HILITE, ca);
+                    acr_hud_line(x1 - g, y0_, x1, y0_, HILITE, ca); acr_hud_line(x1, y0_, x1, y0_ + g, HILITE, ca);
+                    acr_hud_line(x0, y1, x0 + g, y1, HILITE, ca); acr_hud_line(x0, y1 - g, x0, y1, HILITE, ca);
+                    acr_hud_line(x1 - g, y1, x1, y1, HILITE, ca); acr_hud_line(x1, y1 - g, x1, y1 + 1, HILITE, ca);
+                }
+            }
             py += pht + 10;
         }
+    }
+    if (!g_no_flair && bt < 320) {   /* a bright line runs down the pane as the page opens */
+        const float sy = y0 + 2 + (ph - 4) * (float)bt / 320.0f;
+        acr_hud_line_add(x - 14, sy, x + w + 14, sy, 70, 90, 80, 2);
     }
     char line[64];
     SDL_snprintf(line, sizeof line, "PAGE %d / %d", M.page + 1, brief_pages());
@@ -2074,17 +2132,6 @@ static void draw_brief(float hud_w) {
     }
     hints(M.page + 1 < brief_pages() ? "LEFT/RIGHT: PAGE   A: NEXT PAGE   B: BACK"
                                      : M.view_only ? "LEFT: PAGE   B: BACK" : "LEFT: PAGE   A: ACCEPT   B: BACK");
-}
-
-/* Results flair (docs/CHANGELOG.md, 2026-12-17 "Results and briefing flair"):
- * ACR_NO_FLAIR=1 draws these screens still, as before. */
-static int g_no_flair = -1;
-#define GRADE_STAMP_MS 2400   /* when the letter lands */
-/* 0..1 eased out (fast, then settling); 1 at once without flair. */
-static float flair_ease(float f) {
-    if (g_no_flair) return 1.0f;
-    f = SDL_clamp(f, 0.0f, 1.0f);
-    return 1.0f - (1.0f - f) * (1.0f - f);
 }
 
 /* A report number as the game draws it (0x8009159C): 8-pixel digits from
