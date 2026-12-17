@@ -46,7 +46,18 @@ typedef struct acr_gen1_match_rules {
      * A player's skip (acr_gen1_intro_skip) jumps it to READY for everyone.
      * 0 = no intro (as before 2026-12-07). Online it is the host's. */
     int32_t intro_ms;
+    /* AI wingmen in co-op seats (2026-12-17, docs/WINGMEN.md): bit k set,
+     * the AI fighter k keeps up with its side's nearest player when no enemy
+     * is within 7,000 of it (acr_gen1_match_follow). Integer maths only, so
+     * every PC agrees. 0 = none (as before). */
+    uint16_t follow_mask;
 } acr_gen1_match_rules;
+
+/* Fighter w's controls turned toward its side's nearest live player in
+ * `players` (bit k: fighter k) when no enemy fighter or unit is within 7,000
+ * and that player is more than 1,800 away (walking; boosting past 4,000).
+ * Leaves `in` alone otherwise. */
+void acr_gen1_match_follow(const acr_gen1_battle *b, int w, uint16_t players, acr_gen1_input *in);
 
 /* The round's start, as the original: READY with every pilot's controls
  * held (the clock stopped), then GO as the controls come back, shown for
