@@ -319,8 +319,8 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
         row_text(x, y, r == ROW_BIG_MODE, line); y += 18;
         if (m->big_mode && m->big_mission_vs[m->big_mode - 1])
             SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (2 SIDES, UP TO %d)", m->big_acs, NET_MENU_VS_MAX);
-        else if (arena_) SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (AS MANY FOES)", m->big_acs);
-        else if (m->big_mode) SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (CO-OP, UP TO %d)", m->big_acs, NET_MENU_COOP_MAX);
+        else if (arena_) SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (A FOE EACH, AI FILLS)", m->big_acs);
+        else if (m->big_mode) SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (EMPTY: AI WINGMEN)", m->big_acs);
         else SDL_snprintf(line, sizeof line, "ACS                  < %d >  (AI FILLS EMPTY SEATS)", m->big_acs);
         row_text(x, y, r == ROW_BIG_ACS, line); y += 18;
         if (arena_) {

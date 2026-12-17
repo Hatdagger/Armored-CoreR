@@ -1,0 +1,46 @@
+# C53 Pillar Waltz: Armored-CoreR's own mission (docs/missions/CUSTOM.md), a
+# boss AC showdown (2026-12-17; owner picked "Boss ACs: a few big story-style
+# showdowns against an AC with unique patterns and its own music"). Master
+# of Arena's Attack Terrorists map (map 11): the square hall with four big
+# pillars. A straight duel, nobody else.
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Lacewing, a light
+# duelist (pattern PHANTOM): it works round your side and charges straight
+# at you, from phase 2 also leaps up to fire down, and in phase 3 is faster
+# still and chains its charges. Use the pillars to break its charges.
+
+id        = "C53"
+name      = "Pillar Waltz"
+requester = "Raven's Nest"
+against   = "Chrome"
+map       = 11
+reward    = 70000
+layout    = "none"
+start_at  = [0, 3000, -6000, 0]   # south end of the hall (its floor is 3,000 down), facing north
+intro     = "rival"
+music      = 36                   # the disc's song of message 61 (sound-map.md section 7); a guess, easy to change
+boss_music = 37                   # phase 3: message 49's song; a guess too
+
+# Lacewing: core XCL-01, head HD-ZERO, arms AN-201, legs LN-S3, blade LS-200G,
+# no back left, FCS COMDEX-C7, generator GRD-RX7, booster B-VR-33
+boss_card  = [1, 9, 1, 9, 0, 1, 255, 255, 0, 4, 0, 0, 5]
+boss_paint = [56, 56, 60, 36, 18, 50, 12, 10, 20, 48, 40, 60]   # pearl white, violet, dark joints
+boss_ap     = 140
+boss_damage = 50
+# 50: the boss, north end of the hall
+boss = ["Lacewing", "MOTH", 1, 1, 0, 3000, 6000, 2048, "PHANTOM"]   # WG-RF35 rifle, WM-S40/2
+boss_lines = [
+  "Just the two of us, then. Try to keep up.",
+  "Oh, you can dance. Let's go faster.",
+  "Enough games. I'll cut you down myself!",
+  "Too slow... was I...",
+]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Chrome's duelist Lacewing waits\nin the pillar hall on the rock\nisland. Nobody else is coming:\nit wants a one-on-one.",
+  "Destroy @1Lacewing@0. It is fast and\ncharges straight at you: when\nthe warning shows, @1put a pillar\nbetween you@0 or boost aside.",
+  "Theater of operations: \n  Pillar hall\nEnemy forces:\n  AC x1 (boss)\nObjective: Destroy Lacewing",
+]
