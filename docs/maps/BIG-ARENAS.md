@@ -8,9 +8,14 @@ time like the mission maps (docs/maps/KITBASH.md), and sized for 8 to 16 ACs.
 |---|---|---|---|---|---|
 | 181 | ATOLL TWELVE | AC1 102 (Remove Gun Emplacement): twelve gun islands in a chequer round an open lagoon, shallow walkable sea | 52,500 square | ring of 22,000 | Lanes of water between the islands; every start looks down a lane with an island to duck behind; the lagoon in the middle is the open killing ground; island tops are high ground. |
 | 182 | CROSSFIRE QUAY | AC1 117 (Guard Wharf Warehouse): its block of sheds four times, packed into one maze of alleys, a wide apron round it, water past the apron | 60,000 square | ring of 23,500 | Short way across is through the alleys (close fights), safe way is round the apron (long shots). |
+| 183 | FROST CROWN | PP 63 (Destroy Receiving Base): its round rocky hill five times, one in the middle and one on each side, open snow between | 60,000 square | ring of 25,500 | Hills are the high ground and the only cover: the middle one sees the whole field and is seen by everyone. Needs the Project Phantasma disc. |
 
-Both need the Armored Core (AC1) disc imported; without it they are skipped in the stage pickers, as any stage
+181 and 182 need the Armored Core (AC1) disc imported, 183 Project Phantasma's; without the disc they are skipped in the stage pickers, as any stage
 the import lacks.
+
+Added later on 2026-12-17: 183 Frost Crown, and cover on 182's apron (recipe v2: eight pairs of the quay's small
+sheds 19,500 out, in front of every other free-for-all start and to both sides of the team starts). Both recipes
+fill the ground first and put the pieces on top (a `fill` after small pieces leaves holes under them).
 
 ## Starts (teams and free-for-all)
 
@@ -23,9 +28,9 @@ every 22.5 degrees. A plain two-AC versus uses the same two starts (a long walk:
 ## Where they show
 
 - Versus stage pickers (split screen VERSUS, NETWORK host STAGE row, BIG MATCH): after the versus-only stages,
-  before OPEN TEST FLOOR (`stage_list_versus`, now 24 long; `NET_MENU_STAGES` 24).
+  before OPEN TEST FLOOR (`stage_list_versus`, now 25 long; `NET_MENU_STAGES` 25).
 - Not in the Arena / Rogue Arena list (`stage_list_fight`): ranked 1-on-1 fights stay on the disc arenas.
-- `stage_list_own_arena(id)`: 1 for 181 and 182. A fight on them never starts a mission (they are kitbash maps,
+- `stage_list_own_arena(id)`: 1 for 181 to 183. A fight on them never starts a mission (they are kitbash maps,
   which otherwise count as mission maps).
 
 ## Testing (no screen)

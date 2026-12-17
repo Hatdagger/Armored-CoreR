@@ -5,7 +5,7 @@
 # Made for 8 to 16 ACs: the starts ring the apron (radius 23,500); the quick
 # way to the other side is through the alleys, the safe way is round them.
 id      = 182
-version = 1
+version = 2
 name    = "Crossfire Quay"
 copy    = [117, -13750, -1250, 3750, 16250, -8750, 8750, 2]
 copy    = [117, -13750, -1250, 3750, 16250, 8750, 8750, 3]
@@ -17,6 +17,24 @@ fill    = [117, 14, -31250, -31250, 31250, -31250, 2500, 0]
 fill    = [117, 14, 31250, -28750, 31250, 28750, 2500, 0]
 fill    = [117, 14, -31250, -28750, -31250, 28750, 2500, 0]
 fill    = [117, 0, -28750, -28750, 28750, 28750, 2500, 0]
+# cover on the apron (v2, 2026-12-17): pairs of the quay's small sheds a short dash in from the ring,
+# in front of every other free-for-all start and to both sides of the team starts
+tile    = [117, 98, 6461, 18399, 0]
+tile    = [117, 40, 8441, 17578, 0]
+tile    = [117, 98, 17578, 8441, 1]
+tile    = [117, 40, 18399, 6461, 1]
+tile    = [117, 98, 18399, -6461, 2]
+tile    = [117, 40, 17578, -8441, 2]
+tile    = [117, 98, 8441, -17578, 3]
+tile    = [117, 40, 6461, -18399, 3]
+tile    = [117, 98, -6461, -18399, 0]
+tile    = [117, 40, -8441, -17578, 0]
+tile    = [117, 98, -17578, -8441, 1]
+tile    = [117, 40, -18399, -6461, 1]
+tile    = [117, 98, -18399, 6461, 2]
+tile    = [117, 40, -17578, 8441, 2]
+tile    = [117, 98, -8441, 17578, 3]
+tile    = [117, 40, -6461, 18399, 3]
 drop    = [0, 0, -23500, 0]
 start_1 = [0, 0, -23500, 0]
 start_2 = [0, 0, 23500, 2048]

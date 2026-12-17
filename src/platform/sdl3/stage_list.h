@@ -16,7 +16,7 @@ extern const int stage_list_fight[STAGE_LIST_FIGHT_N];
 /* Versus (local and online): the fight list, then the versus-only stages,
  * our own big-match arenas 181 and 182 (2026-12-17),
  * then the open test floor (kept last: the network menu falls back to it). */
-#define STAGE_LIST_VERSUS_N 24
+#define STAGE_LIST_VERSUS_N 25
 extern const int stage_list_versus[STAGE_LIST_VERSUS_N];
 
 /* 1 for our own big-match arenas (181, 182: kitbash maps made for 8 to 16 ACs,
