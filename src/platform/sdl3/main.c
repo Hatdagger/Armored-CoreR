@@ -3767,6 +3767,7 @@ int main(int argc, char **argv) {
     arena_set_profile_drawer(arena_draw_profile_ac);
     arena_set_paint_drawer(arena_draw_profile_paint);
     mail_community_check(arena_mail_community());   /* once a day: new Community Arena builds, a thank-you mail */
+    arena_comm_online(aip_player_id);               /* live rankings: a notice when the ranks moved, a fresh list in the background */
     missions_init(dir, &g_hangar, &g_catalog);
     if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
     controls_load();
@@ -6645,6 +6646,7 @@ int main(int argc, char **argv) {
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
+        arena_comm_idle();                               /* the Community Arena list and rankings in the background */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);

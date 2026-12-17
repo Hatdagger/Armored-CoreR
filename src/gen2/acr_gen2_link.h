@@ -41,6 +41,8 @@ typedef struct acr_gen2_link {
     uint8_t blade_pending;  /* blade pressed, not yet given to an AC2 frame */
     int32_t frames;         /* AC2 frames run since the last sync */
     float   ground_y;       /* the floor under the body at the last AC2 frame (AC2 units) */
+    /* [Gen2] for AC2's own AI (acr_gen2_ai_link.c), from the build */
+    uint8_t pilot_kind, ai_left_kind, ai_arms_type, ai_ext_kind;
 } acr_gen2_link;
 
 /* The Armored Core 2 test AC (ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM; the

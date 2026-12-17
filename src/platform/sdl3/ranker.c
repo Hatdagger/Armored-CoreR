@@ -18,6 +18,8 @@
 #define TXT_S 16.0f         /* the smallest size a 4:3 CRT at 480 lines reads (as the arena's) */
 #define TXT_L 24.0f
 #define ROWS_SHOWN  12
+#define AGAIN_MS    (30u * 60u * 1000u)   /* left open: a new run every 30 minutes (live rankings, 2026-12-16) */
+#define BOUTS_SENT  30                    /* this run's fights sent with the ranks (the relay keeps 30) */
 
 typedef enum { R_KEY, R_CHECK, R_FETCH, R_FIGHT, R_UPLOAD, R_DONE, R_ERROR } r_state;
 
@@ -48,6 +50,9 @@ static struct {
     int top;                    /* the table's first row shown */
     int uploaded;               /* builds ranked in the upload */
     int running;
+    Uint64 finished_at;         /* when the last run ended (done or error): the next starts AGAIN_MS later */
+    int nbout;                  /* this run's fights, newest last (sent as BOUT lines) */
+    acr_gen1_rank_result bout[BOUTS_SENT];
 } R;
 
 static acr_gen1_rank_cache g_cache;
@@ -104,6 +109,7 @@ static void key_from_clipboard(void) {
 /* ---- the list and the pairs ---- */
 
 static void start_fetch(void) {
+    R.nbout = 0;
     R.req = relay_start("GET", "/v1/community", NULL, NULL);
     if (!R.req) { fail("NO RELAY IS SET IN THIS BUILD."); return; }
     R.st = R_FETCH;
@@ -111,7 +117,7 @@ static void start_fetch(void) {
 
 static void start_upload(void) {
     acr_gen1_rank_table(&g_cache, (const char (*)[ACR_GEN1_RANK_CODE])R.codes, R.builds, R.rows);
-    static char text[ACR_GEN1_RANK_BUILDS * 40 + 64];
+    static char text[ACR_GEN1_RANK_BUILDS * 40 + BOUTS_SENT * 48 + 64];
     size_t at = (size_t)SDL_snprintf(text, sizeof text, "# ACR Ranker, rules %d\n", ACR_REPLAY_RULES);
     R.uploaded = 0;
     for (int i = 0; i < R.builds; ++i) {   /* CODE RANK WINS LOSSES DRAWS (worker.js parseRanks) */
@@ -119,6 +125,12 @@ static void start_upload(void) {
         if (w->unrated || at >= sizeof text) continue;
         at += (size_t)SDL_snprintf(text + at, sizeof text - at, "%s %d %d %d %d\n", w->code, w->rank, w->wins, w->losses, w->draws);
         ++R.uploaded;
+    }
+    /* live rankings (2026-12-16): this run's fights, newest first, so players
+     * read "X BEAT Y 3-1" in their COMMUNITY ARENA mail */
+    for (int i = R.nbout - 1; i >= 0 && at < sizeof text; --i) {
+        const acr_gen1_rank_result *b = &R.bout[i];
+        at += (size_t)SDL_snprintf(text + at, sizeof text - at, "BOUT %s %s %d %d %d\n", b->a, b->b, b->wins_a, b->wins_b, b->draws);
     }
     R.req = relay_start_admin("POST", "/v1/admin/ranks", text, R.key);
     if (!R.req) { fail("THE RANKS COULD NOT BE SENT."); return; }
@@ -221,6 +233,8 @@ static void worker_line(worker *k, const char *line) {
     acr_gen1_rank_result r;
     if (acr_gen1_rank_parse_line(line, &r)) {
         acr_gen1_rank_add(&g_cache, &r);
+        if (R.nbout == BOUTS_SENT) { SDL_memmove(&R.bout[0], &R.bout[1], sizeof R.bout[0] * (BOUTS_SENT - 1)); --R.nbout; }
+        R.bout[R.nbout++] = r;
         ++k->done; ++R.done;
     } else if (!SDL_strncmp(line, "RANK-ERROR", 10)) {
         ++k->done; ++R.done; ++R.failed;
@@ -413,6 +427,12 @@ static void draw(void) {
             text(x0, y, line, TXT_S, w->unrated);
             y += 22;
         }
+        {   /* left open, it runs again by itself: the rankings stay live */
+            const Uint64 since = SDL_GetTicks() - R.finished_at;
+            const unsigned left = since >= AGAIN_MS ? 0 : (unsigned)((AGAIN_MS - since) / 1000);
+            SDL_snprintf(line, sizeof line, "LEFT OPEN: NEXT RUN IN %u:%02u", left / 60, left % 60);
+            text(x0, 418, line, TXT_S, 1);
+        }
         text(x0, 448, R.builds > ROWS_SHOWN ? "UP/DOWN: SCROLL   A: AGAIN   B: CLOSE" : "A: AGAIN   B: CLOSE", TXT_S, 1);
         break;
     }
@@ -502,8 +522,16 @@ int ranker_run(SDL_Window *window, const char *import_dir, const char *exe) {
                       b == SDL_GAMEPAD_BUTTON_DPAD_UP, b == SDL_GAMEPAD_BUTTON_DPAD_DOWN);
             }
         }
+        const r_state was = R.st;
         poll_relay();
         if (R.st == R_FIGHT) poll_workers();
+        if ((R.st == R_DONE || R.st == R_ERROR) && was != R.st) R.finished_at = SDL_GetTicks();
+        /* live rankings (2026-12-16): left open, it fetches the list and
+         * fights the new pairs again every 30 minutes */
+        if ((R.st == R_DONE || R.st == R_ERROR) && R.key[0] && !auto_exit && SDL_GetTicks() - R.finished_at >= AGAIN_MS) {
+            SDL_Log("ranker: 30 minutes since the last run: running again");
+            start_fetch();
+        }
         if (auto_exit && (R.st == R_DONE || R.st == R_ERROR)) {
             draw();
             SDL_Log("ranker: finished: %s", R.st == R_DONE ? "ranks sent" : R.msg);

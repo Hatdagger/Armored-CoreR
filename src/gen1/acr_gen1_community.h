@@ -34,7 +34,10 @@
  * Lines starting with '#' before the first entry are comments, except the
  * rankings' (docs/RANKINGS.md), which the relay puts first:
  *     #ranked 2026-12-03T17:40:00.000Z
- *     #rank K7QX-M2PD 1 5 0 1        (code, rank, wins, losses, draws) */
+ *     #rank K7QX-M2PD 1 5 0 1        (code, rank, wins, losses, draws)
+ *     #bout K7QX-M2PD Q2WE-RT45 3 1 0  (live rankings, 2026-12-16: a fight the
+ *                                       ACR Ranker fought lately, newest first:
+ *                                       code a, code b, rounds a won, b won, drawn) */
 #ifndef ACR_GEN1_COMMUNITY_H
 #define ACR_GEN1_COMMUNITY_H
 
@@ -78,11 +81,21 @@ typedef struct acr_gen1_community_entry {
     uint16_t rank, wins, losses, draws;
 } acr_gen1_community_entry;
 
+/* A fight the ACR Ranker fought lately (live rankings, 2026-12-16;
+ * docs/RANKINGS.md): both builds are in the list. */
+#define ACR_GEN1_COMMUNITY_BOUTS 12
+typedef struct acr_gen1_community_bout {
+    char a[ACR_GEN1_COMMUNITY_CODE], b[ACR_GEN1_COMMUNITY_CODE];
+    uint8_t wins_a, wins_b, draws;
+} acr_gen1_community_bout;
+
 typedef struct acr_gen1_community {
     int count;
     int dropped;    /* entries read but left out (failed the checks, or past 100) */
     int ranked;     /* entries with a rank */
     char ranked_at[32];   /* when the ranks were made ("#ranked <ISO time>"), "" none */
+    int nbout;            /* the latest fights ("#bout" lines), newest first */
+    acr_gen1_community_bout bout[ACR_GEN1_COMMUNITY_BOUTS];
     acr_gen1_community_entry e[ACR_GEN1_COMMUNITY_MAX];
     /* The first few left out, for the log: code and why (ACR_GEN1_COMMUNITY_*;
      * 8 = unreadable, 16 = past 100). */
@@ -106,6 +119,8 @@ unsigned acr_gen1_community_check(const acr_gen1_saved_build *b, const acr_gen1_
 /* Reads the list. `c` (may be NULL: no checks) is this import's catalogue.
  * Entries with a repeated code are read once. Returns the count kept. */
 int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr_gen1_catalog *c);
+/* The entry with this code, or -1. */
+int acr_gen1_community_find(const acr_gen1_community *s, const char *code);
 
 /* Entry i as an arena opponent: parts, options (SP-MODERN off: the AI
  * flies original controls), the core's paint as its 4 colours, names, the
