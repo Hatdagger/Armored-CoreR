@@ -1786,6 +1786,36 @@ int main(void) {
                 printf("  gen2 reload %u: %d shots in 1320 frames\n", k_rl[r].reload, shots);
         }
     }
+    {   /* [Gen 2] B6: AC2 switches weapons at once, mid-reload too (0x147e40), and a
+         * weapon put away keeps its reload, counted only while in hand (0x14a47c).
+         * Gen 1 waits out the refire first. */
+        for (int g2 = 0; g2 < 2; ++g2) {
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[1].weapons = 2; c.f[1].weapon[0] = rifle(); c.f[1].weapon[1] = rifle();
+            c.f[1].ammo[0] = c.f[1].ammo[1] = 100;
+            c.f[1].weapon[0].interval = 30; c.f[1].weapon[0].hold = 0; c.f[1].weapon[0].lock_ms = 0;
+            c.f[1].weapon[1].interval = 30; c.f[1].weapon[1].hold = 0; c.f[1].weapon[1].lock_ms = 0;
+            c.f[1].gen2 = (uint8_t)g2; c.f[1].gen2_damage_pct = 171;
+            c.f[0].ap = c.f[0].ap_max = 1000000;
+            const acr_gen1_actions shoot[2] = { { 0 }, { 1, 0, 0, 0 } }, next[2] = { { 0 }, { 0, 1, 0, 0 } },
+                                   idle[2] = { { 0 }, { 0, 0, 0, 0 } };
+            acr_gen1_battle_step(&c, none, shoot);                 /* weapon 0 fires: a 31-step wait */
+            EXPECT(c.f[1].ammo[0] == 99 && c.f[1].cooldown > 20);
+            acr_gen1_battle_step(&c, none, next);
+            EXPECT(c.f[1].current == (g2 ? 1 : 0));                /* AC2 at once; Gen 1 still waiting */
+            if (g2) {
+                const uint16_t kept = c.f[1].gen2_wait[0];
+                EXPECT(kept > 20 && c.f[1].cooldown == 0);
+                acr_gen1_battle_step(&c, none, shoot);             /* weapon 1 is ready at once */
+                EXPECT(c.f[1].ammo[1] == 99);
+                for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&c, none, idle);
+                EXPECT(c.f[1].gen2_wait[0] == kept);               /* put away: frozen */
+                acr_gen1_battle_step(&c, none, next);              /* back to 0: its wait goes on */
+                EXPECT(c.f[1].current == 0 && c.f[1].cooldown < kept && c.f[1].cooldown + 3 >= kept);   /* less this step's count */
+            }
+        }
+    }
     {   /* [Gen 2] Hit heat on an AC2 body by its rate: ZWG-RF/37 (heat 91)
          * adds 91 x 0.24 = 21.84 temperature in the story, 2.6 x that in the
          * arena and VS. */

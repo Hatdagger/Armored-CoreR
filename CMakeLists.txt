@@ -196,8 +196,22 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
+# [Gen2] Online versus runs these floats on both PCs (acr_gen2_vs.h): no
+# fused multiply-adds, so an ARM handheld and an x64 PC get the same bits.
+if(MSVC)
+    target_compile_options(acr_gen2_link PRIVATE /fp:precise)
+else()
+    target_compile_options(acr_gen2_link PRIVATE -ffp-contract=off)
+endif()
+# [Gen2] Online versus with Gen 2 ACs: AC2 bodies in rollback (Phase B step B5).
+add_executable(test_gen2_vs tests/test_gen2_vs.c)
+target_link_libraries(test_gen2_vs PRIVATE acr_gen2_link acr_net)
+if(NOT MSVC)
+    target_link_libraries(test_gen2_vs PRIVATE m)
+endif()
+add_test(NAME gen2_vs COMMAND test_gen2_vs)
 # [Gen2] AC2's own arena AI flying a Gen 2 body in the battle (feel pass).
 add_executable(test_gen2_ai_link tests/test_gen2_ai_link.c)
 target_link_libraries(test_gen2_ai_link PRIVATE acr_gen2_link)

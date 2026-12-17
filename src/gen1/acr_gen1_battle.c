@@ -2047,7 +2047,16 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
      * +0x48 = 0), so switching waits out the reload (and the post-shot
      * hold, during which the wait doesn't count). A kneeling AC stands up
      * (0x800830A8). Leaving the blade (not in the game's cycle) is at once. */
-    if (f->switch_pending && (!f->cooldown || blade_current)) {
+    /* [Gen 2] AC2 switches at once, mid-reload too (0x147e40 sets the
+     * weapon in hand on the press), and each weapon keeps its own reload,
+     * counted down only while it is in hand (0x14a47c): the one put away
+     * keeps what it had left, the one drawn picks up what it kept. */
+    if (f->gen2 && f->switch_pending && !blade_current) {
+        f->gen2_wait[f->current] = f->cooldown;
+        f->cooldown = f->gen2_wait[f->switch_to];
+        f->gen2_wait[f->switch_to] = 0;
+    }
+    if (f->switch_pending && (!f->cooldown || blade_current || f->gen2)) {
         f->current = f->switch_to;
         f->switch_pending = 0;
         drop_locks(f);

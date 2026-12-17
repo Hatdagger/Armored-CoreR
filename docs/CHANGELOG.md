@@ -120,6 +120,23 @@ the build if these numbers collide again. Nothing is saved under these numbers, 
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
 unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
+## 2026-12-17: [Gen2] Player feel pass: overboost timing, weapon switching, view tilt (Phase B step B6)
+
+**Why.** Phase B step B6 (owner approved the queued task list, 2026-12-17): compare flying your own AC2 AC with AC2's
+code. Three controls followed Gen 1's or a guess instead of AC2's.
+
+**Now.** Only for AC2 bodies (`ACR_GEN2` builds; Gen 1 ACs unchanged):
+- Overboost: the core opens first (10 frames), then 90 frames of charge; a second press while charging does nothing;
+  after one ends the button does nothing for 60 frames while the core closes; a hard landing no longer calls a
+  charge off.
+- Weapon switching: at once, mid-reload too; each weapon keeps its own reload while put away (also Gen 2
+  opponents).
+- View tilt (LOOK UP / DOWN) for your AC2 AC: AC2's speed-up and slow-down, 67.5 degree limit, both buttons level it.
+Checklist and code addresses: docs/research/gen2-feel-pass.md "Phase B".
+
+**Way back.** Revert the PR (`overboost_switch` in acr_gen2_move.c, the `f->gen2` switch block in
+acr_gen1_battle.c, `acr_gen2_link_look` and its call in main.c). No save or import change.
+
 ## 2026-12-17: Rain and steam vents (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Third part of the map ambience slice.
@@ -838,7 +855,6 @@ spaced screenshots. docs/TITLE.md.
 `title_screen` in settings.toml, which older builds simply ignore).
 
 
-
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
 
 **Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
@@ -947,6 +963,28 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+## 2026-12-17: [Gen2] Online VERSUS with Gen 2 ACs (Phase B step B5)
+
+**Why.** Gen 2 Phase B, step B5: the two players of an online match fight with their Armored Core 2 ACs, as split
+screen VERSUS (B4) does on one machine. Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged, apart from the hooks below doing nothing):
+- Linked with MULTIPLAYER (NETWORK), a VERSUS puts each player whose GEN 2 GARAGE > AC DATA > VERSUS AC says GEN 2
+  in that Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD, R3 (or F12) OVER BOOST, AC2's VS rates.
+  The other PC builds the same AC from its parts (hub build message 'B' carries a `net_gen2` at its end; built in
+  `gen2/net-ac-<n>/`) and compares a check of build.toml + gait.toml; if the two AC2 imports differ the fight is
+  called off with a message. AC2's VS stages (1170-1183) can be picked online now (`net_stage_check` looks in
+  `gen2/ac2/stages/`).
+- The AC2 bodies run inside the rollback match, so corrections and the desync check cover them: new
+  `acr_gen1_match_rules.ext` (hooks around every battle step, state in `acr_gen1_match.ext_state`, NULL = as before)
+  and `src/gen2/acr_gen2_vs.{h,c}` (main.c's offline pilot step, for fighters 0 and 1). `acr_gen2_link` is built
+  with `-ffp-contract=off` (`/fp:precise`) so an ARM handheld and an x64 PC compute the same floats.
+- OVER BOOST is pad bit 18 (`acr_gen1_input.overboost`, a press). Gen 2 builds use link protocol 9.
+- tests/test_gen2_vs.c: snapshots replay the AC2 bodies exactly; Gen 2 vs Gen 2 and Gen 2 vs Gen 1 over LAN, 40 ms
+  2% loss and 90 ms 5% loss end identical on both sides and to a plain run.
+
+**Way back.** Revert this change. Gen 1 matches never set `rules.ext`, so their hashes and replays are unchanged.
+
 ## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
 
 **Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on
