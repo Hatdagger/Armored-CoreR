@@ -2,23 +2,6 @@
 
 Changes big enough to need a way back. Newest first.
 
-<<<<<<< HEAD
-## 2026-12-17: [Gen2] AC2 ARENA screens in Armored Core 2's look
-
-**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 11: AC2's arena presentation, matching AC2's layout
-and text from the disc).
-
-**Now.** In ACR_GEN2 builds the AC2 ARENA's ranking board, Raven profile, challenge window and result screen are
-drawn as Armored Core 2 lays them out (read from SLUS_200.14: docs/research/gen2-arena-screens.md): teal boxes and
-titled windows at AC2's places and colours, opening from their centre, the board's rows one after another, an
-orange focus; AC NAME / PILOT NAME windows, the pilot's words in pages beside the emblem, BATTLEFIELD and MESSAGE
-"Challenge opponent?", "Credits acquired." in the ARENA REPORT. ACR's button hints stay under them; the VS screen
-is unchanged. acr-import now keeps the words' layout (leading spaces, a bare line break), so the profile wants
-RE-IMPORT DISC for AC2. Other ladders are untouched (`arena_ac2_screens.inc`, called from `arena_draw`).
-
-**Way back.** Delete the `if (ACR_GEN2 && A.v.arena == ACR_GEN1_ARENA_AC2)` block at the top of `arena_draw`: the
-AC2 ARENA goes back to ACR's screens. The importer change only adds spaces and line breaks to `about`.
-=======
 ## 2026-12-17: [Gen2] AC2 back units on their own sides, and AC2's own motion choice and blends
 
 **Why.** Gen 2 project (behind `ACR_GEN2`). Two checks the owner approved 2026-12-17: whether arena Ravens'
@@ -45,7 +28,6 @@ state plays, the idle loop) match the disc. The owner had said the animations fe
 **Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
 right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
 `blend_of_state` in `gen2_ac.c` from before this change.
->>>>>>> origin/main
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
@@ -85,6 +67,22 @@ left.
 Saves written by this build load in older builds (same file, same format); a leftover `<file>.new` can be deleted.
 For the build queue alone, delete the `concurrency:` block. For the relay alone, revert `relay/worker.js` and
 `relay/test.mjs` (the Relay deploy workflow puts it live again).
+
+## 2026-12-17: [Gen2] AC2 ARENA screens in Armored Core 2's look
+
+**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 11: AC2's arena presentation, matching AC2's layout
+and text from the disc).
+
+**Now.** In ACR_GEN2 builds the AC2 ARENA's ranking board, Raven profile, challenge window and result screen are
+drawn as Armored Core 2 lays them out (read from SLUS_200.14: docs/research/gen2-arena-screens.md): teal boxes and
+titled windows at AC2's places and colours, opening from their centre, the board's rows one after another, an
+orange focus; AC NAME / PILOT NAME windows, the pilot's words in pages beside the emblem, BATTLEFIELD and MESSAGE
+"Challenge opponent?", "Credits acquired." in the ARENA REPORT. ACR's button hints stay under them; the VS screen
+is unchanged. acr-import now keeps the words' layout (leading spaces, a bare line break), so the profile wants
+RE-IMPORT DISC for AC2. Other ladders are untouched (`arena_ac2_screens.inc`, called from `arena_draw`).
+
+**Way back.** Delete the `if (ACR_GEN2 && A.v.arena == ACR_GEN1_ARENA_AC2)` block at the top of `arena_draw`: the
+AC2 ARENA goes back to ACR's screens. The importer change only adds spaces and line breaks to `about`.
 
 ## 2026-12-17: Mission replays: fights with enemy units save and replay exactly
 
