@@ -25,6 +25,162 @@ SLUS_200.14's own draw code (run in an emulator) and its pictures from the disc.
 **Way back.** Revert this change (`battle_hud_gen2.c`, the `gen2` HUD fields, `export_hud`, the motion 61 read,
 `gen2_ac_shield`).
 
+## 2026-12-16: Intro movie, title screen and attract demo
+
+**Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
+
+**Now.** At start: a 41 s intro movie made in the engine (two random disc arena ACs fight on a random arena stage, filmed
+with set shots under black bars, our own story lines, then the logo; any button skips), then a title screen (the logo
+over a slowly circling stage, PRESS START). Left alone on the title for 25 s it plays a DEMO fight, then the movie,
+taking turns; any press goes back. The films are `g_rogue_fight` 6: booked nowhere, never recorded for AI pilot
+training, no save touched. New row SYSTEM > SETTINGS > GRAPHICS > TITLE SCREEN (MOVIE + TITLE standard, TITLE ONLY,
+OFF). Key scripts (`ACR_KEYS`), `--test` and every command line that starts elsewhere skip it. Testing aids
+`ACR_TITLE`, `ACR_TITLE_DEMO`, `ACR_TITLE_NO_MOVIE`, `ACR_TITLE_STAGE`, `ACR_NO_TITLE`, and `ACR_SHOT_EVERY` for
+spaced screenshots. docs/TITLE.md.
+
+**Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
+(`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
+`title_screen` in settings.toml, which older builds simply ignore).
+
+
+
+## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
+
+**Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
+about 17 fps against 42 in a fight on the software test renderer, half of it the hangar's glow and steam sprites,
+and every fight sent the whole stage to the graphics chip again each frame. Owner asked for queued improvements
+without approvals, 2026-12-16; looks must stay the same.
+
+**Now.**
+- `hangar3d.c` `flush_sprites`: one draw per run of sprites with the same blending instead of one draw each
+  (hub 796 -> 519 draws a frame), still sorted far to near. Each sprite is an octagon cut to the radius where its
+  puff still changes a pixel by half a colour step or more (alpha falls off as (1 - d)^2), instead of the whole
+  square. Same picture: against the old build at a frozen hangar clock, 10-28 of 147,000 pixels differed, by 1-4
+  colour steps (rounding along the new triangle edges). Hub 56.4 -> 53.7 ms a frame (17.7 -> 18.6 fps).
+- `acr_render_mesh_kept` (new, `src/render/acr_render_kept.inc`, both back ends): a mesh that stays as it is
+  goes into a vertex buffer once, found by its pointer; `demo_stage_draw` uses it for the stage's faces and far
+  ground. `demo_stage_place_area` marks moved arrays changed, `demo_stage_free_draw` drops them first. Count and
+  first/last vertex are checked as a guard. Falls back to the old path without buffer entry points, with the
+  table (512) full or while the HUD fades. `ACR_NO_KEPT=1` turns it off to compare. No change on the software
+  renderer (it does the same work either way); the gain is on real graphics chips, phones most, unmeasured here.
+  Checked on screen headless with desktop GL and the GLES build (`-DACR_RENDER_GLES=ON`).
+
+**Way back.** Revert this change. Or, for the stage buffers alone: run with `ACR_NO_KEPT=1`, or change
+`acr_render_mesh_kept(` back to `acr_render_mesh(` in `demo_stage_draw`. For the sprites alone: restore
+`flush_sprites` in `hangar3d.c` from before this change.
+## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
+
+**Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
+the MoA, Project Phantasma and AC1 imports) and looked at the menus at 640x480.
+
+**Now.**
+- **C3 Crater Patrol failed at once.** Our missions' battle / rival intros boost you in from 9,000 behind your
+  start; on map 4 that point is outside both area boxes, so the mission ended "Out of area. Combat halted." before
+  you had the controls. `acr_gen1_mspec.c`: the out-of-area test waits while our intro holds the controls
+  (`run.skip_start` set and `run.control_at` still -1); `main.c` sets `control_at = -1` with `skip_start` so a
+  `no_start` spec waits too. Disc missions (no `skip_start`) are unchanged.
+- **Hub details box readable at 480p.** Next to a long entry name (COMMUNITY ARENA) the two info lines were shrunk
+  to fit, down to ~4 px a letter. They now stay at 6 or more and wrap at spaces; the box grows to fit (`garage.c`).
+- **CI:** the Android build retries Gradle up to 3 times and caches Gradle (Maven Central's 429s failed main on
+  2026-12-15 and PR 434); the Linux and Xbox jobs drop the runner's packages.microsoft.com source, whose 403 failed
+  apt-get update.
+
+**Way back.** Revert this change: the `intro_playing` test in `acr_gen1_mspec.c` and the two `control_at = -1`
+lines in `main.c`; the details-box block in `garage.c`; the retry / cache / rm lines in `.github/workflows/build.yml`.
+
+## 2026-12-17: [Gen2] Fly the AC2 ARENA in your Gen 2 garage AC (Phase B step B3)
+
+**Why.** Phase B (the player pilots Gen 2 ACs), step B3: climb Armored Core 2's arena ladder as an AC2 pilot, in the
+AC built in GEN 2 GARAGE, against the Ravens on AC2's own arena AI, and earn the prize money AC2 pays into that
+garage.
+
+**Now.** Behind `ACR_GEN2` only:
+- AC2 ARENA fights put you in your GEN 2 GARAGE AC (the test AC before the Gen 2 garage is first opened) when
+  SETTINGS > TEST OPPONENT > GEN 2 PILOT is anything but YOUR AC (the standard is GEN 2 GARAGE AC). It flies as
+  GEN 2 TEST's pilot does: AC2 movement and buttons, R3 OVER BOOST, its own weapons, AP, defence, heat and FCS, the
+  AC2-style HUD. YOUR AC keeps the old fight in your Gen 1 AC.
+- AC2's garage check stops the sortie: an AC that fails it can't be taken into a fight (the arena shows AC2's
+  reason). Your Gen 1 build's checks don't count there.
+- A win's prize money (prize x 100, first win only, as AC2's 0x253BD8) is paid into the Gen 2 garage's credits,
+  capped at AC2's 9,999,999 (`acr_gen2_garage_earn`, unit-tested), and saved in `gen2-garage.toml`; the Gen 1
+  credits are untouched. The AC2 ladder's header shows the Gen 2 credits, the result says where the money went, and
+  your row, VS screen and intro show your Gen 2 AC and its name.
+
+**Way back.** Revert this change (`arena_set_gen2_pilot` and its checks in arena.c, the arena block in main.c, the
+`GEN2_PILOT_ON()` arena case, `gen2_garage_pay` and friends).
+## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
+
+**Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
+game better ... merge it all": an optional, skippable training covering movement, boosting, lock-on, weapons and
+energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time hints in the hub menus.
+
+**Now.** See docs/TRAINING.md.
+- Hub: MISSION > TRAINING (last row) flies `data/missions/acr/c0-training.toml` (T1, `training = true`) with the
+  lesson box (`src/platform/sdl3/tutorial.c`). Not in MISSION SELECT, no report or pay, booked as cleared.
+- Mission files: `training = true`, and the trigger `["lesson", n, ...]` waiting on spec flag `lesson<n>`
+  (`acr_gen1_mspec_set_flag`). test_gen1_mspec counts 41 built-in files (T1 first).
+- First-time tips over the hub, ASSEMBLY, PARTS SHOP, MISSION SELECT, ARENA and after the training (`tips.txt`).
+  Headless key scripts: set `ACR_NO_TIPS=1`, or add an `ok` after the NEW MAIL one.
+- `controls_pad_label` / `controls_key_label` / `controls_last_device` (controls.h) for prompts.
+- Pause in the training reads LEAVE TRAINING.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+
+## 2026-12-17: Garage and shop quality-of-life pass
+
+**Why.** Owner, 2026-12-16: "queue up a lot of improvements ... to make the game better", merged without asking.
+This pass makes picking parts quicker: what a part changes, what you can afford, and trying the AC out.
+
+**Now.**
+- **ASSEMBLY, PARTS tab:** a part you are looking at but haven't fitted shows its EN. DRAIN / OUTPUT and WEIGHT
+  against the fitted one (`218 (+40)`, orange when worse). The AC box's totals (EN. SPARE, LEGS LOAD, ARM LOAD,
+  AP) show the AC **as it would be with that part on**, each with how far it moves, and the last line says
+  `IF EQUIPPED: READY FOR SORTIE` or what would stop it (`IF EQUIPPED: TOO HEAVY`, `CAN'T GO ON WITH THESE PARTS`).
+  Worked out on a copy of the garage (`acr_gen1_garage_fit`); nothing is fitted until A, as before.
+- **ASSEMBLY: Start / T = AC TEST** straight away (same check as GARAGE > AC TEST; back in ASSEMBLY after). Not in a
+  Rogue Arena run's garage. "START/T: TEST FIGHT" sits at the top of the AC box.
+- **Details window (Y) in the shop** now sets the part against the one fitted in that slot (the left shoulder for
+  back units), as ASSEMBLY's already did; both now show the difference beside each number (`+132`) and name the
+  part compared (`VS HD-GRY-NX`).
+- **Shop: X sorts the list**: LIST ORDER, PRICE LOW, PRICE HIGH, LIGHTEST, NAME A-Z, and (BUY only) CAN AFFORD,
+  which hides what the credits don't cover. Shown top right as `X SORT: ...`; not saved (opens on LIST ORDER after
+  a restart). Prices over your credits show orange in BUY. The part panel shows `NOW: <fitted part>`.
+- **BUILDS: Start / T loads the build under the cursor at once**, and the window opens on the build the AC came
+  from (docs/BUILDS.md).
+- Main.c: Start / T reach the garage as `GA_START` only while a garage page (not the hangar menu) is open;
+  `ACR_KEYS` takes `start`.
+
+**Way back.** Revert this PR. Nothing in the save changed. The pieces: `GA_START` (garage.h, main.c's mode-0
+input and `script_action`), `shop_sort` / `shop_cmp` / `cat_fitted` and the preview block in
+`assembly_parts_tab` (garage.c), `bld_open(ui, d)` and the `GA_START` case (garage_builds.inc).
+
+## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
+
+**Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
+ACR Ranker already fights every shared AC against every other (docs/RANKINGS.md); players only saw the result if
+they opened the arena's RANK column.
+
+**Now.**
+- **Rankings mail.** When the game gets a list whose ranks differ from the ones it saw last (on start, a fetch in
+  the background at start and every 30 minutes, or opening ARENA > COMMUNITY), a notice goes in MAIL > COMMUNITY
+  ARENA: your own ACs first ("SALT IN BRUNO'S HOPE TOOK YOUR #3 SPOT. YOUR CHARLIE IS NOW #5", "CLIMBED FROM #5 TO
+  #2"), the top 3 (UP / DOWN / NEW), the biggest moves and new arrivals, and the ranker's latest fights ("DELTA BEAT
+  ALPHA 3-1"). The NEW MAIL pop-up only when one of your ACs moved; otherwise MAIL glows. The same ranks again
+  write nothing. The first time: one "RANKINGS ARE LIVE" notice.
+- **Which ACs are yours:** the code the relay answers a SUBMIT with, and at start `POST /v1/arena/mine` (body
+  `player=<id>`: the save's player id, sent in the body, never the address) answers this player's codes in the list.
+  Kept in `community-mine.txt`; the ranks last seen in `community-ranks-seen.txt` (save folder).
+- **Relay:** the ranks upload takes `BOUT CODE_A CODE_B WA WB D` lines (the fights of that run); it keeps the
+  newest 30 (a pair once) and `/v1/community` lists up to 12 as `#bout` lines after the `#rank` lines (older games
+  skip them). Deployed by the Relay deploy workflow on merge.
+- **ACR Ranker:** sends this run's fights with the ranks, and when left open it runs again every 30 minutes
+  ("LEFT OPEN: NEXT RUN IN 29:12"), so new entries get ranked and the mail goes out without anyone pressing A.
+- Code: `src/gen1/acr_gen1_rank_news.{h,c}` (the notice, the snapshot, your codes; tests in
+  `tests/test_gen1_community.c`), `arena.c` (`arena_comm_online` / `arena_comm_idle` / `arena_comm_mine_add`),
+  `mail.c` (`mail_community_news`, saved as `cnews` records that older games skip), `ranker.c`, `relay/worker.js`.
+
+**Way back.** Revert this change. Older games and an older relay ignore what the other side adds (`#bout` lines,
+`BOUT` lines, `cnews` records); the two new files in the save folder can be deleted.
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue
@@ -45,6 +201,28 @@ match (host-run) engine already takes 16 ACs and co-op missions for 2-4 players 
 - Co-op missions for 4 were already in (MODE `CO-OP Cnn`, PLAYERS 2-4); unchanged.
 
 **Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 5).
+## 2026-12-17: [Gen2] Feel pass, part 3: AC2 Ravens' blade, shield and extension moves, full missile and cannon rules
+
+**Why.** Roadmap step 5 (feel pass), finishing the port of AC2's arena AI (part 2 left out the special moves, the
+extensions, missiles in full and the cannons that fire standing).
+
+**Now.** Behind `ACR_GEN2` only, for Ravens flown by AC2's own AI (AC2 ARENA, GEN 2 TEST on BALANCED):
+- **Blade** (SLUS_200.14 `0x133A40`): a lunge (forward + blade) once the target has sat within 50 m, 25 deg and 5 m of
+  height for the pilot's frames with the energy to spare; the jump slash from 40-300 m for the pilots who have it.
+- **Shield** (`0x133E70`): raised when a shot comes in or a bladed AC is close and facing it, with 40 % energy;
+  dropped at 20 % energy, or 30 frames after the threat has gone. Replaces ACR's own shield rule for these Ravens.
+- **Extensions** (`0x134368`): the AI presses L3 by the extension's plan (back booster away from a blade swing,
+  radar on after a second, interceptor against EWM-FIN-B00). ACR has no AC2 extensions yet, so nothing happens.
+- **Missiles** in full (`0x137790`): fire at once, then wait for one more lock each time, up to the most seen.
+- **Back cannons** (`0x137A90` / `0x137D68`): four-legged and caterpillar ACs fire them standing, like a gun; others
+  as before (the 10 m area margin now as in the game).
+- All of it checked against the game's own code in an emulator (`tools/gen2/emu_ai.py`: 18,500 cases, all equal).
+- acr-import writes `ai_left_kind`, `ai_arms_type`, `ai_ext_kind` into each AC2 `build.toml`, and each weapon's
+  `gen2_weapon_row` now reaches the battle (`acr_gen1_weapon.gen2_row`). An import from before works (blade or
+  shield from the parts it has; no extension plan); RE-IMPORT DISC for AC2 gets the rest.
+
+**Way back.** Revert this change: the AI falls back to part 2 (no special moves, no extension presses, the simple
+missile rule), and the shield goes back to ACR's rule.
 ## 2026-12-15: [Gen2] Feel pass, part 2: AC2 Ravens fly on AC2's own arena AI
 
 **Why.** Roadmap step 5 (feel pass): an arena Raven should fight the way it does in Armored Core 2. Until now its

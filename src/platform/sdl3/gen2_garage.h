@@ -51,5 +51,18 @@ const char *gen2_garage_active_dir(void);
  * the part or the shop isn't there. The battle HUD's design goes by the
  * head's (battle_hud_gen2.c). */
 int gen2_garage_part_maker(int f);
+/* [Gen2] Phase B step B3, the AC2 ARENA flown in your Gen 2 AC:
+ * Its name (the AC as it stands in the garage; NULL with no Gen 2 garage yet:
+ * the test AC flies). */
+const char *gen2_garage_ac_name(void);
+/* NULL if it may sortie (or there is no Gen 2 garage: the test AC flies),
+ * else AC2's own reason ("LEG WEIGHT LIMIT EXCEEDED." ...): AC2 lets no AC
+ * out of the garage that fails its check. */
+const char *gen2_garage_sortie_check(void);
+/* The credits (0 with no Gen 2 garage yet). */
+long gen2_garage_credits(void);
+/* Pays an arena prize into the Gen 2 garage (AC2's cap: 9,999,999) and saves
+ * it; starts the Gen 2 garage if there is none yet. Returns what was added. */
+long gen2_garage_pay(long credits);
 
 #endif

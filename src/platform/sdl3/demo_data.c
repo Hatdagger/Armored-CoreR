@@ -399,6 +399,8 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
             /* [Gen2] its reload in AC2 frames: a Gen 2 AC refires by it */
             const long rl = get_int(t, e, "gen2_reload", 0);
             w->gen2_reload = (uint8_t)(rl < 0 ? 0 : rl > 255 ? 255 : rl);
+            const long row = get_int(t, e, "gen2_weapon_row", 0);
+            w->gen2_row = (uint8_t)(row < 0 || row > 255 ? 0 : row);
         }
         w->range = (int32_t)get_int(t, e, "range", 6000);
         w->energy = (uint8_t)get_int(t, e, "energy_damage", 0);

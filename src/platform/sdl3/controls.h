@@ -53,6 +53,17 @@ void controls_mouse_grab(SDL_Window *w, int on);
 void controls_mouse_take(float dt, int8_t *rx, int8_t *ry);
 int  controls_mouse_aim(void);
 
+/* Words for prompts (the training, docs/TRAINING.md): the pad button bound
+ * to CT_* action in player `slot`'s layout ("A / CROSS", "-- (STICK)"),
+ * and the key (and mouse button) bound to CK_* action ("SPACE",
+ * "F / MOUSE LEFT"). The key label's buffer holds two calls. */
+const char *controls_pad_label(int slot, int action);
+const char *controls_key_label(int action);
+/* What player 1 pressed last: a pad (CONTROLS_DEV_PAD) or the keyboard /
+ * mouse (CONTROLS_DEV_KEYS); before any press, a pad when one is plugged in. */
+enum { CONTROLS_DEV_PAD, CONTROLS_DEV_KEYS };
+int controls_last_device(void);
+
 void controls_load(void);
 int  controls_save(void);
 void controls_defaults(void);

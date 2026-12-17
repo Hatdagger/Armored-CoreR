@@ -13,6 +13,7 @@
 
 #include "../../gen1/acr_gen1_arena.h"
 #include "../../gen1/acr_gen1_community.h"
+#include "../../gen1/acr_gen1_rank_news.h"
 #include "mail.h"
 #include "../../gen1/acr_gen1_compile.h"
 #include "../../render/acr_render.h"
@@ -20,6 +21,7 @@
 #include "vs_screen.h"
 #include "net_relay.h"
 #include "gen2_ac.h"
+#include "gen2_garage.h"
 #include "../../gen1/acr_gen1_ai.h"
 
 #ifndef ACR_GEN2
@@ -75,6 +77,7 @@ static struct {
     acr_gen1_rogue_foe roster[ACR_GEN1_ROGUE_ROSTER + 3 * ACR_GEN1_ARENA_PLACES];   /* [Gen2] + the AC2 arena's, + ACR ARENA's */
     uint8_t ac2_absent[ACR_GEN1_ARENA_PLACES];   /* [Gen2] by disc rank: a Raven this import couldn't build */
     int gen2_ok;                         /* [Gen2] the AC2 arena can be fought now (one player, on this PC) */
+    int gen2_pilot;                      /* [Gen2] B3: the AC2 arena is flown in your Gen 2 garage AC */
     int ac2_ids[8], nac2, ac2_at;        /* [Gen2] the AC2 arena stages this import has (1150-1157), the one picked */
     acr_league acr[2];                   /* ACR ARENA, ACR DEEP LEAGUE */
     acr_gen1_arena_world w;
@@ -105,6 +108,8 @@ static struct {
     int pin_on;                          /* the cursor is on it */
     int first_moa_win;                   /* the last fight was a first win over a MoA main-arena opponent */
     int rep_yes;                         /* AS_REPORT: the cursor on YES (NO first) */
+    int fight_g2p;                       /* [Gen2] B3: the fight in hand is flown in your Gen 2 garage AC */
+    int pay_gen2;                        /* [Gen2] B3: the result's prize went into the Gen 2 garage */
     } v;
     int stages[NSTAGE], nstages;
     /* the challenge window's stages: A.stages, and for a Community Arena AI
@@ -323,6 +328,101 @@ static void comm_fix_view(const char *code) {
     scroll_to_cursor();
 }
 
+/* ---- live rankings (2026-12-16, docs/RANKINGS.md "Live rankings") ----
+ * The ranks this PC last saw (community-ranks-seen.txt) and this PC's own
+ * entries (community-mine.txt). A list whose ranks differ writes a
+ * COMMUNITY ARENA notice (acr_gen1_rank_news.h): "X TOOK YOUR #3 SPOT". */
+static acr_gen1_rank_mine g_mine;
+static int g_mine_loaded;
+static relay_req *g_mine_req;            /* asking the relay which entries are ours */
+static char *(*g_player_fn)(void);
+static Uint64 g_comm_fetched_ms;         /* the last background fetch */
+
+static void mine_load(void) {
+    if (g_mine_loaded) return;
+    g_mine_loaded = 1;
+    char path[1200];
+    pref_file(path, sizeof path, "community-mine.txt");
+    char *t = SDL_LoadFile(path, NULL);
+    acr_gen1_rank_mine_read(&g_mine, t);
+    SDL_free(t);
+}
+static void mine_save(void) {
+    char path[1200], text[256];
+    pref_file(path, sizeof path, "community-mine.txt");
+    const size_t n = acr_gen1_rank_mine_write(&g_mine, text, sizeof text);
+    if (n < sizeof text) SDL_SaveFile(path, text, n);
+}
+
+/* After a list is in place: a notice if its ranks moved since last time. */
+static void comm_news(void) {
+    if (!A.comm.ranked || !A.comm.ranked_at[0]) return;
+    mine_load();
+    static acr_gen1_rank_snap old, now;
+    char path[1200];
+    pref_file(path, sizeof path, "community-ranks-seen.txt");
+    char *t = SDL_LoadFile(path, NULL);
+    acr_gen1_rank_snap_read(&old, t);
+    SDL_free(t);
+    if (!SDL_strcmp(old.at, A.comm.ranked_at)) return;   /* seen these */
+    static acr_gen1_rank_news n;
+    if (acr_gen1_rank_news_make(&old, &A.comm, &g_mine, &n)) mail_community_news(n.subject, n.body, n.about_you);
+    acr_gen1_rank_snap_take(&now, &A.comm);
+    static char text[ACR_GEN1_COMMUNITY_MAX * 20 + 64];
+    const size_t len = acr_gen1_rank_snap_write(&now, text, sizeof text);
+    if (len < sizeof text) SDL_SaveFile(path, text, len);
+}
+
+void arena_comm_mine_add(const char *code) {
+    mine_load();
+    if (acr_gen1_rank_mine_add(&g_mine, code)) { mine_save(); SDL_Log("community arena: %s is one of ours", code); }
+}
+
+static int comm_sync_start(void);
+static void comm_sync_poll(void);
+
+void arena_comm_online(char *(*player)(void)) {
+    g_player_fn = player;
+    mine_load();
+    comm_news();   /* the list this start has (the last fetched, or the one shipped) */
+    g_comm_fetched_ms = SDL_GetTicks();
+    if (comm_sync_start()) SDL_Log("community arena: fetching the list in the background");
+    const char *id = player ? player() : NULL;
+    if (id && id[0] && relay_url()[0] && !(SDL_getenv("ACR_COMMUNITY_FILE") && SDL_getenv("ACR_COMMUNITY_FILE")[0])) {
+        char body[64];
+        SDL_snprintf(body, sizeof body, "player=%s\n", id);
+        g_mine_req = relay_start("POST", "/v1/arena/mine", body, NULL);
+    }
+}
+
+void arena_comm_idle(void) {
+    int status = 0;
+    const char *body = NULL;
+    if (g_mine_req && relay_done(g_mine_req, &status, &body)) {
+        if (status == 200 && body)   /* "code=XXXX-XXXX" a line: this player's entries in the arena */
+            for (const char *l = body; *l;) {
+                const char *eol = SDL_strchr(l, '\n');
+                const size_t n = eol ? (size_t)(eol - l) : SDL_strlen(l);
+                if (n > 5 && n < 24 && !SDL_strncmp(l, "code=", 5)) {
+                    char c[24];
+                    SDL_memcpy(c, l + 5, n - 5);
+                    c[n - 5] = 0;
+                    arena_comm_mine_add(c);
+                }
+                l = eol ? eol + 1 : l + n;
+            }
+        relay_free(g_mine_req);
+        g_mine_req = NULL;
+    }
+    /* a fresh list every 30 minutes while the game is open (the ACR Ranker
+     * may have run): the rankings notice comes without opening the arena */
+    if (g_player_fn && SDL_GetTicks() - g_comm_fetched_ms > 30u * 60u * 1000u) {
+        g_comm_fetched_ms = SDL_GetTicks();
+        comm_sync_start();
+    }
+    comm_sync_poll();
+}
+
 /* Each frame: picks up the relay's answer, and puts a new list in place
  * once no one has a Community Arena fight in hand. */
 static void comm_sync_poll(void) {
@@ -353,6 +453,7 @@ static void comm_sync_poll(void) {
     SDL_free(g_comm_pending);
     g_comm_pending = NULL;
     comm_fix_view(code);
+    comm_news();
     if (g_other_view && is_comm(g_other_view->arena) && g_other_view->screen != AS_PICK) {   /* split screen's other player */
         if (!A.comm.count) { g_other_view->screen = AS_PICK; g_other_view->only = 0; }
         else if (g_other_view->lcur >= A.comm.count) { g_other_view->lcur = A.comm.count - 1; g_other_view->screen = AS_LADDER; }
@@ -1114,6 +1215,11 @@ int arena_fight_gen2(void) {
 
 void arena_set_gen2_ok(int ok) { A.gen2_ok = ok; }
 
+/* [Gen2] B3: arena `a` is flown in your Gen 2 garage AC */
+static int gen2_pilot_in(int a) { return ACR_GEN2 && a == ACR_GEN1_ARENA_AC2 && A.gen2_pilot; }
+void arena_set_gen2_pilot(int on) { A.gen2_pilot = on != 0; }
+int arena_fight_gen2_pilot(void) { return ACR_GEN2 && A.v.fight_arena == ACR_GEN1_ARENA_AC2 && A.v.fight_g2p; }
+
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]) {
     SDL_strlcpy(A.import_dir, import_dir, sizeof A.import_dir);
@@ -1223,7 +1329,9 @@ static acr_gen1_arena_why why_at(int rank) {
         return build_fail() ? ACR_GEN1_ARENA_INCOMPLETE : ACR_GEN1_ARENA_OK;
     }
     const int legs = legs_kind();
-    const unsigned fail = build_fail();
+    /* [Gen2] B3: flown in your Gen 2 AC, your Gen 1 build's checks don't count
+     * (AC2's own garage check stops the sortie instead: gen2_garage_sortie_check) */
+    const unsigned fail = gen2_pilot_in(A.v.arena) ? 0 : build_fail();
     if (all_open()) {
         const acr_gen1_arena_why why = acr_gen1_arena_can_challenge(&A.s, A.v.arena, rank, legs, fail);
         if (why != ACR_GEN1_ARENA_LOCKED && why != ACR_GEN1_ARENA_SUB_FIRST && why != ACR_GEN1_ARENA_NEXT_ONLY) return why;
@@ -1362,6 +1470,14 @@ static int prepare_fight(int rank) {
     if (f->arena == ACR_GEN1_ARENA_AC2 && A.nac2) g->stage = A.ac2_ids[A.ac2_at];   /* [Gen2] an AC2 arena stage */
     if (is_acr(f->arena) && acr_stage_of(f->arena, f->rank)) g->stage = acr_stage_of(f->arena, f->rank);   /* its class's stage */
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", A.h->ac_name, A.h->pilot_name);
+    A.v.fight_g2p = gen2_pilot_in(f->arena);
+    if (A.v.fight_g2p) {   /* [Gen2] B3: you, in your Gen 2 garage AC (the test AC with no garage yet) */
+        for (int s = 0; s < SLOT_COUNT; ++s) g->parts[0][s] = ACR_GEN1_NO_PART;
+        g->parts[0][0] = GEN2_FOE_MARK;
+        g->parts[0][1] = GEN2_GARAGE_INDEX;
+        const char *n_ = gen2_garage_ac_name();
+        SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", n_ ? n_ : "GEN 2 TEST AC", A.h->pilot_name);
+    }
     foe_name(f, g->name[1], sizeof g->name[1]);
     A.v.fight_arena = A.v.arena;
     A.v.fight_rank = rank;
@@ -1642,7 +1758,10 @@ int arena_fight_over(int result) {
     const int booked = acr_gen1_arena_result(&A.s, &A.w, A.v.fight_arena, A.v.fight_rank, result == 1, &A.v.pay);
     /* Master of Arena's story: +2 points for a main-arena opponent beaten for the first time (0x800BBFC8) */
     A.v.first_moa_win = A.v.fight_arena == ACR_GEN1_ARENA_MOA && booked && A.v.pay.won && !was_beaten_;
-    if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
+    A.v.pay_gen2 = arena_fight_gen2_pilot();
+    if (A.v.pay_gen2) {   /* [Gen2] B3: AC2's prize into the Gen 2 garage (no prize parts on the USA disc) */
+        if (booked && A.v.pay.won && A.v.pay.money) A.v.pay.money = (uint32_t)gen2_garage_pay((long)A.v.pay.money);
+    } else if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
     save();
     A.v.arena = A.v.fight_arena;
     A.v.screen = AS_RESULT;
@@ -1947,6 +2066,13 @@ static arena_command input(garage_action a) {
         if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] */
             if (!A.gen2_ok) { say("THE AC2 ARENA IS ONE PLAYER ONLY FOR NOW."); return AC_NONE; }
             if (!A.nac2) { say("NO AC2 ARENAS IN THIS IMPORT: RE-IMPORT THE ARMORED CORE 2 DISC."); return AC_NONE; }
+            const char *no_ = gen2_pilot_in(A.v.arena) ? gen2_garage_sortie_check() : NULL;
+            if (no_) {   /* B3: AC2 lets no AC out of the garage that fails its check */
+                char m_[96];
+                SDL_snprintf(m_, sizeof m_, "GEN 2 GARAGE: %s", no_);
+                say(m_);
+                return AC_NONE;
+            }
             A.v.ask = 0;
             A.v.screen = AS_ASK;   /* the stage: one of the AC2 arenas (cycle_stage) */
             return AC_NONE;
@@ -2062,7 +2188,11 @@ static void header(float hud_w, const char *title) {
     g_ui_w = hud_w;
     ui_back(hud_w);
     char right[48] = "";
-    if (A.h) {
+    if (gen2_pilot_in(A.v.arena) && (A.v.screen != AS_PICK)) {   /* [Gen2] B3: your Gen 2 garage's credits */
+        char c[24];
+        num(gen2_garage_credits(), c, sizeof c);
+        SDL_snprintf(right, sizeof right, "GEN 2  %s C", c);
+    } else if (A.h) {
         char c[24];
         num(A.h->credits, c, sizeof c);
         SDL_snprintf(right, sizeof right, "COAM %s", c);
@@ -2363,7 +2493,8 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     panel(x0, 110, lw, 190);
     {
         const char *pil = mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?");
-        const char *acn = mine ? A.h->ac_name : (f ? f->ac : "?");
+        const char *g2n_ = mine && gen2_pilot_in(A.v.arena) ? gen2_garage_ac_name() : NULL;   /* [Gen2] B3 */
+        const char *acn = mine ? (gen2_pilot_in(A.v.arena) ? (g2n_ ? g2n_ : "GEN 2 TEST AC") : A.h->ac_name) : (f ? f->ac : "?");
         const int fit = (int)((lw - 24) / TXT_L);
         const int cl = !mine && f && is_acr(A.v.arena) ? acr_class_of(A.v.arena, f->rank) : -1;
         /* a long name steps down a size rather than being cut (ACR leagues' names run long) */
@@ -2539,6 +2670,7 @@ static void draw_result(float hud_w) {
             num((long)A.v.pay.money, c, sizeof c);
             SDL_snprintf(line, sizeof line, "PRIZE MONEY   %s C", c);
             acr_hud_text(x + 24, y + 110, line, WHITE);
+            if (A.v.pay_gen2) acr_hud_text(x + 24, y + 126, "PAID INTO YOUR GEN 2 GARAGE.", DIM);   /* [Gen2] B3 */
         }
         if (A.v.pay.prize_id >= 0) {
             acr_hud_text(x + 24, y + 138, "SPECIAL PARTS OBTAINED", GOOD);
