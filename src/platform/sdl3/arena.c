@@ -20,7 +20,10 @@
 #include "sfx.h"
 #include "vs_screen.h"
 #include "net_relay.h"
+#include "settings.h"
+#include "../../net/acr_emblem_wire.h"
 #include "gen2_ac.h"
+#include "gen2_garage.h"
 #include "../../gen1/acr_gen1_ai.h"
 
 #ifndef ACR_GEN2
@@ -76,6 +79,7 @@ static struct {
     acr_gen1_rogue_foe roster[ACR_GEN1_ROGUE_ROSTER + 3 * ACR_GEN1_ARENA_PLACES];   /* [Gen2] + the AC2 arena's, + ACR ARENA's */
     uint8_t ac2_absent[ACR_GEN1_ARENA_PLACES];   /* [Gen2] by disc rank: a Raven this import couldn't build */
     int gen2_ok;                         /* [Gen2] the AC2 arena can be fought now (one player, on this PC) */
+    int gen2_pilot;                      /* [Gen2] B3: the AC2 arena is flown in your Gen 2 garage AC */
     int ac2_ids[8], nac2, ac2_at;        /* [Gen2] the AC2 arena stages this import has (1150-1157), the one picked */
     acr_league acr[2];                   /* ACR ARENA, ACR DEEP LEAGUE */
     acr_gen1_arena_world w;
@@ -106,6 +110,8 @@ static struct {
     int pin_on;                          /* the cursor is on it */
     int first_moa_win;                   /* the last fight was a first win over a MoA main-arena opponent */
     int rep_yes;                         /* AS_REPORT: the cursor on YES (NO first) */
+    int fight_g2p;                       /* [Gen2] B3: the fight in hand is flown in your Gen 2 garage AC */
+    int pay_gen2;                        /* [Gen2] B3: the result's prize went into the Gen 2 garage */
     } v;
     int stages[NSTAGE], nstages;
     /* the challenge window's stages: A.stages, and for a Community Arena AI
@@ -283,6 +289,118 @@ static void comm_load(void) {
     acr_gen1_community_record_read(&A.crec, t);
     SDL_free(t);
     acr_gen1_community_prune(&A.crec, &A.comm);
+}
+
+/* ---- ghost pilots' emblem pictures (2026-12-16) ----
+ * An AI pilot entry can bring its player's own emblem picture (docs/AI-PILOT.md
+ * "Ghost pilots"). The list names it by its check (emblem_pic); the picture
+ * itself is fetched once from the relay (GET /v1/emblems/<code>), one at a
+ * time while COMMUNITY ARENA is open, checked against that check and kept on
+ * this PC (ghost-emblem-<check>.ew), so it shows offline from then on.
+ * GRAPHICS > PLAYERS' EMBLEMS HIDE hides these too (the name's emblem then,
+ * which for a picture of their own is none). */
+static relay_req *g_pic_req;
+static uint32_t g_pic_want;                /* the check being fetched */
+static struct { uint32_t check, tex; uint8_t tried, failed; } g_pic[ACR_GEN1_COMMUNITY_MAX];
+static int g_pic_n;
+
+static void pic_path(char *out, size_t size, uint32_t check) {
+    char name[40];
+    SDL_snprintf(name, sizeof name, "ghost-emblem-%08x.ew", (unsigned)check);
+    pref_file(out, size, name);
+}
+
+static int pic_slot(uint32_t check) {
+    for (int i = 0; i < g_pic_n; ++i) if (g_pic[i].check == check) return i;
+    if (g_pic_n >= ACR_GEN1_COMMUNITY_MAX) return -1;
+    SDL_zero(g_pic[g_pic_n]);
+    g_pic[g_pic_n].check = check;
+    return g_pic_n++;
+}
+
+/* Packed bytes -> a texture, only when they are what the list named. */
+static uint32_t pic_make(int slot, const uint8_t *data, int len) {
+    if (slot < 0 || len <= 0 || acr_emblem_wire_check(data, len) != g_pic[slot].check) return 0;
+    g_pic[slot].tex = emblem_wire_texture(data, len);
+    return g_pic[slot].tex;
+}
+
+/* The picture's texture (0: not here yet, or none). Reads the kept file
+ * the first time it is asked for. */
+static uint32_t pic_texture(uint32_t check) {
+    const int k = check ? pic_slot(check) : -1;
+    if (k < 0) return 0;
+    if (!g_pic[k].tex && !g_pic[k].tried) {
+        g_pic[k].tried = 1;
+        char path[1200];
+        pic_path(path, sizeof path, check);
+        size_t n = 0;
+        uint8_t *d = SDL_LoadFile(path, &n);
+        if (d && n <= ACR_EMBLEM_WIRE_MAX && !pic_make(k, d, (int)n)) SDL_Log("community arena: kept emblem %08x doesn't match", (unsigned)check);
+        SDL_free(d);
+    }
+    return g_pic[k].tex;
+}
+
+/* Each frame while the Community Arena is open: the answer in hand, else
+ * the next picture the list names that isn't on this PC. */
+static void pic_poll(void) {
+    int status = 0;
+    const char *body = NULL;
+    if (g_pic_req) {
+        if (!relay_done(g_pic_req, &status, &body)) return;
+        const int k = pic_slot(g_pic_want);
+        static char b64[ACR_EMBLEM_WIRE_B64_MAX + 8];
+        static uint8_t bytes[ACR_EMBLEM_WIRE_MAX];
+        int n = 0;
+        if (status == 200 && body) {
+            relay_value(body, "emblem", b64, sizeof b64);
+            n = acr_emblem_wire_b64_decode(b64, (int)SDL_strlen(b64), bytes, sizeof bytes);
+        }
+        if (k >= 0 && n > 0 && pic_make(k, bytes, n)) {
+            char path[1200];
+            pic_path(path, sizeof path, g_pic_want);
+            SDL_SaveFile(path, bytes, (size_t)n);
+            SDL_Log("community arena: ghost emblem %08x fetched (%d bytes)", (unsigned)g_pic_want, n);
+        } else {
+            if (k >= 0) g_pic[k].failed = 1;   /* not again this session */
+            SDL_Log("community arena: ghost emblem %08x not fetched (status %d)", (unsigned)g_pic_want, status);
+        }
+        relay_free(g_pic_req);
+        g_pic_req = NULL;
+        return;
+    }
+    if (!is_comm(A.v.arena) || !relay_url()[0] || !g_settings.player_emblems) return;
+    for (int i = 0; i < A.comm.count; ++i) {
+        const uint32_t c = A.comm.e[i].emblem_pic;
+        if (!c || pic_texture(c)) continue;
+        const int k = pic_slot(c);
+        if (k < 0 || g_pic[k].failed) continue;
+        char path[64];
+        SDL_snprintf(path, sizeof path, "/v1/emblems/%s", A.comm.e[i].code);
+        g_pic_want = c;
+        g_pic_req = relay_start("GET", path, NULL, NULL);
+        if (!g_pic_req) g_pic[k].failed = 1;
+        return;
+    }
+}
+
+/* Community Arena entry `rank`'s emblem: its own picture when it brought
+ * one (and PLAYERS' EMBLEMS is SHOW), else the emblem by name. */
+static uint32_t comm_emblem(int rank) {
+    if (rank < 1 || rank > A.comm.count) return 0;
+    const acr_gen1_community_entry *e = &A.comm.e[rank - 1];
+    if (e->emblem_pic && g_settings.player_emblems) {
+        const uint32_t t = pic_texture(e->emblem_pic);
+        if (t) return t;
+    }
+    return SDL_strncmp(e->b.emblem, "u:", 2) ? emblem_texture(e->b.emblem) : 0;   /* (a "u:" name is only ever its player's own) */
+}
+
+/* A Community Arena entry flown by a player's trained pilot: a ghost, shown
+ * as AI wherever its name is (owner's rule: players always know it's AI). */
+static int comm_is_ghost(int rank) {
+    return rank >= 1 && rank <= A.comm.count && A.comm.e[rank - 1].ai_entry;
 }
 
 /* Asks the relay for the current list (nothing if one is on its way, no
@@ -1211,6 +1329,11 @@ int arena_fight_gen2(void) {
 
 void arena_set_gen2_ok(int ok) { A.gen2_ok = ok; }
 
+/* [Gen2] B3: arena `a` is flown in your Gen 2 garage AC */
+static int gen2_pilot_in(int a) { return ACR_GEN2 && a == ACR_GEN1_ARENA_AC2 && A.gen2_pilot; }
+void arena_set_gen2_pilot(int on) { A.gen2_pilot = on != 0; }
+int arena_fight_gen2_pilot(void) { return ACR_GEN2 && A.v.fight_arena == ACR_GEN1_ARENA_AC2 && A.v.fight_g2p; }
+
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]) {
     SDL_strlcpy(A.import_dir, import_dir, sizeof A.import_dir);
@@ -1320,7 +1443,9 @@ static acr_gen1_arena_why why_at(int rank) {
         return build_fail() ? ACR_GEN1_ARENA_INCOMPLETE : ACR_GEN1_ARENA_OK;
     }
     const int legs = legs_kind();
-    const unsigned fail = build_fail();
+    /* [Gen2] B3: flown in your Gen 2 AC, your Gen 1 build's checks don't count
+     * (AC2's own garage check stops the sortie instead: gen2_garage_sortie_check) */
+    const unsigned fail = gen2_pilot_in(A.v.arena) ? 0 : build_fail();
     if (all_open()) {
         const acr_gen1_arena_why why = acr_gen1_arena_can_challenge(&A.s, A.v.arena, rank, legs, fail);
         if (why != ACR_GEN1_ARENA_LOCKED && why != ACR_GEN1_ARENA_SUB_FIRST && why != ACR_GEN1_ARENA_NEXT_ONLY) return why;
@@ -1424,8 +1549,12 @@ static void ladder_home(void) {
 
 static void foe_name(const acr_gen1_rogue_foe *f, char *out, size_t size) {
     if (!f) { SDL_snprintf(out, size, "?"); return; }
-    if (f->ac[0] && f->pilot[0]) SDL_snprintf(out, size, "%s / %s", f->ac, f->pilot);
-    else SDL_snprintf(out, size, "%s", f->ac[0] ? f->ac : f->pilot);
+    /* A Community Arena entry (arena 255) is always flown by AI, a player's
+     * trained pilot or the hard AI: its pilot shows as AI wherever its name
+     * goes (the fight intro, results, REPORT; ghost pilots, 2026-12-16). */
+    const char *ai = f->arena == 255 ? " (AI)" : "";
+    if (f->ac[0] && f->pilot[0]) SDL_snprintf(out, size, "%s / %s%s", f->ac, f->pilot, ai);
+    else SDL_snprintf(out, size, "%s%s", f->ac[0] ? f->ac : f->pilot, ai);
 }
 
 static const acr_gen1_rogue_foe *foe_at_in(int arena, int rank) {
@@ -1459,6 +1588,14 @@ static int prepare_fight(int rank) {
     if (f->arena == ACR_GEN1_ARENA_AC2 && A.nac2) g->stage = A.ac2_ids[A.ac2_at];   /* [Gen2] an AC2 arena stage */
     if (is_acr(f->arena) && acr_stage_of(f->arena, f->rank)) g->stage = acr_stage_of(f->arena, f->rank);   /* its class's stage */
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", A.h->ac_name, A.h->pilot_name);
+    A.v.fight_g2p = gen2_pilot_in(f->arena);
+    if (A.v.fight_g2p) {   /* [Gen2] B3: you, in your Gen 2 garage AC (the test AC with no garage yet) */
+        for (int s = 0; s < SLOT_COUNT; ++s) g->parts[0][s] = ACR_GEN1_NO_PART;
+        g->parts[0][0] = GEN2_FOE_MARK;
+        g->parts[0][1] = GEN2_GARAGE_INDEX;
+        const char *n_ = gen2_garage_ac_name();
+        SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", n_ ? n_ : "GEN 2 TEST AC", A.h->pilot_name);
+    }
     foe_name(f, g->name[1], sizeof g->name[1]);
     A.v.fight_arena = A.v.arena;
     A.v.fight_rank = rank;
@@ -1570,7 +1707,7 @@ static void vs_start(void) {
     s.rank[0] = me;
     s.rank[1] = is_comm(a) ? 0 : rank;
     s.emblem[0] = A.h ? emblem_texture(A.h->emblem) : 0;
-    s.emblem[1] = is_comm(a) ? (rank >= 1 && rank <= A.comm.count ? emblem_texture(A.comm.e[rank - 1].b.emblem) : 0)
+    s.emblem[1] = is_comm(a) ? comm_emblem(rank)
                              : vs_emblem(A.import_dir, a, acr_gen1_arena_holder(&A.s, a, rank));
     A.v.fight.emblem[0] = s.emblem[0];
     A.v.fight.emblem[1] = s.emblem[1];
@@ -1739,7 +1876,10 @@ int arena_fight_over(int result) {
     const int booked = acr_gen1_arena_result(&A.s, &A.w, A.v.fight_arena, A.v.fight_rank, result == 1, &A.v.pay);
     /* Master of Arena's story: +2 points for a main-arena opponent beaten for the first time (0x800BBFC8) */
     A.v.first_moa_win = A.v.fight_arena == ACR_GEN1_ARENA_MOA && booked && A.v.pay.won && !was_beaten_;
-    if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
+    A.v.pay_gen2 = arena_fight_gen2_pilot();
+    if (A.v.pay_gen2) {   /* [Gen2] B3: AC2's prize into the Gen 2 garage (no prize parts on the USA disc) */
+        if (booked && A.v.pay.won && A.v.pay.money) A.v.pay.money = (uint32_t)gen2_garage_pay((long)A.v.pay.money);
+    } else if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
     save();
     A.v.arena = A.v.fight_arena;
     A.v.screen = AS_RESULT;
@@ -2044,6 +2184,13 @@ static arena_command input(garage_action a) {
         if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] */
             if (!A.gen2_ok) { say("THE AC2 ARENA IS ONE PLAYER ONLY FOR NOW."); return AC_NONE; }
             if (!A.nac2) { say("NO AC2 ARENAS IN THIS IMPORT: RE-IMPORT THE ARMORED CORE 2 DISC."); return AC_NONE; }
+            const char *no_ = gen2_pilot_in(A.v.arena) ? gen2_garage_sortie_check() : NULL;
+            if (no_) {   /* B3: AC2 lets no AC out of the garage that fails its check */
+                char m_[96];
+                SDL_snprintf(m_, sizeof m_, "GEN 2 GARAGE: %s", no_);
+                say(m_);
+                return AC_NONE;
+            }
             A.v.ask = 0;
             A.v.screen = AS_ASK;   /* the stage: one of the AC2 arenas (cycle_stage) */
             return AC_NONE;
@@ -2159,7 +2306,11 @@ static void header(float hud_w, const char *title) {
     g_ui_w = hud_w;
     ui_back(hud_w);
     char right[48] = "";
-    if (A.h) {
+    if (gen2_pilot_in(A.v.arena) && (A.v.screen != AS_PICK)) {   /* [Gen2] B3: your Gen 2 garage's credits */
+        char c[24];
+        num(gen2_garage_credits(), c, sizeof c);
+        SDL_snprintf(right, sizeof right, "GEN 2  %s C", c);
+    } else if (A.h) {
         char c[24];
         num(A.h->credits, c, sizeof c);
         SDL_snprintf(right, sizeof right, "COAM %s", c);
@@ -2322,8 +2473,8 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
     const int unranked = (A.v.arena == ACR_GEN1_ARENA_MOA && A.v.page == 1) || is_comm(A.v.arena);
     const int comm = is_comm(A.v.arena);
     if (!unranked || comm) txt(lx + 8, 54, "RANK", TXT_S, DIM);
-    txt(lx + 96, 54, "PILOT", TXT_S, DIM);
-    if (comm) txt(lx + 224, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
+    txt(lx + 96, 54, comm ? "AI PILOT" : "PILOT", TXT_S, DIM);   /* (every Community Arena entry is flown by AI) */
+    if (comm) txt(lx + 248, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
     txt_right(lx + lw - 8, 54, "CHALLENGE", TXT_S, DIM);
     for (int i = 0; i < LADDER_ROWS && A.v.ltop + i < count; ++i) {
         const int rank = rows[A.v.ltop + i];
@@ -2460,13 +2611,17 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     panel(x0, 110, lw, 190);
     {
         const char *pil = mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?");
-        const char *acn = mine ? A.h->ac_name : (f ? f->ac : "?");
+        const char *g2n_ = mine && gen2_pilot_in(A.v.arena) ? gen2_garage_ac_name() : NULL;   /* [Gen2] B3 */
+        const char *acn = mine ? (gen2_pilot_in(A.v.arena) ? (g2n_ ? g2n_ : "GEN 2 TEST AC") : A.h->ac_name) : (f ? f->ac : "?");
         const int fit = (int)((lw - 24) / TXT_L);
         const int cl = !mine && f && is_acr(A.v.arena) ? acr_class_of(A.v.arena, f->rank) : -1;
         /* a long name steps down a size rather than being cut (ACR leagues' names run long) */
         const float ps = (int)SDL_strlen(pil) > fit ? TXT_S : TXT_L, as = (int)SDL_strlen(acn) > fit ? TXT_S : TXT_L;
         if (cl < 0) {
-            txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
+            const int comm = !mine && is_comm(A.v.arena);
+            txt(x0 + 12, 110 + 30, comm ? "AI PILOT" : "PILOT", TXT_S, DIM);
+            if (comm)   /* ghost pilots (2026-12-16): whose habits fly it */
+                txt(x0 + 12, 110 + 162, comm_is_ghost(rank) ? "PLAYER'S AI GHOST" : "FLOWN BY HARD AI", TXT_S, 0xf2, 0xb3, 0x3d);
             SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ps), pil);
             txt(x0 + 12, 110 + 52 + (TXT_L - ps) * 0.5f, line, ps, HILITE);
             txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
@@ -2511,7 +2666,7 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     const float by = 308, bh = 116;   /* 4 lines (owner: shorter, 2026-11-29) */
     panel(x0, by, W, bh);
     const uint32_t em = mine ? 0
-                      : is_comm(A.v.arena) ? (rank >= 1 && rank <= A.comm.count ? emblem_texture(A.comm.e[rank - 1].b.emblem) : 0)
+                      : is_comm(A.v.arena) ? comm_emblem(rank)
                       : vs_emblem(A.import_dir, A.v.arena, acr_gen1_arena_holder(&A.s, A.v.arena, rank));
     const float es = 84, tx = em ? x0 + es + 28 : x0 + 16;
     if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 14, by + 16, es, es, 255, 255, 255, 255, ACR_HUD_ALPHA);
@@ -2636,6 +2791,7 @@ static void draw_result(float hud_w) {
             num((long)A.v.pay.money, c, sizeof c);
             SDL_snprintf(line, sizeof line, "PRIZE MONEY   %s C", c);
             acr_hud_text(x + 24, y + 110, line, WHITE);
+            if (A.v.pay_gen2) acr_hud_text(x + 24, y + 126, "PAID INTO YOUR GEN 2 GARAGE.", DIM);   /* [Gen2] B3 */
         }
         if (A.v.pay.prize_id >= 0) {
             acr_hud_text(x + 24, y + 138, "SPECIAL PARTS OBTAINED", GOOD);
@@ -2675,6 +2831,7 @@ static void draw_report(float hud_w, int elapsed_ms);
 
 void arena_draw(float hud_w, int elapsed_ms) {
     comm_sync_poll();
+    pic_poll();
     A.v.spin += (float)elapsed_ms * 0.0008f;
     switch (A.v.screen) {
     case AS_PICK: draw_pick(hud_w); partner_pin_draw(hud_w, A.v.pin, A.v.pin_on); message(hud_w, elapsed_ms); break;
@@ -2688,4 +2845,10 @@ void arena_draw(float hud_w, int elapsed_ms) {
         break;
     case AS_RESULT: draw_result(hud_w); break;
     }
+}
+
+int arena_league_place(int a, int *above) {
+    const int r = acr_gen1_arena_rank(&A.s, a);
+    if (above) *above = r > 1 ? acr_gen1_arena_holder(&A.s, a, r - 1) : 0;
+    return r;
 }

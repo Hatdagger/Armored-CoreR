@@ -84,10 +84,13 @@ enum {
 int acr_gen2_slot_cat(int slot);           /* the shop category a slot takes */
 const char *acr_gen2_slot_title(int slot); /* "HEAD" ... "L ARM WEAPON" */
 
+#define ACR_GEN2_EMBLEM_MAX 40   /* = EMBLEM_ID_MAX (src/platform/sdl3/emblem.h) */
 typedef struct acr_gen2_garage_ac {
     char name[24];
     uint16_t slot[ACR_GEN2_SLOTS];
     uint16_t options;           /* bit n = F 3750 + n */
+    char emblem[ACR_GEN2_EMBLEM_MAX];   /* the shoulder emblem, an emblem.h id ("g:N" AC2's own); "" none.
+                                           Kept with the AC, as AC2's AC DATA does */
 } acr_gen2_garage_ac;
 
 /* The test AC (ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM, EBT-GE, DOX-105,
@@ -182,6 +185,13 @@ int acr_gen2_can_fit(const acr_gen2_garage *g, int slot, uint16_t f);
 enum { ACR_GEN2_SHOP_OK = 0, ACR_GEN2_SHOP_NO_CREDITS, ACR_GEN2_SHOP_NONE_SPARE, ACR_GEN2_SHOP_UNKNOWN };
 int acr_gen2_buy(const acr_gen2_shop *s, acr_gen2_garage *g, uint16_t f);
 int acr_gen2_sell(const acr_gen2_shop *s, acr_gen2_garage *g, uint16_t f);
+
+/* [Gen2] B3: arena prize money paid in (AC2's pay, SLUS_200.14 0x253BD8:
+ * credits += prize, capped at 9,999,999; docs/research/gen2-arena.md). A
+ * balance below 0 (AC2 lets it go there) is paid down first. Returns what
+ * was actually added (less than `amount` at the cap; 0 for amount <= 0). */
+#define ACR_GEN2_CREDITS_MAX 9999999
+int32_t acr_gen2_garage_earn(acr_gen2_garage *g, int64_t amount);
 
 /* The save file (gen2-garage.toml in the save folder; never the Gen 1
  * saves). Writes into out (size bytes); the length, 0 if it didn't fit. */

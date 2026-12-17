@@ -331,6 +331,8 @@ static void test_garage_and_shop(void) {
     snprintf(g.stored[1].name, sizeof g.stored[1].name, "SPARE \"ONE\"");
     snprintf(g.ac.name, sizeof g.ac.name, "MY AC");
     g.ac.options = 0x24;
+    snprintf(g.ac.emblem, sizeof g.ac.emblem, "g:12");          /* [Gen2] AC2's preset emblem 12 */
+    snprintf(g.stored[1].emblem, sizeof g.stored[1].emblem, "u:user-003\"x");   /* a stray quote is dropped */
     g.credits = -1234;
     static char text[16384];
     const int n = acr_gen2_garage_write(&g, text, sizeof text);
@@ -342,13 +344,40 @@ static void test_garage_and_shop(void) {
     CHECK(acr_gen2_owned(&r, 3620) == 2 && acr_gen2_owned(&r, 3420) == 1 && r.own_count == g.own_count);
     CHECK(!r.stored_used[0] && r.stored_used[1] && r.stored[1].slot[ACR_GEN2_SLOT_CORE] == 3420);
     CHECK(!strcmp(r.stored[1].name, "SPARE  ONE "));
+    CHECK(!strcmp(r.ac.emblem, "g:12") && !strcmp(r.stored[1].emblem, "u:user-003x"));
+    CHECK(!r.stored[0].emblem[0]);
     CHECK(acr_gen2_garage_write(&g, text, 40) == 0);   /* too small */
     CHECK(!acr_gen2_garage_parse("credits = 5\n", &r) && r.credits == 5000 && !r.all_parts);   /* not a Gen 2 garage: a new one */
     CHECK(!acr_gen2_garage_parse(NULL, &r));
 }
 
+/* B3: AC2 ARENA prize money into the Gen 2 garage (AC2's pay, 0x253BD8). */
+static void test_earn(void) {
+    acr_gen2_garage g;
+    acr_gen2_garage_new(&g);
+    CHECK(g.credits == 5000);   /* AC2's new game */
+    g.credits = 0;
+    CHECK(acr_gen2_garage_earn(&g, 15000 * 100) == 1500000 && g.credits == 1500000);   /* rank 1's prize x 100 */
+    CHECK(acr_gen2_garage_earn(&g, 0) == 0 && acr_gen2_garage_earn(&g, -5) == 0 && g.credits == 1500000);
+    g.credits = -20000;   /* in debt (AC2 allows it): paid down first */
+    CHECK(acr_gen2_garage_earn(&g, 50000) == 50000 && g.credits == 30000);
+    g.credits = 9990000;  /* the cap */
+    CHECK(acr_gen2_garage_earn(&g, 600000) == 9999 && g.credits == ACR_GEN2_CREDITS_MAX);
+    CHECK(acr_gen2_garage_earn(&g, 1) == 0 && g.credits == ACR_GEN2_CREDITS_MAX);
+    g.credits = ACR_GEN2_CREDITS_MAX + 5;   /* (a hand-edited save) never taken down */
+    CHECK(acr_gen2_garage_earn(&g, 100) == 0 && g.credits == ACR_GEN2_CREDITS_MAX + 5);
+    CHECK(acr_gen2_garage_earn(&g, (int64_t)1 << 40) == 0);   /* no overflow */
+    /* the save keeps it */
+    g.credits = 1234500;
+    static char text[16384];
+    CHECK(acr_gen2_garage_write(&g, text, sizeof text) > 0);
+    acr_gen2_garage r;
+    CHECK(acr_gen2_garage_parse(text, &r) && r.credits == 1234500);
+}
+
 int main(void) {
     test_parse();
+    test_earn();
     test_default_fits();
     test_fitting();
     test_sortie_check();

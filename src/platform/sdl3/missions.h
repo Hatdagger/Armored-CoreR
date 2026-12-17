@@ -144,7 +144,7 @@ int missions_take_save(void);
 
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
-/* The record was changed from outside (the allegiance pick): main.c saves it (missions_take_save). */
+/* The record was changed from outside: main.c saves it (missions_take_save). */
 void missions_record_changed(void);
 /* How long the mission being booked took, in ms (0 unknown): before missions_fight_over, for its online result. */
 void missions_set_time(int ms);
@@ -166,5 +166,10 @@ int missions_take_home_now(void);
 int missions_music(void);
 int missions_take_home_open(void);
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
+
+/* RAVEN NEWS (raven_news.h): our own folder's missions (not the player's
+ * files), with whether the clients offer them now; returns how many. */
+struct raven_news_mission;
+int missions_news_list(struct raven_news_mission *out, int max);
 
 #endif

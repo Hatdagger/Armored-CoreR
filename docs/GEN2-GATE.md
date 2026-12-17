@@ -84,6 +84,14 @@ pilots) works behind this gate:
   built (ac.glb, gait.toml, build.toml, as GEN 2 TEST's) into `gen2/garage-ac/` in the game's own folder;
   `gen2_garage_active_dir()` gives it to GEN 2 TEST's pilot. Needs an AC2 import from this build or later (acr-import
   now writes `gen2/ac2/shop.toml` and `gen2/ac2/src/`, ~110 MB).
+- **AC2 ARENA as a Gen 2 pilot (2026-12-17, Phase B step B3):** in the AC2 ARENA you fly your GEN 2 GARAGE AC (the
+  test AC before the Gen 2 garage is first opened) whenever GEN 2 PILOT is anything but YOUR AC; YOUR AC keeps the
+  old cross-generation fight in your Gen 1 AC. Flown as GEN 2 TEST's pilot (AC2 buttons, R3 OVER BOOST, its own
+  weapons, AP, FCS, AC2 HUD) against each Raven on AC2's own arena AI. An AC that fails AC2's garage check can't
+  sortie (the arena says why); your Gen 1 build's checks don't count there. Prize money (x 100, first win only, AC2's
+  cap 9,999,999) goes into the Gen 2 garage's credits (`gen2_garage_pay`), not your Gen 1 credits, and the AC2
+  ladder's header shows them. The ladder standings stay in the arena save beside the other ladders. arena.c
+  `arena_set_gen2_pilot`, `GEN2_GARAGE_INDEX` (gen2_ac.h) marks fighter 0; main.c `GEN2_PILOT_ON()`.
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 
