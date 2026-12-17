@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
+
+**Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
+ACR Ranker already fights every shared AC against every other (docs/RANKINGS.md); players only saw the result if
+they opened the arena's RANK column.
+
+**Now.**
+- **Rankings mail.** When the game gets a list whose ranks differ from the ones it saw last (on start, a fetch in
+  the background at start and every 30 minutes, or opening ARENA > COMMUNITY), a notice goes in MAIL > COMMUNITY
+  ARENA: your own ACs first ("SALT IN BRUNO'S HOPE TOOK YOUR #3 SPOT. YOUR CHARLIE IS NOW #5", "CLIMBED FROM #5 TO
+  #2"), the top 3 (UP / DOWN / NEW), the biggest moves and new arrivals, and the ranker's latest fights ("DELTA BEAT
+  ALPHA 3-1"). The NEW MAIL pop-up only when one of your ACs moved; otherwise MAIL glows. The same ranks again
+  write nothing. The first time: one "RANKINGS ARE LIVE" notice.
+- **Which ACs are yours:** the code the relay answers a SUBMIT with, and at start `POST /v1/arena/mine` (body
+  `player=<id>`: the save's player id, sent in the body, never the address) answers this player's codes in the list.
+  Kept in `community-mine.txt`; the ranks last seen in `community-ranks-seen.txt` (save folder).
+- **Relay:** the ranks upload takes `BOUT CODE_A CODE_B WA WB D` lines (the fights of that run); it keeps the
+  newest 30 (a pair once) and `/v1/community` lists up to 12 as `#bout` lines after the `#rank` lines (older games
+  skip them). Deployed by the Relay deploy workflow on merge.
+- **ACR Ranker:** sends this run's fights with the ranks, and when left open it runs again every 30 minutes
+  ("LEFT OPEN: NEXT RUN IN 29:12"), so new entries get ranked and the mail goes out without anyone pressing A.
+- Code: `src/gen1/acr_gen1_rank_news.{h,c}` (the notice, the snapshot, your codes; tests in
+  `tests/test_gen1_community.c`), `arena.c` (`arena_comm_online` / `arena_comm_idle` / `arena_comm_mine_add`),
+  `mail.c` (`mail_community_news`, saved as `cnews` records that older games skip), `ranker.c`, `relay/worker.js`.
+
+**Way back.** Revert this change. Older games and an older relay ignore what the other side adds (`#bout` lines,
+`BOUT` lines, `cnews` records); the two new files in the save folder can be deleted.
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue

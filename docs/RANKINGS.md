@@ -31,6 +31,22 @@ record (won-lost-drawn). The ranks come with the list the game fetches on openin
 `#ranked <time>` and `#rank CODE RANK WINS LOSSES DRAWS` lines first, which older builds of the game skip as comments.
 A build taken down leaves the list and so has no rank line; its fights stay out of the next standings.
 
+## Live rankings (2026-12-16)
+
+- **The ranker left open runs again every 30 minutes** (fetch, fight the new pairs, send). With each upload it
+  sends the fights of that run as `BOUT CODE_A CODE_B WINS_A WINS_B DRAWS` lines; the relay keeps the newest 30 (a
+  pair once, its newest fight) and lists up to 12 in `/v1/community` as `#bout` lines after the `#rank` lines.
+- **The game** fetches the list in the background at start and every 30 minutes while open (plus on opening the
+  arena, as before). When its ranks differ from the ones this PC saw last (`community-ranks-seen.txt`), a notice
+  goes in MAIL > COMMUNITY ARENA (`acr_gen1_rank_news.c`): your ACs first ("X IN Y TOOK YOUR #3 SPOT", climbed,
+  first rank, holds), the top 3, the biggest moves and new arrivals, the latest bouts. NEW MAIL pops up only when one
+  of your ACs moved. The same ranks sent again write nothing.
+- **Your ACs:** the code the relay gives a SUBMIT, and `POST /v1/arena/mine` (`player=<id>` in the body) at start:
+  that player's codes in the list (their AI pilot entry; older shared builds if they have none).
+  Kept in `community-mine.txt`.
+- Headless check (2026-12-16): a list with ranks via `ACR_COMMUNITY_FILE`, a seeded `community-ranks-seen.txt` and
+  `community-mine.txt` in `ACR_PREF_DIR`; the log says `mail: Community Arena rankings notice "..."`.
+
 ## The rules
 
 - **Green Silo** (stage 27), not mirrored, whatever SETTINGS says. **AI pilot entries** (owner, 2026-12-06): a pair
