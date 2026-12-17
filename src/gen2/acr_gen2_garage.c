@@ -144,6 +144,35 @@ int acr_gen2_weapon_arms(const acr_gen2_shop_part *arms) {
 int acr_gen2_two_slot(const acr_gen2_shop_part *back) {
     return back && back->cat == ACR_GEN2_CAT_BACK && (back->w[7] & 0xFF) == 1;
 }
+/* A float stored in two record words (low, high). */
+static float word_float(const acr_gen2_shop_part *p, int i) {
+    const uint32_t u = (uint32_t)p->w[i] | (uint32_t)p->w[i + 1] << 16;
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return f == f && f > 0.0f && f < 100000.0f ? f : 0.0f;
+}
+
+int acr_gen2_radar(const acr_gen2_shop_part *head, const acr_gen2_shop_part *back_l, const acr_gen2_shop_part *back_r,
+                   float *range, int *scan) {
+    float r = 0.0f;
+    int sc = 0;
+    if (head && head->cat == ACR_GEN2_CAT_HEAD && (head->w[14] & 0x100)) {
+        r = word_float(head, 15);
+        sc = head->w[19];
+    }
+    const acr_gen2_shop_part *bk[2] = { back_l, back_r };
+    for (int i = 0; i < 2; ++i) {
+        const acr_gen2_shop_part *b = bk[i];
+        if (!b || b->cat != ACR_GEN2_CAT_BACK || strcmp(b->type, "RADAR") != 0) continue;
+        const float br = word_float(b, 15);
+        if (br > r) { r = br; sc = ACR_GEN2_BACK_RADAR_SCAN; }
+    }
+    if (r <= 0.0f) { r = 0.0f; sc = 0; }
+    else if (sc <= 0) sc = ACR_GEN2_BACK_RADAR_SCAN;
+    if (range) *range = r;
+    if (scan) *scan = sc;
+    return r > 0.0f;
+}
 int acr_gen2_option_slots(const acr_gen2_shop_part *opt) { return opt && opt->cat == ACR_GEN2_CAT_OPTION ? opt->w[7] : 0; }
 int acr_gen2_core_slots(const acr_gen2_shop_part *core) { return core && core->cat == ACR_GEN2_CAT_CORE ? core->w[13] & 0xFF : 0; }
 

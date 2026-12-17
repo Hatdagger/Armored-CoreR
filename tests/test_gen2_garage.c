@@ -381,6 +381,28 @@ static void test_garage_and_shop(void) {
     CHECK(!acr_gen2_garage_parse(NULL, &r));
 }
 
+/* The radar a build carries (AC2 records: EHD-NIGHTEYE's radar, ZHD-GE/OHR has
+ * none, the ZRS-554/BW back radar reaches further). */
+static void test_radar(void) {
+    static acr_gen2_shop rs;
+    const char *text =
+        "[[part]]\nf = 3400\ncat = \"head\"\nname = \"ZHD-GE/OHR\"\nprice = 25700\n"
+        "w = [114, 350, 0, 0, 16672, 0, 0, 745, 155, 145, 22, 1200, 240, 512, 1026, 0, 0, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n"
+        "[[part]]\nf = 3402\ncat = \"head\"\nname = \"EHD-NIGHTEYE\"\nprice = 49700\n"
+        "w = [197, 680, 0, 0, 16672, 0, 0, 840, 177, 155, 80, 1020, 396, 770, 1281, 0, 17302, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n"
+        "[[part]]\nf = 3640\ncat = \"back\"\nname = \"ZRS-554/BW\"\ntype = \"RADAR\"\nprice = 12100\n"
+        "w = [188, 199, 0, 0, 16752, 0, 0, 256, 35, 0, 0, 0, 0, 0, 0, 0, 17387, 0, 17302, 1, 1, 262, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n";
+    CHECK(acr_gen2_shop_parse(text, &rs) == 3);
+    float r = -1.0f;
+    int sc = -1;
+    CHECK(!acr_gen2_radar(acr_gen2_shop_find(&rs, 3400), NULL, NULL, &r, &sc) && r == 0.0f && sc == 0);
+    CHECK(acr_gen2_radar(acr_gen2_shop_find(&rs, 3402), NULL, NULL, &r, &sc) && r == 300.0f && sc == 80);
+    CHECK(acr_gen2_radar(acr_gen2_shop_find(&rs, 3400), NULL, acr_gen2_shop_find(&rs, 3640), &r, &sc) && r == 470.0f &&
+          sc == ACR_GEN2_BACK_RADAR_SCAN);
+    CHECK(acr_gen2_radar(acr_gen2_shop_find(&rs, 3402), acr_gen2_shop_find(&rs, 3640), NULL, &r, &sc) && r == 470.0f);
+    CHECK(!acr_gen2_radar(NULL, NULL, NULL, NULL, NULL));
+}
+
 /* B3: AC2 ARENA prize money into the Gen 2 garage (AC2's pay, 0x253BD8). */
 static void test_earn(void) {
     acr_gen2_garage g;
@@ -415,6 +437,7 @@ int main(void) {
     test_options();
     test_new_game();
     test_garage_and_shop();
+    test_radar();
     if (fails) { printf("%d failed\n", fails); return 1; }
     printf("gen2 garage: all passed\n");
     return 0;

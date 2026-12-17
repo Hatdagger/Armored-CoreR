@@ -23,6 +23,8 @@ Needs numpy and Pillow, plus matplotlib for `render.py`. `weapons.py` also needs
 | `emu_compile.py SLUS_200.14 P.json` | Runs the game's own AC compile code in a MIPS emulator (needs `unicorn`) on real part records and checks `movement.py` against it bit for bit |
 | `emu_move.py SLUS_200.14 HARNESS` | Random cases through the game's own turn / brake / speed-limit / fall / rise / direction / energy routines (emulated) and the C port's (`emu_move_harness.c`), compared bit for bit |
 | `emu_ai.py SLUS_200.14 HARNESS` | Random cases through the arena AI's routines in the game (emulated) and in `src/gen2/acr_gen2_ai.c` (`emu_ai_harness.c`): score shapes, heading, 8-way move, behaviour scores and inits, a weapon's AI set-up, button timers, turning and aiming |
+| `hud_emu.py SLUS_200.14 [--maker N] [--els 0,1] [u0+4=4000 ...] / --table` | Runs the battle HUD's 34 piece draw routines (table 0x3C2AA0) in a MIPS emulator (needs `unicorn`) and logs every sprite, quad, texture and blend they send; `--table` prints `battle_hud_gen2.c`'s table of fixed pictures. Notes: `docs/research/gen2-hud.md` |
+| `hud_sight.py SLUS_200.14 [--table]` | Reads AC2's lock-on marker tables (0x3C9710 groups, 0x3C9760 missile boxes, 0x3C9B20 digits); `--table` prints `battle_hud_gen2.c`'s `k_mk` tables. Notes: `docs/research/gen2-hud.md` |
 | `catalogue.py F_FOLDER OUT.json` | Reads every JOIN package from one stitched stream (needed for Another Age, whose file IDs drift) |
 | `fx_view.py FX_FOLDER ID... [--front]` | Draws AC2 effects (acr-import's `gen2/ac2/fx`) over their life, with an AC-tall bar for scale. Notes: `docs/research/gen2-effects.md` |
 | `cls.py`, `fp.py`, `scan.py`, `hd.py` | First-pass fingerprinting and a hex dump |

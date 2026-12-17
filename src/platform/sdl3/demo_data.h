@@ -27,6 +27,7 @@ typedef struct demo_ac {
     acr_gen1_weapon weapon[ACR_GEN1_MAX_WEAPONS];
     int weapons;
     char weapon_type[ACR_GEN1_MAX_WEAPONS][24];   /* the HUD's name for it: RIFLE, SMALL MISSILE, ... */
+    uint8_t weapon_slot[ACR_GEN1_MAX_WEAPONS];   /* [Gen2] where it sits, for AC2's HUD: 0 arm, 1 back left, 2 back right */
     fx_look look[ACR_GEN1_MAX_WEAPONS];           /* how its shots are drawn (presentation only) */
     /* [Gen2] an AC2 weapon's lock class, most locks and lock time (its part's [gen2]
      * lines; lock_class -1 = a Gen 1 weapon). A Gen 2 opponent's FCS uses them. */
