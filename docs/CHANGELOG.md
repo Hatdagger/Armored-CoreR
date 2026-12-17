@@ -10,6 +10,19 @@ Changes big enough to need a way back. Newest first.
 meshes, after or unplaced among the stage's objects) and writes them as `unit-K.obj` / `.mtl` beside `visual.obj`,
 with their textures. Map 125 gives Strung's AC and its two MTs, 137 and 108 one MT each. Arena stages are unchanged
 (no such models). The game does not use them yet. Notes: docs/research/gen2-stages.md.
+## 2026-12-17: [Gen 2] Armored Core 2's own fight sounds and computer voice
+
+**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 10: AC2's sound effects and voice lines from the disc).
+
+**Now.** acr-import exports AC2's battle sound bank, its sound-code table, each weapon's shot sound and the English
+computer voice (gen2/ac2/sfx, gen2/ac2/voice). In `ACR_GEN2` builds AC2 ACs play AC2's sounds (booster, overboost,
+blade, landings, footsteps, shield, shots, missile loops, destruction, the AC2 FCS's lock beeps) and, when you fly
+one, its computer speaks the start and end lines and the temperature warning. Gen 1 ACs and Gen 1 builds are
+unchanged. docs/research/gen2-sound.md.
+
+**Way back.** Revert the PR (acr_sfx_ac2.{h,c}, the Gen 2 section of sfx.c, the `gen2` fields of `sfx_listen`).
+Without a re-import the files are missing and AC2 ACs simply keep Gen 1's sounds.
+
 ## 2026-12-17: [Gen2] AC2's own stage names
 
 **Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to the AC2 arena
@@ -849,6 +862,17 @@ test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
 **Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
 garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+## 2026-12-17: [Gen2] AC2 extension pods on their real mounts, booster flame
+
+**Why.** Gen 2 project, follow-up to the extension parts: the pods sat at a guessed spot.
+
+**Now.** acr-import puts the pods on the arms' extension markers (ids 4 and 6, SLUS_200.14 0x13E3D8), as AC2 does;
+marker ids are read from the model (`acr_ac2_tri.marker_id`). The extension boosters show a flame out of the pods.
+The pods' open motion was checked: one-frame poses on the disc, so opening stays instant. Needs RE-IMPORT DISC for
+AC2. Details: docs/research/gen2-extensions.md.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`).
+
 ## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
 
 **Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.

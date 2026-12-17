@@ -465,7 +465,7 @@ typedef struct acr_gen1_fighter {
 #define ACR_GEN2_EXT_KIND_GUARD    4   /* ACR_GEN2_EXT_GUARD */
 #define ACR_GEN2_AC_MID_M    5.1    /* an AC2 AC's middle over its feet (unit +0xC30 x 0.5, the test AC) */
 #define ACR_GEN2_POD_UP_M    9.0    /* the extension pods: shoulder height */
-#define ACR_GEN2_POD_SIDE_M  2.0    /* and out to each side */
+#define ACR_GEN2_POD_SIDE_M 2.9   /* the arms' extension markers 4 / 6, about 2.6-4.3 m out (acr-import) */
 
 typedef struct acr_gen1_shot {
     uint8_t  active, owner, weapon;            /* owner: a fighter, or ACR_GEN1_UNIT(u) */

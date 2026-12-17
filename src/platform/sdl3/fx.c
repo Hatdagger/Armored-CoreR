@@ -455,6 +455,10 @@ static int g_ap_ok;
 static fx_rig g_rig[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_rig_ok[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_boosting[ACR_GEN1_MAX_FIGHTERS];
+static uint8_t g_ext_flame[ACR_GEN1_MAX_FIGHTERS];   /* [Gen2] fx_set_ext_flame */
+void fx_set_ext_flame(int fighter, int kind) {
+    if (fighter >= 0 && fighter < ACR_GEN1_MAX_FIGHTERS) g_ext_flame[fighter] = (uint8_t)kind;
+}
 /* HEAT HAZE: how hot the air behind each AC's booster is (0..1): up over
  * 0.15 s as it lights, down over 0.5 s once it stops. */
 static float g_heat[ACR_GEN1_MAX_FIGHTERS];
@@ -3242,6 +3246,28 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
             whiter(c, 0.75f, w);
             streak(tail, p, 30.0f, eye, SH_SHOTS, k_plume, c[0], c[1], c[2], 230);
             streak(tail2, p, 16.0f, eye, SH_SHOTS, k_plume, w[0], w[1], w[2], 255);
+        }
+    }
+    /* [Gen2] an AC2 extension booster: a plume out of each shoulder pod */
+    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+        if (!g_ext_flame[k] || b->f[k].ap <= 0) continue;
+        const acr_gen1_ac *ac = &b->f[k].ac;
+        const float yaw = (float)ac->syaw * (6.2831853f / 4096.0f), fx = sinf(yaw), fz = cosf(yaw);
+        const float rx = cosf(yaw), rz = -sinf(yaw);
+        const float x = (float)ac->sx / 64.0f, y = -(float)ac->sy / 64.0f, z = (float)ac->sz / 64.0f;
+        const float side = 2.9f * 20.875f, up = 9.0f * 20.875f;
+        const float fl = 0.8f + 0.2f * sinf(g_now_ms * 0.13f + k * 2.3f) + 0.08f * (rnd() - 0.5f);
+        float d[3] = { fx, 0.15f, fz };   /* the back booster blows forward */
+        if (g_ext_flame[k] == 2) { d[0] = 0.0f; d[1] = 1.0f; d[2] = 0.0f; }   /* the dive booster up */
+        norm(d);
+        for (int n = 0; n < 2; ++n) {
+            const float sg = n ? 1.0f : -1.0f;
+            const float p[3] = { x + rx * side * sg, y + up, z + rz * side * sg };
+            const float len = 52.0f * fl, core = 24.0f * fl;
+            const float tail[3] = { p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len };
+            const float tail2[3] = { p[0] + d[0] * core, p[1] + d[1] * core, p[2] + d[2] * core };
+            streak(tail, p, 24.0f, eye, SH_SHOTS, k_plume, 255, 165, 80, 230);
+            streak(tail2, p, 12.0f, eye, SH_SHOTS, k_plume, 255, 235, 200, 255);
         }
     }
     flush(SH_SHOTS, B_ADD);

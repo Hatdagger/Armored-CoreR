@@ -10238,6 +10238,13 @@ int main(int argc, char **argv) {
                 if (g_gen2_link_live) acr_gen2_ext_from_battle(&battle.f[1], &g_gen2_link);
                 for (int k_ = 0; k_ < 2; ++k_)
                     if (g_g2p[k_].live && !(k_ == 1 && g_gen2_link_live)) acr_gen2_ext_from_battle(&battle.f[k_], &g_g2p[k_].link);
+                /* [Gen2] an extension booster's flame (fx.h) */
+                fx_set_ext_flame(1, g_gen2_link_live && g_gen2_link.ac.ext_flame
+                                        ? (g_gen2_link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1)
+                                    : g_g2p[1].live && g_g2p[1].link.ac.ext_flame
+                                        ? (g_g2p[1].link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1) : 0);
+                fx_set_ext_flame(0, g_g2p[0].live && g_g2p[0].link.ac.ext_flame
+                                        ? (g_g2p[0].link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1) : 0);
                 if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
                     g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
                     if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
@@ -10730,6 +10737,30 @@ int main(int argc, char **argv) {
             sl.view2 = !(g_split_flip && two_players);   /* player 2's AC */
             sl.beeps2 = g_warn_beeps2;
             g_warn_beeps2 = 0;
+            /* [Gen2] AC2's own sounds for AC2 ACs (sfx.c "Gen 2"): their
+             * movement states from the links, and the AC2 computer's voice
+             * (the pilot's head part picks it) when you fly one. */
+            sl.gen2_voice = -1;
+#if ACR_GEN2
+            if (g_gen2_link_live && nf > 1) {
+                sl.gen2[1].on = 1;
+                sl.gen2[1].state = g_gen2_link.ac.state;
+                sl.gen2[1].ob_charge = (int16_t)SDL_min(g_gen2_link.ac.ob_charge, 30000);
+                sl.gen2[1].shield_up = g_gen2_link.ac.shield_up;
+            }
+            for (int k_ = 0; k_ < 2 && k_ < nf; ++k_) {   /* the pilots (B4: either player) */
+                const gen2_pilot_s *gp_ = &g_g2p[k_];
+                if (!gp_->live) continue;
+                sl.gen2[k_].on = 1;
+                sl.gen2[k_].state = gp_->link.ac.state;
+                sl.gen2[k_].ob_charge = (int16_t)SDL_min(gp_->link.ac.ob_charge, 30000);
+                sl.gen2[k_].shield_up = gp_->link.ac.shield_up;
+            }
+            /* the voice: the listening player's own AC's computer (player 1's on a shared screen) */
+            if (ear >= 0 && ear < 2 && g_g2p[ear].on)
+                sl.gen2_voice = g_g2p[ear].file_ok ? acr_gen2_acfile_voice(&g_g2p[ear].file) : 2;
+            sl.gen2_test_mode = g_gen2_menu && !g_gen2_arena;
+#endif
             sfx_p2_output(sl.split && g_split_out.sound_pick >= SPLIT_SOUND_DEVICE ? g_audio_id[g_split_out.sound_pick - SPLIT_SOUND_DEVICE] : 0);
             if (!g_paused) sfx_update(&battle, &sl, SDL_GetTicksNS());
         }
