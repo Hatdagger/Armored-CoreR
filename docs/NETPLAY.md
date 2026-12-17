@@ -119,6 +119,19 @@ The round is the usual two minutes: a team loses when all its ACs are down
 - **On screen**: your teammate's name over their AC; on the radar your
   target is red, other enemies orange, your teammate light blue.
 
+### Gen 2 ACs (Gen 2 builds only)
+
+Added 2026-12-17 (Phase B step B5). In the ACR Gen 2 test app, a player whose GEN 2 GARAGE > AC DATA > VERSUS AC
+says GEN 2 flies that Armored Core 2 AC in an online VERSUS, as in split screen: AC2 movement and weapons, the AC2
+HUD, **R3 = OVER BOOST** (L3 with DUAL ANALOG; F12 on a keyboard). The other player may fly Gen 1 or Gen 2.
+
+- Both PCs need the same Armored Core 2 import as well as the same Master of Arena one. Each PC builds the other
+  player's AC from its parts and checks it against theirs; if they differ: "THE TWO PCS BUILD DIFFERENT GEN 2 ACS".
+- AC2's VS stages (AC2 VS ARENA 1-8, AC2 VS MAP 1-6) are in the online stage list when imported.
+- How: the AC2 bodies live inside the match (`rules.ext`, `src/gen2/acr_gen2_vs.h`), so rollback saves and replays
+  them and the desync check covers them (each fighter's MOVEMENT section). The AC2 maths are floats built without
+  fused multiply-adds, so different CPUs agree. Gen 2 builds speak link protocol 9 and never link with older ones.
+
 ## How it works
 
 - `src/gen1/acr_gen1_match.{h,c}`: the fight plus the round around it
