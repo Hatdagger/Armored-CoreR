@@ -13,6 +13,11 @@
 
 #include "../../model/acr_png.h"
 #include "../../render/acr_render.h"
+#include "fx_gen2.h"   /* [Gen2] AC2's own weapon effects for Gen 2 ACs */
+
+#ifndef ACR_GEN2
+#define ACR_GEN2 0   /* release gate (CMake ACR_GEN2) */
+#endif
 
 /* ---- the pictures: fx-NN.png, NN their place in RTIM 61 ---- */
 
@@ -297,6 +302,9 @@ int fx_load(const char *import_dir) {
     if (!g_atlas_ok) atlas_load(import_dir);
     if (!g_dome_tris) dome_load(import_dir);
     shots_load(import_dir);
+#if ACR_GEN2
+    fx_gen2_load(import_dir);   /* [Gen2] AC2's effects, when AC2 is imported */
+#endif
     return found;
 }
 
@@ -340,7 +348,16 @@ static struct {
     uint8_t wave_rec;          /* its C record (6: MOONLIGHT, sparks and a smoke trail) */
     uint32_t serial;           /* the shot's serial when last seen */
     int16_t ribbon;            /* its last exhaust segment (-1: none) */
+    uint8_t g2;                /* [Gen2] a Gen 2 AC's shot: drawn with AC2's effects (fx_gen2.c) */
+    uint8_t g2m;               /* [Gen2] a Gen 2 AC's missile: AC2's own body (its shot record's model),
+                                * Gen 1's exhaust and blast kept (AC2's not traced yet) */
+    fx_gen2_weapon g2w;
 } g_seen[ACR_GEN1_MAX_SHOTS];
+
+/* [Gen2] Whether shot slot k is drawn by fx_gen2.c instead of the Gen 1 looks. */
+static int g2_shot(int k) { return ACR_GEN2 && g_seen[k].on && g_seen[k].g2; }
+/* [Gen2] Whether shot slot k is a missile whose body fx_gen2.c draws. */
+static int g2_missile(int k) { return ACR_GEN2 && g_seen[k].on && g_seen[k].g2m; }
 static int g_seen_primed;      /* serials learnt since fx_reset */
 
 /* Missiles' exhaust ribbon (MoA missile update 0x8008907C -> 0x80088E4C ->
@@ -442,6 +459,10 @@ static int g_ap_ok;
 static fx_rig g_rig[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_rig_ok[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_boosting[ACR_GEN1_MAX_FIGHTERS];
+static uint8_t g_ext_flame[ACR_GEN1_MAX_FIGHTERS];   /* [Gen2] fx_set_ext_flame */
+void fx_set_ext_flame(int fighter, int kind) {
+    if (fighter >= 0 && fighter < ACR_GEN1_MAX_FIGHTERS) g_ext_flame[fighter] = (uint8_t)kind;
+}
 /* HEAT HAZE: how hot the air behind each AC's booster is (0..1): up over
  * 0.15 s as it lights, down over 0.5 s once it stops. */
 static float g_heat[ACR_GEN1_MAX_FIGHTERS];
@@ -515,6 +536,7 @@ void fx_set_rig(int fighter, const fx_rig *rig) {
 
 static struct { int lit, out, have, at; float lat; } g_slash[ACR_GEN1_MAX_FIGHTERS];
 
+static void more_reset(void);
 void fx_reset(void) {
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) { g_slash[k].lit = g_slash[k].out = -1; g_slash[k].have = 0; }
     memset(g_part, 0, sizeof g_part);
@@ -533,9 +555,212 @@ void fx_reset(void) {
     memset(g_seen, 0, sizeof g_seen);
     g_seen_primed = 0;
     domes_reset();
+#if ACR_GEN2
+    fx_gen2_reset();
+#endif
     memset(g_ghost, 0, sizeof g_ghost);
     memset(g_unit_down, 0, sizeof g_unit_down);
     g_ap_ok = 0;
+    more_reset();
+}
+
+/* ---- MORE EFFECTS (2026-12-17; docs/GRAPHICS.md "MORE FIGHT EFFECTS") ----
+ * Owner: "give users more eye candy all around ... make looking at things
+ * feel interesting". Not on the disc: our own, on with GRAPHICS > VISUALS
+ * (UPGRADED), all off with ORIGINAL. Looks only, like everything here.
+ *  - embers thrown out of every fireball, arcing and falling;
+ *  - sparks bouncing back off an AC or a wall where a solid round lands
+ *    (blue motes for energy), and a puff of grit off the wall;
+ *  - a wisp of gun smoke at the barrel of solid-round weapons;
+ *  - an AC's end: a shock ring racing out over the ground, its plating
+ *    thrown clear, dust kicked up, then the wreck burns (flames, black
+ *    smoke, embers) for a while and smoulders after;
+ *  - a destroyed mission unit throws grey wreckage and leaves dark smoke.
+ * Scorch marks and shell casings stay out (owner skipped both, 2026-12-07). */
+static int g_more;
+void fx_set_more(int on) { g_more = on; }
+
+static void chips_sized(int target, const float p[3], uint32_t word, float scale);
+static void landing_fx(const float feet[3], float hard, int water, float surface);
+static int in_water(const acr_gen1_battle *b, int k, float *surface);
+
+/* A glowing speck thrown from p: `out` sideways and `up` upward (units a
+ * ms, each scattered), falling back; `delay` ms before it shows. */
+static void ember(const float p[3], float out, float up, float size, float life, float delay,
+                  uint8_t r, uint8_t g, uint8_t b) {
+    const float a = rnd() * 6.283f, sp = out * (0.25f + rnd() * 0.75f);
+    part *e = spawn(SH_GLOW, 1, B_ADD, p, life * (0.6f + rnd() * 0.6f), size, size * 0.3f, r, g, b, 255);
+    e->v[0] = cosf(a) * sp; e->v[1] = up * (0.3f + rnd() * 0.9f); e->v[2] = sinf(a) * sp;
+    e->grav = 0.0014f;
+    e->age = -delay;
+}
+static void embers(const float p[3], int n, float scale, float delay) {
+    for (int i = 0; i < n; ++i)
+        ember(p, 0.30f * scale, 0.55f * scale, (14.0f + rnd() * 10.0f) * (0.7f + 0.3f * scale), 900.0f, delay,
+              255, (uint8_t)(150 + rnd() * 70), (uint8_t)(50 + rnd() * 40));
+}
+
+/* Where a round lands (an AC or a wall): what flies back off it. `dir`
+ * the way the shot flew (may be zero). */
+static void more_hit(const float p[3], const float dir[3], int energy, int blast, int wall) {
+    if (!g_more) return;
+    if (blast) { embers(p, 4, 1.0f, 0); return; }
+    const int n = energy ? 3 : (wall ? 4 : 5);
+    for (int i = 0; i < n; ++i) {
+        part *e = spawn(SH_GLOW, 1, B_ADD, p, energy ? 320.0f + rnd() * 200.0f : 260.0f + rnd() * 260.0f,
+                        energy ? 16.0f : 11.0f, energy ? 3.0f : 4.0f,
+                        energy ? 150 : 255, energy ? 205 : (uint8_t)(205 + rnd() * 40), energy ? 255 : (uint8_t)(120 + rnd() * 60), 255);
+        const float a = rnd() * 6.283f, sp = 0.10f + rnd() * 0.22f;
+        e->v[0] = cosf(a) * sp - dir[0] * 0.18f;
+        e->v[1] = (energy ? 0.05f : 0.12f) + rnd() * 0.25f - dir[1] * 0.10f;
+        e->v[2] = sinf(a) * sp - dir[2] * 0.18f;
+        e->grav = energy ? 0.0003f : 0.0016f;
+    }
+    if (wall && !energy) {   /* grit knocked off the wall */
+        const float v[3] = { -dir[0] * 0.05f, 0.02f, -dir[2] * 0.05f };
+        part *d = spawn(SH_PUFF, 1, B_SEMI, p, 520, 18, 85, 150, 144, 132, 120);
+        d->spin = rnd() * 6.283f; d->rise = 0.02f;
+        memcpy(d->v, v, sizeof d->v);
+    }
+}
+
+/* Shock rings: flat on the ground, racing outward and fading. */
+#define FX_RINGS 8
+static struct { uint8_t on; float p[3], age, life, r0, r1; uint8_t rgb[3]; } g_ring[FX_RINGS];
+static void ring_add(const float p[3], float r0, float r1, float life, uint8_t r, uint8_t g, uint8_t b) {
+    int i = 0;
+    for (int t = 0; t < FX_RINGS; ++t) {
+        if (!g_ring[t].on) { i = t; break; }
+        if (g_ring[t].age / g_ring[t].life > g_ring[i].age / g_ring[i].life) i = t;   /* full: the most faded goes */
+    }
+    g_ring[i].on = 1;
+    memcpy(g_ring[i].p, p, sizeof g_ring[i].p);
+    g_ring[i].age = 0; g_ring[i].life = life; g_ring[i].r0 = r0; g_ring[i].r1 = r1;
+    g_ring[i].rgb[0] = r; g_ring[i].rgb[1] = g; g_ring[i].rgb[2] = b;
+}
+static uint32_t ring_tex(void) {
+    static uint32_t tex;
+    if (tex) return tex;
+    enum { N = 64 };
+    static uint8_t px[N * N * 4];
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            const float dx = (x + 0.5f - N * 0.5f) / (N * 0.5f), dy = (y + 0.5f - N * 0.5f) / (N * 0.5f);
+            const float d = sqrtf(dx * dx + dy * dy);
+            /* a bright rim at 0.86 of the radius, a soft glow inside it */
+            float rim = 1.0f - fabsf(d - 0.86f) / 0.12f;
+            rim = rim < 0 ? 0 : rim * rim;
+            float in = d < 0.86f ? d / 0.86f : 0.0f;
+            in = in * in * 0.22f;
+            float a = rim + in;
+            if (a > 1) a = 1;
+            uint8_t *o = &px[(y * N + x) * 4];
+            o[0] = o[1] = o[2] = 255; o[3] = (uint8_t)(255.0f * a);
+        }
+    tex = acr_render_texture(px, N, N, 0);
+    return tex;
+}
+
+/* Burning wrecks: ms since each AC went down (< 0: standing). */
+#define PYRE_BURN_MS 16000.0f
+static float g_pyre_ms[ACR_GEN1_MAX_FIGHTERS];
+static float g_pyre_fire[ACR_GEN1_MAX_FIGHTERS], g_pyre_smoke[ACR_GEN1_MAX_FIGHTERS], g_pyre_ember[ACR_GEN1_MAX_FIGHTERS];
+static unsigned g_down_smoke;
+/* One wreck's fire for this frame; `wrecks` how many are burning (the
+ * more, the thinner each one's smoke: a 30-AC battle stays in budget). */
+static void pyre(int k, const float feet[3], float dt, int wrecks) {
+    g_pyre_ms[k] += dt;
+    const float t = g_pyre_ms[k];
+    if (t < 900.0f) return;                           /* the blasts first */
+    const float thin = wrecks > 3 ? (float)wrecks / 3.0f : 1.0f;
+    const int burning = t < PYRE_BURN_MS;
+    const float left = burning ? 1.0f - t / PYRE_BURN_MS : 0.0f;   /* 1 .. 0 as it burns down */
+    if (burning) {
+        g_pyre_fire[k] += dt;
+        const float every = 420.0f * thin;
+        while (g_pyre_fire[k] >= every) {
+            g_pyre_fire[k] -= every;
+            const float low[3] = { feet[0] + (rnd() - 0.5f) * 110, feet[1], feet[2] + (rnd() - 0.5f) * 110 };
+            part *f = spawn(SH_FIRE, 4, B_ADD, low, 950, 120 + 90 * left, 90 + 50 * left, 255, 255, 255, 255);
+            f->loop_ms = 70; f->ground = 1;
+            if (rnd() < 0.6f) {                       /* and one licking out of the body */
+                const float q[3] = { feet[0] + (rnd() - 0.5f) * 60, feet[1] + 70 + rnd() * 90, feet[2] + (rnd() - 0.5f) * 60 };
+                part *h = spawn(SH_FIRE, 4, B_ADD, q, 700, 70 + 50 * left, 50, 255, 255, 255, 230);
+                h->loop_ms = 60; h->ground = 1; h->rise = 0.03f;
+            }
+        }
+        g_pyre_ember[k] += dt;
+        const float eevery = (260.0f + 500.0f * (1.0f - left)) * thin;
+        while (g_pyre_ember[k] >= eevery) {
+            g_pyre_ember[k] -= eevery;
+            const float q[3] = { feet[0] + (rnd() - 0.5f) * 70, feet[1] + 60 + rnd() * 110, feet[2] + (rnd() - 0.5f) * 70 };
+            ember(q, 0.10f, 0.50f, 12.0f + rnd() * 8.0f, 1300.0f, 0, 255, (uint8_t)(150 + rnd() * 70), 60);
+        }
+    }
+    if (!burning && ((g_down_smoke >> k) & 1u)) return;   /* a downed squad AC already smoulders (damage_smoke) */
+    g_pyre_smoke[k] += dt;
+    const float every = (burning ? 130.0f + 90.0f * (1.0f - left) : 380.0f) * thin;
+    while (g_pyre_smoke[k] >= every) {
+        g_pyre_smoke[k] -= every;
+        const float q[3] = { feet[0] + (rnd() - 0.5f) * 60, feet[1] + 120 + rnd() * 80, feet[2] + (rnd() - 0.5f) * 60 };
+        const uint8_t grey = (uint8_t)(burning ? 28 + 18 * (1.0f - left) : 70);
+        part *m = spawn(SH_PUFF, 1, B_SEMI, q, burning ? 2600 : 1900, 60, burning ? 260 + 60 * left : 170, grey, (uint8_t)(grey - 3),
+                        (uint8_t)(grey - 6), (uint8_t)(burning ? 215 : 130));
+        m->spin = rnd() * 6.283f; m->rise = burning ? 0.12f : 0.07f;
+        m->v[0] = 0.012f; m->v[2] = 0.006f;           /* a little wind: the column leans */
+    }
+}
+
+static void more_reset(void) {
+    memset(g_ring, 0, sizeof g_ring);
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) g_pyre_ms[k] = -1.0f;
+    memset(g_pyre_fire, 0, sizeof g_pyre_fire);
+    memset(g_pyre_smoke, 0, sizeof g_pyre_smoke);
+    memset(g_pyre_ember, 0, sizeof g_pyre_ember);
+}
+
+/* What an AC's end adds to the disc's chain of blasts. */
+static void ac_blast_more(const acr_gen1_battle *b, int k, const float feet[3]) {
+    if (!g_more) return;
+    const float c[3] = { feet[0], feet[1] + 110, feet[2] };
+    /* The floor under it: the ring and the dust belong there, not in the
+     * air under an AC shot down in flight (none when it is high up). */
+    float ground = feet[1];
+    int32_t fy;
+    if (b->stage) {
+        if (acr_gen1_stage_floor(b->stage, (int32_t)feet[0], (int32_t)feet[2], (int32_t)-feet[1] - 8, &fy)) ground = (float)-fy;
+        else ground = feet[1] - 1e6f;
+    }
+    const float high = feet[1] - ground;
+    if (high < 700.0f) {
+        const float low[3] = { feet[0], ground + 8, feet[2] };
+        ring_add(low, 60, 1100, 620, 255, 215, 160);
+        ring_add(low, 40, 620, 900, 255, 150, 80);
+    }
+    embers(c, 14, 1.7f, 0);
+    embers(c, 12, 1.4f, 450);
+    chips_sized(k, c, 24u << 18 | 34u << 10 | 120u, 1.3f);     /* its plating, in its own paint */
+    chips_sized(-1, c, 14u << 18 | 30u << 10 | 100u, 1.1f);    /* and bare metal */
+    float surface = 0;
+    const int water = in_water(b, k, &surface);
+    if (high < 120.0f || water) landing_fx(feet, 1.6f, water, surface);   /* dust kicked up (a splash in water) */
+}
+
+/* A mission unit destroyed: wreckage and dark smoke, sized to its body. */
+static void unit_blast_more(const float c[3], float sz) {
+    if (!g_more) return;
+    const int n = sz < 1.0f ? 8 : sz < 2.0f ? 14 : 20;
+    static const uint32_t k_spread = 80u;
+    chips_sized(-1, c, (uint32_t)n << 18 | 28u << 10 | k_spread, 0.8f + 0.5f * sz);
+    for (int i = 0; i < 3; ++i) {
+        const float q[3] = { c[0] + (rnd() - 0.5f) * 60 * sz, c[1] + rnd() * 40 * sz, c[2] + (rnd() - 0.5f) * 60 * sz };
+        part *m = spawn(SH_PUFF, 1, B_SEMI, q, 2200 + 500.0f * (float)i, 70 * sz, 230 * sz, 46, 43, 40, 200);
+        m->age = -300.0f - 260.0f * (float)i; m->spin = rnd() * 6.283f; m->rise = 0.09f;
+    }
+    if (sz >= 1.5f) {
+        const float low[3] = { c[0], c[1] - 60.0f * sz, c[2] };
+        ring_add(low, 40, 420 * sz, 520, 255, 200, 140);
+    }
 }
 
 /* ---- what each event looks like ---- */
@@ -550,6 +775,10 @@ static void muzzle(const float p[3], int energy, int missile) {
     } else {
         part *f = spawn(SH_FLASH, 4, B_ADD, p, 70, 30, 45, 255, 225, 170, 255);
         f->spin = rnd() * 6.283f;
+        if (g_more && rnd() < 0.4f) {   /* a wisp of gun smoke (not every round: machine guns) */
+            part *w = spawn(SH_PUFF, 1, B_SEMI, p, 650, 14, 60, 175, 172, 165, 85);
+            w->spin = rnd() * 6.283f; w->rise = 0.05f;
+        }
     }
 }
 
@@ -585,6 +814,7 @@ static void explosion(const float p[3], float scale, float delay) {
     q->age = -delay - 260; q->spin = rnd() * 6.283f; q->rise = 0.02f;
     q = spawn(SH_SMOKE, 1, B_SEMI, p, 1100, 80 * scale, 220 * scale, 120, 115, 110, 100);
     q->age = -delay - 200; q->spin = rnd() * 6.283f; q->rise = 0.05f;
+    if (g_more) embers(p, scale >= 1.5f ? 5 : 3, scale > 2.0f ? 2.0f : scale, delay + 40);
 }
 
 /* The impact flash word (VS 0x8008B60C; ACG1PLUS weapon-map.md section 3):
@@ -903,6 +1133,9 @@ static void shot_water(const acr_gen1_battle *b, const float at[3]);
 static void shot_ended(const acr_gen1_battle *b, int k) {
     const float *p = g_seen[k].p, *st = g_seen[k].step;
     const acr_gen1_shot_end *e = acr_gen1_battle_shot_end(b, g_seen[k].serial);
+    /* [Gen2] AC2's hit effect where it hit an AC, a unit or a wall; out of
+     * range it is just gone, as the Gen 1 looks do. */
+    const int g2 = g2_shot(k);
     float at[3] = { p[0], p[1], p[2] };                 /* where the fight ended it */
     if (e) { at[0] = (float)e->x / 64.0f; at[1] = -(float)e->y / 64.0f; at[2] = (float)e->z / 64.0f; }
     if (e && e->kind == ACR_GEN1_END_HIT) {
@@ -928,6 +1161,11 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
         const float hx = q[0] - c[0], hz = q[2] - c[2];
         const float l = sqrtf(hx * hx + hz * hz);
         if (l > skin) { q[0] = c[0] + hx * skin / l; q[2] = c[2] + hz * skin / l; }
+        if (g2) {
+            const float back[3] = { -st[0], -st[1], -st[2] };
+            fx_gen2_spawn(fx_gen2_hit_of(&g_seen[k].g2w), q, back);
+            return;
+        }
         ghost_add(k, q);
         model_blast(k, q);
         if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
@@ -935,6 +1173,10 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
             if (g_seen[k].wave) chips(t, q, 0x00505014u);          /* waves: 20 chips (0x800858EC) */
             else if (g_seen[k].fl && g_seen[k].fl->debris) chips(t, q, g_seen[k].fl->debris);
             else small_chips(b, k, t, q);                          /* every other hit: a few small ones */
+        }
+        {
+            const int blast_ = g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET);
+            if (!g_seen[k].wave) more_hit(q, g_seen[k].dir, g_seen[k].energy, blast_, 0);
         }
         if (disc_hit(k, q)) return;
         if (g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET)) explosion(q, 1.0f, 0);
@@ -948,11 +1190,17 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
     for (int i = 0; i < 3; ++i) q[i] = wall ? at[i] : p[i] + st[i] * 0.5f;
     if (wall) p = q;                                    /* on the wall, not short of it or past it */
     if (wall && g_splashes) shot_water(b, q);           /* GRAPHICS > WATER SPLASHES */
+    if (g2) {
+        const float back[3] = { -st[0], -st[1], -st[2] };
+        if (!out) fx_gen2_spawn(fx_gen2_hit_of(&g_seen[k].g2w), q, back);
+        return;
+    }
     ghost_add(k, out ? p : q);
     if (g_seen[k].fl && g_seen[k].fl->timed && out) { model_blast(k, p); return; }   /* the fuse ran out */
     if (g_seen[k].fl && g_seen[k].fl->family >= 0 && out) return;     /* out of range: just gone */
     model_blast(k, blast ? p : q);
     if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
+    if (!out && !g_seen[k].wave) more_hit(blast ? p : q, g_seen[k].dir, g_seen[k].energy, blast, wall);
     if (disc_hit(k, blast ? p : q)) return;                           /* a wall, the floor, shot down */
     if (blast) { explosion(p, 0.8f, 0); return; }
     if (out) return;
@@ -1409,6 +1657,9 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     g_now_ms += dt;
     domes_age(dt);
     ribbons_age(dt);
+#if ACR_GEN2
+    fx_gen2_age(dt);
+#endif
     for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
     wreck_smoke(dt);   /* our own missions' wrecks */
     for (int i = 0; i < FX_HEAT_PUFFS; ++i)   /* HEAT HAZE at the barrels: rises and fades */
@@ -1609,7 +1860,23 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             float m[3];
             const float back = s->missile ? 0.0f : 1.0f;
             for (int i = 0; i < 3; ++i) m[i] = p[i] - st[i] * back;
-            muzzle(m, g_seen[k].energy, s->missile);
+            /* [Gen2] A Gen 2 AC's gun, bolt or rocket (not its missiles,
+             * which keep Gen 1's looks for now): AC2's own muzzle effects,
+             * shot and hit (fx_gen2.c), none of Gen 1's. */
+            g_seen[k].g2 = (uint8_t)(ACR_GEN2 && w && w->gen2_row && !s->missile && !s->wave &&
+                                     s->owner < ACR_GEN1_MAX_FIGHTERS && o->gen2 &&
+                                     fx_gen2_weapon_of(w->gen2_row, &g_seen[k].g2w));
+            /* [Gen2] A Gen 2 AC's missile: AC2's body from its row's shot
+             * record (types 15 / 16 / 29: model 1, a 0.6 x 1.5 AC2-unit dart,
+             * or model 160, the large one); Gen 1's flare, trail and blast. */
+            g_seen[k].g2m = 0;
+            if (ACR_GEN2 && !g_seen[k].g2 && w && w->gen2_row && s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS &&
+                o->gen2 && fx_gen2_weapon_of(w->gen2_row, &g_seen[k].g2w) && g_seen[k].g2w.shot)
+                g_seen[k].g2m = 1;
+            if (g_seen[k].g2) {
+                for (int i = 0; i < 2; ++i) fx_gen2_spawn(g_seen[k].g2w.muzzle[i], m, st);
+            } else
+                muzzle(m, g_seen[k].energy, s->missile);
             if (g_seen[k].energy && !s->missile && !s->wave && s->owner < acr_gen1_battle_fighters(b)) {
                 /* HEAT HAZE at the barrel: back down the shot's path by all
                  * it has flown (a fast bolt can be a few steps out already
@@ -1646,7 +1913,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             q->atlas_first = 295;
             q->atlas_count = 1;
         }
-        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
+        if (!s->missile && !g_seen[k].g2 && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
             !(g_seen[k].fl && g_seen[k].fl->timed)) missile_trail(k, dt, 1);   /* timed shells: their flare, no smoke */
         if (s->missile) {
             /* missiles: the heading's step for the hit test */
@@ -1714,6 +1981,15 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_follow = (uint8_t)(k + 1);
             ac_blast(feet);
             g_follow = 0;
+            ac_blast_more(b, k, feet);
+            g_pyre_ms[k] = 0;
+        }
+        if (g_more && b->f[k].ap <= 0 && g_pyre_ms[k] >= 0) {   /* the wreck burns, then smoulders */
+            float feet[3];
+            int wrecks = 0;
+            for (int j = 0; j < acr_gen1_battle_fighters(b); ++j) wrecks += b->f[j].ap <= 0 && g_pyre_ms[j] >= 0;
+            ac_feet(b, k, feet);
+            pyre(k, feet, dt, wrecks);
         }
         {   /* how far the AC moved since last frame: its attached parts move as much */
             float feet[3], d[3] = { 0, 0, 0 };
@@ -1853,11 +2129,14 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             const float sz = (float)(un->half > un->height ? un->half : un->height) / 150.0f;
             explosion(c, sz < 0.6f ? 0.6f : sz > 3.0f ? 3.0f : sz, 0);
             explosion(c, sz * 0.6f < 0.5f ? 0.5f : sz * 0.6f, 0.15f);
+            unit_blast_more(c, sz < 0.6f ? 0.6f : sz > 3.0f ? 3.0f : sz);
         }
         g_unit_down[u] = un->down;
     }
     g_ap_ok = 1;
 
+    for (int i = 0; i < FX_RINGS; ++i)
+        if (g_ring[i].on && (g_ring[i].age += dt) >= g_ring[i].life) g_ring[i].on = 0;
     for (int i = 0; i < FX_CHIPS; ++i) {
         if (!g_chip[i].on) continue;
         g_chip[i].age += dt;
@@ -2578,6 +2857,7 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
     for (int t = 0; t < g_ntc; ++t) {
         for (int blend = 0; blend < (pass ? 2 : 1); ++blend) {
             for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                if (g2_shot(k) || g2_missile(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
                 const acr_gen1_shot *s = &b->shot[k];
                 if (!s->active || !g_seen[k].on) continue;
                 float scale;
@@ -2645,6 +2925,7 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
 static int shot_has_model(int k, const acr_gen1_shot *s) {
     float scale;
     int n = 0;
+    if (g2_missile(k)) return 1;   /* [Gen2] AC2's body (fx_gen2.c) */
     return mesh_of(shot_model(k, s, &scale), &n) != NULL;
 }
 
@@ -2691,6 +2972,7 @@ static void draw_halos(const acr_gen1_battle *b, const float right[3], const flo
     for (int i = 0; i < n; ++i)   /* flashes, fireballs, flares, explosions */
         halo(l[i].p, l[i].radius * 0.4f, right, up, l[i].rgb[0] * 0.4f, l[i].rgb[1] * 0.4f, l[i].rgb[2] * 0.4f);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {   /* shots in flight: energy shots and glowing blobs */
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *sh = &b->shot[k];
         if (!sh->active || sh->missile || !g_seen[k].on) continue;
         const fx_look *fl = g_seen[k].fl;
@@ -2797,6 +3079,18 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         flush(SH_GLOW, B_SEMI);
     }
 
+    /* MORE EFFECTS: shock rings, flat on the ground (under the smoke). */
+    for (int i = 0; i < FX_RINGS; ++i) {
+        if (!g_ring[i].on) continue;
+        const float t = g_ring[i].age / g_ring[i].life, e = 1.0f - (1.0f - t) * (1.0f - t);   /* fast, then slowing */
+        const float r = g_ring[i].r0 + (g_ring[i].r1 - g_ring[i].r0) * e, *p = g_ring[i].p;
+        const float k = (1.0f - t) * (1.0f - t);
+        const float c4[4][3] = { { p[0] - r, p[1], p[2] - r }, { p[0] + r, p[1], p[2] - r },
+                                 { p[0] + r, p[1], p[2] + r }, { p[0] - r, p[1], p[2] + r } };
+        quad(c4, 0, 0, 1, 1, g_ring[i].rgb[0], g_ring[i].rgb[1], g_ring[i].rgb[2], (uint8_t)(230.0f * k));
+    }
+    if (g_n) { acr_render_mesh(g_v, g_n, ring_tex(), ACR_MESH_ADD); g_n = 0; }
+
     /* Smoke first (see-through, drawn over by the glows), then the glows. */
     for (int s = 0; s < SH_COUNT; ++s) draw_parts(s, B_SEMI, right, up);
     for (int s = 0; s < SH_COUNT; ++s) draw_parts(s, B_ADD, right, up);
@@ -2814,6 +3108,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     for (int t = 0; t < g_ntc; ++t) {
         const uint32_t tex = g_tc[t].tex;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
             const acr_gen1_shot *s = &b->shot[k];
             const fx_look *l = s->active && !s->missile && g_seen[k].on ? g_seen[k].fl : NULL;
             if (!l || l->family < 0 || atlas_tex(l->sprite) != tex) continue;
@@ -2883,6 +3178,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     /* The shots themselves. */
     const float flick = 0.85f + 0.15f * sinf(g_now_ms * 0.09f);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active) continue;
         float p[3];
@@ -2921,6 +3217,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     }
     flush(SH_SHOTS, B_ADD);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active) continue;
         float p[3];
@@ -2929,6 +3226,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     }
     flush(SH_SHOTS, B_ADD);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active || s->missile || !(g_seen[k].on && g_seen[k].energy)) continue;
         if (g_seen[k].fl && g_seen[k].fl->family >= 0 && atlas_tex(g_seen[k].fl->sprite)) continue;   /* the disc's look has its own glow */
@@ -2962,6 +3260,28 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
             streak(tail2, p, 16.0f, eye, SH_SHOTS, k_plume, w[0], w[1], w[2], 255);
         }
     }
+    /* [Gen2] an AC2 extension booster: a plume out of each shoulder pod */
+    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+        if (!g_ext_flame[k] || b->f[k].ap <= 0) continue;
+        const acr_gen1_ac *ac = &b->f[k].ac;
+        const float yaw = (float)ac->syaw * (6.2831853f / 4096.0f), fx = sinf(yaw), fz = cosf(yaw);
+        const float rx = cosf(yaw), rz = -sinf(yaw);
+        const float x = (float)ac->sx / 64.0f, y = -(float)ac->sy / 64.0f, z = (float)ac->sz / 64.0f;
+        const float side = 2.9f * 20.875f, up = 9.0f * 20.875f;
+        const float fl = 0.8f + 0.2f * sinf(g_now_ms * 0.13f + k * 2.3f) + 0.08f * (rnd() - 0.5f);
+        float d[3] = { fx, 0.15f, fz };   /* the back booster blows forward */
+        if (g_ext_flame[k] == 2) { d[0] = 0.0f; d[1] = 1.0f; d[2] = 0.0f; }   /* the dive booster up */
+        norm(d);
+        for (int n = 0; n < 2; ++n) {
+            const float sg = n ? 1.0f : -1.0f;
+            const float p[3] = { x + rx * side * sg, y + up, z + rz * side * sg };
+            const float len = 52.0f * fl, core = 24.0f * fl;
+            const float tail[3] = { p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len };
+            const float tail2[3] = { p[0] + d[0] * core, p[1] + d[1] * core, p[2] + d[2] * core };
+            streak(tail, p, 24.0f, eye, SH_SHOTS, k_plume, 255, 165, 80, 230);
+            streak(tail2, p, 12.0f, eye, SH_SHOTS, k_plume, 255, 235, 200, 255);
+        }
+    }
     flush(SH_SHOTS, B_ADD);
     shot_models_draw(b, 1);             /* their flames and glows */
     domes_draw();                       /* explosion spheres */
@@ -2981,6 +3301,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     {
         const rect all = { 0, 0, (float)g_tex_w[SH_GLOW], (float)g_tex_h[SH_GLOW] };
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
             const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
             if (!fl || !fl->light) continue;
             float p[3];
@@ -2997,6 +3318,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
      * white (0x8005B96C, fac896, 1600: the glow above). */
     if (g_atlas_ok && g_atlas[35].ok) {
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
             const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
             if (!fl || !fl->timed) continue;
             float p[3];
@@ -3056,6 +3378,23 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         billboard(r.blade_tip, 46.0f * flick, 0, right, up, SH_GLOW, all, bw[0], bw[1], bw[2], (uint8_t)(230 * g));
     }
     flush(SH_GLOW, B_ADD);
+#if ACR_GEN2
+    /* [Gen2] Gen 2 ACs' shots in flight and AC2's flashes, bursts and sparks */
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        const acr_gen1_shot *s = &b->shot[k];
+        if (!s->active || (!g2_shot(k) && !g2_missile(k))) continue;
+        float p[3];
+        shot_pos(s, p);
+        float d[3] = { (float)s->vx, -(float)s->vy, (float)s->vz };
+        if (g2_missile(k)) {   /* the way it points (its heading), not its drift */
+            float f[3];
+            shot_ahead(k, s, f);
+            d[0] = f[0]; d[1] = -f[1]; d[2] = f[2];
+        }
+        fx_gen2_shot(g_seen[k].g2w.shot, p, d, (float)s->age * FX_TICK_MS);
+    }
+    fx_gen2_draw(eye);
+#endif
     draw_halos(b, right, up);   /* GLOW: ON */
 }
 

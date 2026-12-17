@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_deflate.h"       /* [Gen2] acr_write_png8_packed */
 
 static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -93,17 +94,30 @@ int acr_ac2_raven_parse(const uint8_t *rec, size_t bytes, acr_ac2_raven *out) {
     out->number = rec[0xA5];
     out->unknown[0] = rec[0xA6];
     out->unknown[1] = rec[0xA7];
-    {   /* the description: drop the padding spaces, "@/" = a line break */
+    {   /* the description: "@/" = a line break; a line break in the text
+         * with no "@/" ends a line too (the last line of a page). The
+         * spaces a line starts with stay: AC2's printer (SLUS 0x253420)
+         * moves 12 px a space, and the first six lines of each 8-line page
+         * start 12 spaces in, beside the emblem. Other runs of spaces become
+         * one, the padding at a line's end goes. */
         size_t n = 0;
-        int space = 0;
+        int space = 0, lead = 1;   /* lead: at the start of a line */
         size_t i = 0x160;
         while (i < 0x200 && !rec[i]) ++i;   /* it starts after the part codes' padding */
         for (; i < 0x700 && rec[i] && n + 2 < sizeof out->about; ++i) {
             const uint8_t c = rec[i];
-            if (c == '@' && rec[i + 1] == '/') { out->about[n++] = '\n'; ++i; space = 0; continue; }
-            if (c == '\r' || c == '\n') continue;
-            if (c == ' ') { space = 1; continue; }
+            if (c == '@' && rec[i + 1] == '/') { out->about[n++] = '\n'; ++i; space = 0; lead = 1; continue; }
+            if (c == '\r' || c == '\n') {
+                if (n && out->about[n - 1] != '\n') { out->about[n++] = '\n'; space = 0; lead = 1; }
+                continue;
+            }
+            if (c == ' ') {
+                if (lead) out->about[n++] = ' ';
+                else space = 1;
+                continue;
+            }
             if (c < 32 || c >= 127) continue;
+            lead = 0;
             if (space && n && out->about[n - 1] != '\n') out->about[n++] = ' ';
             space = 0;
             out->about[n++] = (char)c;
@@ -288,7 +302,7 @@ int acr_ac2_raven_write(const acr_ac2_raven *r, int top_rank, const char *dir) {
 
     if (r->has_emblem) {
         snprintf(path, sizeof path, "%s/emblem.png", dir);
-        if (!acr_write_png8(path, 128, 128, r->emblem, r->emblem_rgb, r->emblem_alpha)) return 0;
+        if (!acr_write_png8_packed(path, 128, 128, r->emblem, r->emblem_rgb, r->emblem_alpha)) return 0;
     }
     return 1;
 }

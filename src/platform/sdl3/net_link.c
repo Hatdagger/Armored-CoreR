@@ -31,7 +31,14 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 8   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
+#ifndef ACR_GEN2
+#define ACR_GEN2 0
+#endif
+/* [Gen2] Gen 2 builds: 9 (2026-12-17), OVER BOOST in the pad and each
+ * player's Gen 2 AC in the hub's build message, so a Gen 2 build never
+ * links with one from before. */
+#define VERSION (ACR_GEN2 ? 9 : 8)
+/* Versions: 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
                        4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages
                        5: paint in HELLO and WELCOME
                        6: the fight rules' version and the build number in HELLO, REFUSE and the beacon:
@@ -463,6 +470,28 @@ static void build_text(char *out, size_t size, int mine, int theirs, const char 
     if (mine) SDL_snprintf(a, sizeof a, "BUILD %d", mine); else SDL_strlcpy(a, "A LOCAL BUILD", sizeof a);
     if (theirs) SDL_snprintf(b, sizeof b, "BUILD %d", theirs); else SDL_strlcpy(b, "ANOTHER BUILD", sizeof b);
     SDL_snprintf(out, size, "DIFFERENT BUILDS OF THE GAME.\nTHIS ONE: %s.  %s: %s.\nUPDATE BOTH: SYSTEM > SETTINGS > UPDATES.", a, them, b);
+}
+
+/* [Gen2] A Gen 2 AC on the wire (NET_GEN2_BYTES). */
+int net_gen2_put(uint8_t *b, const net_gen2 *g) {
+    int n = 0;
+    b[n++] = g->on;
+    for (int i = 0; i < NET_GEN2_SLOTS; ++i) { put16(b + n, g->slot[i]); n += 2; }
+    put16(b + n, g->options); n += 2;
+    put32(b + n, g->check); n += 4;
+    memset(b + n, 0, NET_NAME);
+    memcpy(b + n, g->name, SDL_strnlen(g->name, NET_NAME)); n += NET_NAME;
+    return n;
+}
+void net_gen2_get(const uint8_t *b, net_gen2 *g) {
+    int n = 0;
+    SDL_zerop(g);
+    g->on = b[n++] != 0;
+    for (int i = 0; i < NET_GEN2_SLOTS; ++i) { g->slot[i] = (uint16_t)get16(b + n); n += 2; }
+    g->options = (uint16_t)get16(b + n); n += 2;
+    g->check = get32(b + n); n += 4;
+    memcpy(g->name, b + n, NET_NAME);
+    g->name[NET_NAME] = 0;
 }
 
 static void send_hello(net_link *l, uint64_t now_ms) {
@@ -1049,7 +1078,9 @@ uint32_t net_tree_check(const char *import_dir, const char *sub) { return hash_t
 
 uint32_t net_stage_check(const char *import_dir, int stage) {
     char sub[32];
-    SDL_snprintf(sub, sizeof sub, "stages/%02d", stage);
+    if (ACR_GEN2 && stage >= 1000)   /* [Gen2] B5: AC2's stages (stage_list.h STAGE_LIST_AC2), where acr-import puts them */
+        SDL_snprintf(sub, sizeof sub, "gen2/ac2/stages/%d", stage - 1000);
+    else SDL_snprintf(sub, sizeof sub, "stages/%02d", stage);
     char probe[1200];
     SDL_snprintf(probe, sizeof probe, "%s/%s/collision.obj", import_dir, sub);
     if (!SDL_GetPathInfo(probe, NULL)) return 0;

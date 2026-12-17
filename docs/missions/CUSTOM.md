@@ -154,6 +154,16 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   unarmed units (trucks, carriers, targets) keep their disc kind. **Disc**: the disc's own unit kinds, as before
   (C26 Tank Breaker keeps them: it is the disc mission with its guns working). Energy weapons fire solid shots for
   now.
+- **Unit tactics** (2026-12-17, `acr_gen1_battle.c` "Unit tactics"): with `ai = "ours"` the units (and `ac_unit`
+  ACs) also fight smarter. Under 30% AP a walker, heavy, glider, vehicle, flyer, hover or AC unit **falls back** for
+  about 6 s (still facing you and firing), once a fight. A unit that is hit **calls for help**: its side's units
+  within 7,000 favour its attacker for about 8 s. **Focus fire**: a hurt enemy (you, an ally, a wingman) counts up to
+  40% nearer when they pick a target. One walker, glider or vehicle in three **flanks** (keeps circling your side,
+  the next one the other way). **Cover**: a walker, heavy or glider whose gun is reloading steps sideways behind
+  the map's walls when a step that way hides it, and steps back out when it is ready; one that can't see you steps
+  the way that has a line of sight. AC units do the same round you (BALANCED, SNIPER, COVER, RESERVE; RUSH and FLANK
+  don't hide; boss ACs keep their own pattern and only call for help). Damage, AP, reach and fire rates are unchanged. `ai = "classic"` plays our AI without them (as before
+  2026-12-17).
 - A **squad** of up to three enemy ACs built from an AI Battle card (Raven Card Builder; ACG1PLUS
   `moa_card.c` reads one): `squad_card = [13 numbers]` is the card's build in its own record order (core, head,
   arms, legs, hand, blade, back left, back right, FCS, generator, options low, options high, booster),
@@ -409,6 +419,10 @@ own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-0
   `ACR_MISSION_WATCH_UNITS=1` also every unit (placement, awake, down, AP, place, target) and your AP.
 - `ACR_PLAYER_AT="x,y,z"` (game x, y down, z) and `ACR_PLAYER_FACING=n` start you somewhere else on the map, e.g.
   `ACR_PLAYER_AT="-2500,-6000,6000"` in C1's store hall under the turrets.
+- `ACR_AI_CLASSIC=1` plays every mission file as `ai = "classic"` (no unit tactics), to compare.
+  `ACR_UNITS_HURT_EVERY=66 ACR_UNITS_HURT_PCT=8`: every 66 fight ticks each enemy unit loses 8% of its AP as by your
+  hand (the unit tactics then fall back and call for help with nobody at the controls). `ACR_MISSION_WATCH=1`'s
+  "player AP" line also counts the unit tactics so far (fell back, called help, answered, ducked, peeked).
 - `ACR_SQUAD_AP=100` starts every squad AC on that AP (a few hits down them). `--ai-vs-ai` does nothing in a
   mission (the sortie turns the autopilot off); `ACR_HOLD=0,0,0,0,1` holds fire instead.
 

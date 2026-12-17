@@ -43,6 +43,8 @@ typedef struct acr_ac2_tri {
     float p[3][3], n[3][3], uv[3][2];
     uint64_t tex0;
     uint8_t mesh, marker;
+    uint8_t marker_id;   /* a marker's id (its colour's red, alpha 255): SLUS_200.14 0x123DA0 looks
+                          * markers up by it (core 0 / 2 the back units, arms 4 / 6 the extension) */
 } acr_ac2_tri;
 /* `offset` (AC2 units, may be NULL) moves every mesh (hand weapons onto a hand);
  * `pivot` comes back in AC2 units (y down, facing -z), offset included. */
@@ -87,7 +89,7 @@ int acr_export_ac2_models_split(const char *split_dir, const char *out_dir, uint
  * GEN 2 TEST's: `folder` gets ac.glb (with its motions), gait.toml and
  * build.toml (src/gen2/acr_gen2_acfile.h). Parts are shop packages (F block
  * ids), 0 = none; back units by their first-set package (F 3620-3651, the
- * right one drawn with its right-side model); arm_l a laser blade or a
+ * left one drawn with its left-side model, F 3660 + k); arm_l a laser blade or a
  * shield. option_mask: bit n = F 3750 + n. 1 if written. */
 typedef struct acr_ac2_custom {
     const char *name;
@@ -95,5 +97,16 @@ typedef struct acr_ac2_custom {
     uint32_t option_mask;
 } acr_ac2_custom;
 int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_custom *c, char *err, size_t err_size);
+
+/* [Gen2] Armored Core 2: Another Age (USA, SLUS_202.49), 2026-12-17: its
+ * new shop parts (gen2-aa-diff.md) added to the Armored Core 2 import, which
+ * must be there already: packages and models into gen2/ac2/src/G with
+ * src/aa-parts.txt mapping them, gen2/ac2/shop-aa.toml for the Gen 2 shop,
+ * and their Gen 1 weapon parts (parts/hand|back|blade/gen2-ai). AC2 stays the
+ * base: no AC2 part changes. `parts` gets how many were added. */
+int acr_disc_is_aa(acr_disc *disc);
+int acr_export_aa_parts(acr_disc *disc, const char *out_dir, uint32_t *parts, char *err, size_t err_size);
+/* The same from tools/gen2/split_bin.py's output of AC25DATA.BIN (A/00010.bin, B/, F/). */
+int acr_export_aa_parts_split(const char *split_dir, const char *out_dir, uint32_t *parts, char *err, size_t err_size);
 
 #endif

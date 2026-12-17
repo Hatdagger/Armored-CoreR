@@ -299,8 +299,10 @@ static float loop_tick(const acr_anim_set *set, int n, float tick) {
  * by its motion set; otherwise its state's walk in map 6's MT behaviour
  * (0x800A3430 -> 0x800A32AC: states 1-8 walk 2, 4, 6, 9, 11, 13, 15, 17)
  * and turning as there (19). Units with too few animations play 0. */
+static int g_look_anim = -1;   /* [Gen2] demo_units_draw_look's pick, -1 none */
 static int state_anim(const demo_unit_model *m, const acr_gen1_unit *un) {
     static const uint8_t k_anim[11] = { 0, 2, 4, 6, 9, 11, 13, 15, 17, 19, 19 };
+    if (g_look_anim >= 0) return g_look_anim < ACR_ANIM_MAX && m->anims.anim[g_look_anim].frames ? g_look_anim : 0;
     /* Enemy-AC units on a unit body (map 7's guards, map 16's intruders):
      * the animation their AC routines play (walks, boosts, jumps, the kneel;
      * ACG1PLUS enemy-ac.md 5). Until 2026-12-09 only MTs were animated here
@@ -427,6 +429,31 @@ void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, 
         if (un && (un->down || (!un->active && un->wait != ACR_GEN1_WAIT_SHOWN))) continue;
         draw_object(&u->model[o->model], o, un, tick, light);
     }
+}
+
+int demo_units_load_look(demo_units *u, const char *import_dir, const char *id) {
+    for (int k = 0; k < u->models; ++k)
+        if (!SDL_strcmp(u->model[k].id, id)) return k;
+    if (u->models >= DEMO_UNIT_MODELS) return -1;
+    demo_unit_model *m = &u->model[u->models];
+    if (!load_model(import_dir, id, "", m)) { free_model(m); return -1; }
+    return u->models++;
+}
+
+void demo_units_draw_look(const demo_units *u, int model, const acr_gen1_unit *un, int yaw_add, int anim, float tick,
+                          const acr_lighting *light) {
+    if (!un || model < 0 || model >= u->models) return;
+    if (un->down || (!un->active && un->wait != ACR_GEN1_WAIT_SHOWN)) return;
+    acr_gen1_unit at = *un;
+    at.yaw = (at.yaw + yaw_add) & 4095;
+    at.brain = ACR_GEN1_BRAIN_NONE;   /* the pick below, looped on the clock */
+    demo_unit_object o;
+    SDL_memset(&o, 0, sizeof o);
+    o.model = model;
+    o.unit = -1;
+    g_look_anim = anim >= 0 ? anim : 0;
+    draw_object(&u->model[model], &o, &at, tick, light);
+    g_look_anim = -1;
 }
 
 /* Handler h's motion set: loaded once per map; NULL if the import has none. */
@@ -660,6 +687,7 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
         }
         g_custom_on = 1;
         SDL_Log("mission %s \"%s\": our own mission on map %02d, layout %s", g_custom.id, g_custom.name, map, g_custom.layout);
+        if (SDL_getenv("ACR_AI_CLASSIC")) g_spec.ours_classic = 1;   /* testing aid: without the unit tactics */
     } else {
         if (how && !SDL_strcmp(how, "off")) return NULL;
         size_t len = 0;

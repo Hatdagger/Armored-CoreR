@@ -75,6 +75,14 @@ Date.now = realNow;
 for (let i = 0; i < 5; i++) await call('POST', '/v1/lobbies', { body, ip: '7.7.7.7' });
 ok(rows((await call('GET', '/v1/lobbies')).text).length === 4, 'at most 3 per PC (+1 other)');
 
+// Lobby names go through the word filter (they are shown to everyone).
+r = await call('POST', '/v1/lobbies', { body: 'addr=9.9.9.9:7777\nname=F U C K\npilot=NICE\nmode=0\nstage=1\nbuild=1', ip: '9.9.9.9' });
+{
+  const mine = rows((await call('GET', '/v1/lobbies')).text).find((l) => l[0] === kv(r.text).id);
+  ok(mine && mine[1] === 'AC' && mine[2] === 'NICE', 'a rude lobby name is replaced, a fine pilot name kept');
+  await call('DELETE', '/v1/lobbies/' + kv(r.text).id, { key: kv(r.text).key });
+}
+
 // Builds.
 r = await call('POST', '/v1/builds', { body: 'ACRBUILD 1\nname=TEST\nparts=1,2,3' });
 ok(r.status === 200, 'upload a build');
@@ -93,6 +101,7 @@ const c1 = kv(r.text).code;
 r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 42, 'SECOND'), ip: '2.2.2.2' });
 ok(kv(r.text).code === c1 && kv(r.text).replaced === '1', 'same player + build: replaced, same code');
 ok((await call('GET', '/v1/builds/' + c1)).text.includes('SECOND'), 'the newer copy is served');
+ok(!(await call('GET', '/v1/builds/' + c1)).text.includes('0123456789abcdef'), 'a download never carries the uploader\'s player id');
 r = await call('POST', '/v1/builds', { body: share('fedcba9876543210', 42, 'OTHER PLAYER') });
 ok(kv(r.text).code !== c1 && !kv(r.text).replaced, 'another player: a new entry');
 r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 43, 'OTHER BUILD') });
@@ -522,5 +531,34 @@ ok(nw.filter((l) => l.startsWith('clear ')).length >= 2 && nw.some((l) => / C12 
 ok(nw.includes('best C12 80000 FAST'), 'news: each mission\'s record');
 
 ok((await call('GET', '/v1/war')).status === 404, 'no war board (factions removed)');
+
+// ---- daily / weekly challenges (2026-12-17, docs/CHALLENGES.md) ----
+{
+  const ymd = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`; };
+  const now = Date.now(), dayMs = 24 * 3600 * 1000;
+  const monday = now - ((new Date(now).getUTCDay() + 6) % 7) * dayMs;
+  const daily = `D${ymd(now)}-C12-5`, weekly = `W${ymd(monday)}-C3-12`;
+  const run = (o) => Object.entries({ player: 'abcdefabcdefabcd', board: daily, cleared: 1, time_ms: 120000, ap_pct: 60, pilot: 'Hatdagger', ...o })
+    .map(([k, v]) => `${k}=${v}`).join('\n');
+  r = await call('POST', '/v1/challenge', { body: run({}), ip: '9.1.1.1' });
+  ok(r.status === 200 && kv(r.text).rank === '1' && kv(r.text).of === '1', 'a challenge clear ranks #1 of 1');
+  r = await call('POST', '/v1/challenge', { body: run({ player: '1111222233334444', time_ms: 90000, pilot: 'Quick' }), ip: '9.1.1.2' });
+  ok(kv(r.text).rank === '1' && kv(r.text).of === '2', 'a faster clear takes #1');
+  r = await call('POST', '/v1/challenge', { body: run({ player: '5555666677778888', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '9.1.1.3' });
+  ok(kv(r.text).rank === '0' && kv(r.text).of === '3', 'a failure counts as a player, no rank');
+  r = await call('POST', '/v1/challenge', { body: run({ player: '9999aaaabbbbcccc', time_ms: 90000, ap_pct: 80, pilot: 'Tough' }), ip: '9.1.1.4' });
+  ok(kv(r.text).rank === '1', 'same time, more AP left wins');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: weekly }), ip: '9.1.1.1' })).status === 200, 'this week\'s board');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: `D${ymd(now - 3 * dayMs)}-C12-5` }) })).status === 400, 'an old day is closed');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: `W${ymd(monday + dayMs)}-C3-12` }) })).status === 400, 'a week starts on a Monday');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: `D${ymd(now)}-MOA-03-1` }) })).status === 400, 'ACR missions only');
+  ok((await call('POST', '/v1/challenge', { body: run({ time_ms: 4000 }) })).status === 400, 'a clear in 4 s is not real');
+  ok((await call('POST', '/v1/challenge', { body: run({ player: 'nothex' }) })).status === 400, 'no player id');
+  r = await call('GET', '/v1/challenge/' + daily.toLowerCase());
+  const bl = r.text.trim().split('\n');
+  ok(bl[0] === 'players 4' && bl[1] === 'clears 3', 'board counts');
+  ok(bl[2] === 'best 90000 80 TOUGH' && bl[3] === 'best 90000 60 QUICK' && bl[4] === 'best 120000 60 HATDAGGER', 'board order');
+  ok((await call('GET', '/v1/challenge/nonsense')).status === 404, 'no such board');
+}
 
 console.log(`relay: all ${checks} checks pass`);

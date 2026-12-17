@@ -331,7 +331,10 @@ A shield is a left-arm part of type 2 (spec +0x402, `0x146FB8`), F 3735-3738. Re
 
 - **Raise / lower** (`0x13DCB0`, from the left-arm button `0x13FB38`): raised, a press lowers it. Lowered, it is
   raised only if the AC is not charging (AC +0x10 bit 4), the blade wait (+0xEA) is 0 and there is more energy than
-  a frame's drain; AC +0x19 = 1 and an arm motion plays (motion 19, table `0x4298C8` +0xC0 / +0xC4: 23, 250). It is
+  a frame's drain; AC +0x19 = 1, sound 19 plays (`0x1434B8`, volume / pitch from `0x4298C8` +0xC0 / +0xC4: 23, 250;
+  corrected 2026-12-17, this was read as a motion) and the left arm's nodes 13-16 go on motion channel 8
+  (`0x1280E0`), which plays motion 61, the guard pose, blended in over 60 frames (`0x1281A8`); lowering
+  (`0x13DDC0`) puts the nodes back and blends the channel out over 60. It is
   also lowered by charging or a blade wait (`0x139234`) and by firing some weapons (slot flag 0x40000, `0x14A1CC`).
 - **Drain**: trunc(0.048 x w8) a frame while raised (138, 145, 163, 156), added to the frame's drain in `0x139C50`
   even while standing refill happens; the red zone quarters it with the rest.

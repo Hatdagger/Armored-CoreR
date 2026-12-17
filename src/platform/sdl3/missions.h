@@ -75,7 +75,16 @@ int missions_launch(const char *id);
  * mission `id` with their variant (1..3), whatever this save has unlocked;
  * 1 when it can fly. missions_fly_id: the prepared sortie's mission. */
 int missions_launch_variant(const char *id, int variant);
+/* Saved replays: the mission `id` (variant) set up as flown, without a
+ * sortie (0 if this PC hasn't that mission); done puts back what was. */
+int missions_replay_use(const char *id, int variant);
+void missions_replay_done(void);
 const char *missions_fly_id(void);
+/* Hub MISSION > CHALLENGES (docs/CHALLENGES.md): the daily and weekly
+ * challenges screen; A there prepares the sortie (MC_SORTIE). */
+void missions_open_challenges(void);
+/* The sortie is a daily / weekly challenge (its twists are armed). */
+int missions_challenge(void);
 /* The prepared sortie is the new-player training (`training = true`,
  * docs/TRAINING.md): tutorial.h runs over it. */
 int missions_training(void);
@@ -159,6 +168,8 @@ acr_gen1_mission_record *missions_record(void);
 void missions_record_changed(void);
 /* How long the mission being booked took, in ms (0 unknown): before missions_fight_over, for its online result. */
 void missions_set_time(int ms);
+/* The fight's live time in ms (clock or not), before missions_fight_over: a challenge's board time. */
+void missions_set_fight_ms(int ms);
 void missions_swap_record(void);
 /* Multiplayer step 4: the partner's open mission offer pinned at the top
  * of the folders and the list ("" or NULL: none). Up from the first row

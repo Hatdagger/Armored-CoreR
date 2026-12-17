@@ -42,21 +42,25 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_missions.c
     src/gen1/acr_gen1_faction.c
     src/gen1/acr_gen1_moa_flow.c
+    src/gen1/acr_gen1_story.c
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
     src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c src/gen1/acr_gen1_pilot.c
     src/gen1/acr_gen1_trainer.c src/gen1/acr_gen1_profile.c
+    src/gen1/acr_gen1_career.c
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_boon.c
     src/gen1/acr_gen1_rogue_mod.c
     src/gen1/acr_gen1_arena.c
+    src/gen1/acr_gen1_season.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     src/gen1/acr_gen1_custom.c
+    src/gen1/acr_gen1_challenge.c
     src/gen1/acr_gen1_roster.c
     src/gen1/acr_gen1_roster_data.c
     src/gen1/acr_gen1_eac.c
@@ -118,7 +122,9 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_models_ac2.c
     tools/acr_import/acr_sfx_ac2.c
     tools/acr_import/acr_stages_ac2.c
+    tools/acr_import/acr_missions_ac2.c
     tools/acr_import/acr_arena_ac2.c
+    tools/acr_import/acr_fx_ac2.c
     tools/acr_import/acr_stages_moa.c
     tools/acr_import/acr_units_moa.c
     tools/acr_import/acr_enemy_ac_moa.c
@@ -129,9 +135,12 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_missions_moa.c
     tools/acr_import/acr_moa_region.c
     tools/acr_import/acr_kitbash.c
+    tools/acr_import/acr_deflate.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_kitbash_data.c)
 target_include_directories(acr_import_lib PUBLIC tools/acr_import)
 target_link_libraries(acr_import_lib PUBLIC acr_gen1)
+# [Gen2] acr_inflate_zlib reads the garage's compressed disc copies (gen2/ac2/src)
+target_link_libraries(acr_import_lib PUBLIC acr_model)
 if(NOT MSVC)
     target_link_libraries(acr_import_lib PUBLIC m)
 endif()
@@ -174,6 +183,8 @@ if(NOT MSVC)
     target_link_libraries(test_mouse_aim PRIVATE m)
 endif()
 add_test(NAME mouse_aim COMMAND test_mouse_aim)
+add_executable(test_access tests/test_access.c src/render/acr_vision.c src/platform/sdl3/aim_assist.c)
+add_test(NAME access COMMAND test_access)
 add_executable(test_gen1 tests/test_gen1.c)
 target_link_libraries(test_gen1 PRIVATE acr_gen1)
 add_test(NAME gen1 COMMAND test_gen1)
@@ -191,8 +202,23 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c src/gen2/acr_gen2_ext.c src/gen2/acr_gen2_missions.c
+            src/gen2/acr_gen2_mrules.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
+# [Gen2] Online versus runs these floats on both PCs (acr_gen2_vs.h): no
+# fused multiply-adds, so an ARM handheld and an x64 PC get the same bits.
+if(MSVC)
+    target_compile_options(acr_gen2_link PRIVATE /fp:precise)
+else()
+    target_compile_options(acr_gen2_link PRIVATE -ffp-contract=off)
+endif()
+# [Gen2] Online versus with Gen 2 ACs: AC2 bodies in rollback (Phase B step B5).
+add_executable(test_gen2_vs tests/test_gen2_vs.c)
+target_link_libraries(test_gen2_vs PRIVATE acr_gen2_link acr_net)
+if(NOT MSVC)
+    target_link_libraries(test_gen2_vs PRIVATE m)
+endif()
+add_test(NAME gen2_vs COMMAND test_gen2_vs)
 # [Gen2] AC2's own arena AI flying a Gen 2 body in the battle (feel pass).
 add_executable(test_gen2_ai_link tests/test_gen2_ai_link.c)
 target_link_libraries(test_gen2_ai_link PRIVATE acr_gen2_link)
@@ -214,10 +240,27 @@ add_test(NAME gen2_garage COMMAND test_gen2_garage)
 add_executable(test_gen2_fcs tests/test_gen2_fcs.c)
 target_link_libraries(test_gen2_fcs PRIVATE acr_gen2_link)
 add_test(NAME gen2_fcs COMMAND test_gen2_fcs)
+# [Gen2] AC2's weapon effects: curves and flipbook pictures (fx_gen2.c without the renderer).
+add_executable(test_fx_gen2 tests/test_fx_gen2.c src/platform/sdl3/fx_gen2.c)
+target_compile_definitions(test_fx_gen2 PRIVATE FX_GEN2_PURE=1)
+if(NOT MSVC)
+    target_link_libraries(test_fx_gen2 PRIVATE m)
+endif()
+add_test(NAME fx_gen2 COMMAND test_fx_gen2)
 # [Gen2] The AC2 arena roster reader (roadmap step 3), on made-up records.
 add_executable(test_gen2_arena tests/test_gen2_arena.c)
 target_link_libraries(test_gen2_arena PRIVATE acr_import_lib)
 add_test(NAME gen2_arena COMMAND test_gen2_arena)
+# [Gen2] AC2's story missions: the game's reader of the import (its own line: fewer merge clashes).
+target_sources(acr_gen2_link PRIVATE src/gen2/acr_gen2_missions.c)
+# [Gen2] AC2's story missions: the list, briefings, placements, radio (made-up data).
+add_executable(test_gen2_missions tests/test_gen2_missions.c)
+target_link_libraries(test_gen2_missions PRIVATE acr_import_lib acr_gen2_link)
+add_test(NAME gen2_missions COMMAND test_gen2_missions)
+# [Gen2] AC2's first story missions' rules (waves, wakes, radio, win and loss).
+add_executable(test_gen2_mrules tests/test_gen2_mrules.c)
+target_link_libraries(test_gen2_mrules PRIVATE acr_gen2_link)
+add_test(NAME gen2_mrules COMMAND test_gen2_mrules)
 add_executable(test_gen1_fit tests/test_gen1_fit.c)
 target_link_libraries(test_gen1_fit PRIVATE acr_gen1)
 add_test(NAME gen1_fit COMMAND test_gen1_fit)
@@ -243,7 +286,8 @@ add_test(NAME gen1_moves COMMAND acr_gen1_trace --check
 add_executable(test_gen1_pose tests/test_gen1_pose.c)
 target_link_libraries(test_gen1_pose PRIVATE acr_gen1)
 add_test(NAME gen1_pose COMMAND test_gen1_pose)
-add_executable(test_gen1_battle tests/test_gen1_battle.c)
+add_executable(test_gen1_battle tests/test_gen1_battle.c src/platform/sdl3/aim_assist.c)
+target_include_directories(test_gen1_battle PRIVATE src/platform/sdl3)
 target_link_libraries(test_gen1_battle PRIVATE acr_gen1)
 if(NOT MSVC)
     target_link_libraries(test_gen1_battle PRIVATE m)
@@ -307,6 +351,9 @@ add_test(NAME gen1_community COMMAND test_gen1_community ${CMAKE_CURRENT_SOURCE_
 add_executable(test_gen1_rank tests/test_gen1_rank.c)
 target_link_libraries(test_gen1_rank PRIVATE acr_gen1)
 add_test(NAME gen1_rank COMMAND test_gen1_rank)
+add_executable(test_gen1_challenge tests/test_gen1_challenge.c)
+target_link_libraries(test_gen1_challenge PRIVATE acr_gen1)
+add_test(NAME gen1_challenge COMMAND test_gen1_challenge)
 add_executable(test_gen1_garage tests/test_gen1_garage.c)
 target_link_libraries(test_gen1_garage PRIVATE acr_gen1)
 add_test(NAME gen1_garage COMMAND test_gen1_garage)
@@ -322,24 +369,46 @@ add_test(NAME gen1_trainer COMMAND test_gen1_trainer)
 add_executable(test_gen1_profile tests/test_gen1_profile.c)
 target_link_libraries(test_gen1_profile PRIVATE acr_gen1)
 add_test(NAME gen1_profile COMMAND test_gen1_profile)
+add_executable(test_gen1_career tests/test_gen1_career.c)
+target_link_libraries(test_gen1_career PRIVATE acr_gen1)
+add_test(NAME gen1_career COMMAND test_gen1_career)
 add_executable(test_gen1_ai_orig tests/test_gen1_ai_orig.c)
 target_link_libraries(test_gen1_ai_orig PRIVATE acr_gen1)
 add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}/ai-ladder-results.txt)
 add_executable(test_gen1_rogue tests/test_gen1_rogue.c)
 target_link_libraries(test_gen1_rogue PRIVATE acr_gen1)
 add_test(NAME gen1_rogue COMMAND test_gen1_rogue)
+add_executable(test_fight_replay tests/test_fight_replay.c src/platform/sdl3/fight_replay.c)
+target_include_directories(test_fight_replay PRIVATE src/platform/sdl3)
+target_link_libraries(test_fight_replay PRIVATE acr_gen1)
+add_test(NAME fight_replay COMMAND test_fight_replay)
+add_executable(test_photo_filter tests/test_photo_filter.c src/platform/sdl3/photo_filter.c)
+target_include_directories(test_photo_filter PRIVATE src/platform/sdl3)
+if(NOT MSVC)
+    target_link_libraries(test_photo_filter PRIVATE m)
+endif()
+add_test(NAME photo_filter COMMAND test_photo_filter)
 add_executable(test_gen1_coop tests/test_gen1_coop.c)
 target_link_libraries(test_gen1_coop PRIVATE acr_gen1)
 add_test(NAME gen1_coop COMMAND test_gen1_coop)
+add_executable(test_gen1_follow tests/test_gen1_follow.c)
+target_link_libraries(test_gen1_follow PRIVATE acr_gen1)
+add_test(NAME gen1_follow COMMAND test_gen1_follow)
 add_executable(test_gen1_arena tests/test_gen1_arena.c)
 target_link_libraries(test_gen1_arena PRIVATE acr_gen1)
 add_test(NAME gen1_arena COMMAND test_gen1_arena)
+add_executable(test_gen1_season tests/test_gen1_season.c)
+target_link_libraries(test_gen1_season PRIVATE acr_gen1)
+add_test(NAME gen1_season COMMAND test_gen1_season)
 add_executable(test_gen1_missions tests/test_gen1_missions.c)
 target_link_libraries(test_gen1_missions PRIVATE acr_gen1)
 add_test(NAME gen1_missions COMMAND test_gen1_missions)
 add_executable(test_gen1_moa_flow tests/test_gen1_moa_flow.c)
 target_link_libraries(test_gen1_moa_flow PRIVATE acr_gen1)
 add_test(NAME gen1_moa_flow COMMAND test_gen1_moa_flow)
+add_executable(test_gen1_story tests/test_gen1_story.c)
+target_link_libraries(test_gen1_story PRIVATE acr_gen1)
+add_test(NAME gen1_story COMMAND test_gen1_story)
 add_executable(test_gen1_gimmick tests/test_gen1_gimmick.c)
 target_link_libraries(test_gen1_gimmick PRIVATE acr_gen1)
 add_test(NAME gen1_gimmick COMMAND test_gen1_gimmick)
@@ -382,6 +451,14 @@ target_sources(acr_net PRIVATE src/net/acr_replay.c)
 add_executable(test_replay tests/test_replay.c)
 target_link_libraries(test_replay PRIVATE acr_net)
 add_test(NAME replay COMMAND test_replay)
+# Damaged input (2026-12-17 audit): packets, shared missions, lists and saves
+# with random damage must never crash, overrun or hang their readers. Not on
+# Windows (it lists folders with dirent and uses alarm()).
+if(UNIX)
+    add_executable(test_damaged_input tests/test_damaged_input.c)
+    target_link_libraries(test_damaged_input PRIVATE acr_net)
+    add_test(NAME damaged_input COMMAND test_damaged_input ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 add_executable(test_models tests/test_models.c)
 target_link_libraries(test_models PRIVATE acr_import_lib)
 add_test(NAME models COMMAND test_models ${CMAKE_CURRENT_BINARY_DIR}/test_models.png)
@@ -407,6 +484,16 @@ add_test(NAME moa_region COMMAND test_moa_region)
 add_executable(test_ac2_model tests/test_ac2_model.c)
 target_link_libraries(test_ac2_model PRIVATE acr_import_lib)
 add_test(NAME ac2_model COMMAND test_ac2_model)
+# [Gen2] the AC2 import's zlib/PNG compressor, read back by the game's inflate
+add_executable(test_gen2_deflate tests/test_gen2_deflate.c)
+target_link_libraries(test_gen2_deflate PRIVATE acr_import_lib acr_model)
+add_test(NAME gen2_deflate COMMAND test_gen2_deflate)
+# [Gen2] the whole AC2 import on real disc files (never in this repo): skipped
+# unless ACR_AC2_SPLIT names AC2's split files (docs/research/gen2-import.md)
+add_executable(test_gen2_import_disc tests/test_gen2_import_disc.c)
+target_link_libraries(test_gen2_import_disc PRIVATE acr_import_lib acr_model)
+add_test(NAME gen2_import_disc COMMAND test_gen2_import_disc "" ${CMAKE_CURRENT_BINARY_DIR}/gen2_import_disc_work)
+set_tests_properties(gen2_import_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
 
 if(ACR_BUILD_GAME)
     include(FetchContent)
@@ -425,16 +512,17 @@ if(ACR_BUILD_GAME)
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(SDL3)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
-                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
-                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
+                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/gen2_missions.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
+                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c src/platform/sdl3/aim_assist.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
-                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
-                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
-                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
+                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_hud_gen2.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/fight_replay.c src/platform/sdl3/replay_file.c src/platform/sdl3/replay_list.c src/platform/sdl3/fight_cam.c src/platform/sdl3/end_cam.c src/platform/sdl3/photo_filter.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
+                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/quick_match.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
+                   src/platform/sdl3/fx.c src/platform/sdl3/fx_gen2.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/weather.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
-                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
+                   src/platform/sdl3/missions.c src/platform/sdl3/wingmen.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
+                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c src/platform/sdl3/career.c src/platform/sdl3/ui_motion.c
+                   src/platform/sdl3/challenges.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).
@@ -478,10 +566,10 @@ if(ACR_BUILD_GAME)
         set(ACR_SDL_TARGET SDL3::SDL3-static)
     endif()
     if(ACR_RENDER_GLES)
-        add_library(acr_render_gl STATIC src/render/acr_render_gles.c)
+        add_library(acr_render_gl STATIC src/render/acr_render_gles.c src/render/acr_vision.c)
         target_compile_definitions(armored-corer PRIVATE ACR_GLES=1)
     else()
-        add_library(acr_render_gl STATIC src/render/acr_render_gl.c)
+        add_library(acr_render_gl STATIC src/render/acr_render_gl.c src/render/acr_vision.c)
     endif()
     target_include_directories(acr_render_gl PUBLIC src/render)
     target_include_directories(armored-corer PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)

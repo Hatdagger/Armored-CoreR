@@ -67,9 +67,11 @@ static int number_list(const char *q, long *v, int max) {
     return n;
 }
 
-int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
-    memset(out, 0, sizeof *out);
-    if (!text) return 0;
+/* Adds text's parts after those out already has; entries whose id is already
+ * there are dropped (AC2's own part wins). */
+static int shop_parse_into(const char *text, acr_gen2_shop *out) {
+    const int first = out->count;
+    if (!text) return first;
     acr_gen2_shop_part *p = NULL;
     for (const char *line = text; line && *line; ) {
         while (*line == ' ' || *line == '\t') ++line;
@@ -89,6 +91,7 @@ int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
             else if ((q = line_value(line, "type"))) quoted(q, p->type, sizeof p->type);
             else if ((q = line_value(line, "price")) && number_list(q, v, 1) == 1 && v[0] >= 0) p->price = (uint32_t)v[0];
             else if ((q = line_value(line, "maker")) && number_list(q, v, 1) == 1) p->maker = (uint8_t)v[0];
+            else if ((q = line_value(line, "aa")) && number_list(q, v, 1) == 1) p->aa = v[0] != 0;
             else if ((q = line_value(line, "weapon")) && number_list(q, v, 4) == 4) {
                 p->has_weapon = 1;
                 for (int i = 0; i < 4; ++i) p->weapon[i] = (uint16_t)v[i];
@@ -100,12 +103,25 @@ int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
         line = strchr(line, '\n');
         if (line) ++line;
     }
-    /* drop entries without an id or a known category */
-    int k = 0;
-    for (int i = 0; i < out->count; ++i)
-        if (out->part[i].f && out->part[i].cat < ACR_GEN2_CATS) out->part[k++] = out->part[i];
+    /* drop entries without an id or a known category, or already listed */
+    int k = first;
+    for (int i = first; i < out->count; ++i) {
+        const acr_gen2_shop_part *e = &out->part[i];
+        int dup = 0;
+        for (int j = 0; j < k && !dup; ++j) dup = out->part[j].f == e->f;
+        if (e->f && e->cat < ACR_GEN2_CATS && !dup) out->part[k++] = *e;
+    }
     out->count = k;
     return k;
+}
+
+int acr_gen2_shop_parse(const char *text, acr_gen2_shop *out) {
+    memset(out, 0, sizeof *out);
+    return shop_parse_into(text, out);
+}
+
+int acr_gen2_shop_parse_more(const char *text, acr_gen2_shop *out) {
+    return shop_parse_into(text, out);
 }
 
 const acr_gen2_shop_part *acr_gen2_shop_find(const acr_gen2_shop *s, uint16_t f) {
@@ -128,11 +144,50 @@ int acr_gen2_weapon_arms(const acr_gen2_shop_part *arms) {
 int acr_gen2_two_slot(const acr_gen2_shop_part *back) {
     return back && back->cat == ACR_GEN2_CAT_BACK && (back->w[7] & 0xFF) == 1;
 }
+/* A float stored in two record words (low, high). */
+static float word_float(const acr_gen2_shop_part *p, int i) {
+    const uint32_t u = (uint32_t)p->w[i] | (uint32_t)p->w[i + 1] << 16;
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return f == f && f > 0.0f && f < 100000.0f ? f : 0.0f;
+}
+
+int acr_gen2_radar(const acr_gen2_shop_part *head, const acr_gen2_shop_part *back_l, const acr_gen2_shop_part *back_r,
+                   float *range, int *scan) {
+    float r = 0.0f;
+    int sc = 0;
+    if (head && head->cat == ACR_GEN2_CAT_HEAD && (head->w[14] & 0x100)) {
+        r = word_float(head, 15);
+        sc = head->w[19];
+    }
+    const acr_gen2_shop_part *bk[2] = { back_l, back_r };
+    for (int i = 0; i < 2; ++i) {
+        const acr_gen2_shop_part *b = bk[i];
+        if (!b || b->cat != ACR_GEN2_CAT_BACK || strcmp(b->type, "RADAR") != 0) continue;
+        const float br = word_float(b, 15);
+        if (br > r) { r = br; sc = ACR_GEN2_BACK_RADAR_SCAN; }
+    }
+    if (r <= 0.0f) { r = 0.0f; sc = 0; }
+    else if (sc <= 0) sc = ACR_GEN2_BACK_RADAR_SCAN;
+    if (range) *range = r;
+    if (scan) *scan = sc;
+    return r > 0.0f;
+}
 int acr_gen2_option_slots(const acr_gen2_shop_part *opt) { return opt && opt->cat == ACR_GEN2_CAT_OPTION ? opt->w[7] : 0; }
 int acr_gen2_core_slots(const acr_gen2_shop_part *core) { return core && core->cat == ACR_GEN2_CAT_CORE ? core->w[13] & 0xFF : 0; }
 
 void acr_gen2_garage_ac_default(acr_gen2_garage_ac *ac) {
     static const uint16_t k[ACR_GEN2_SLOTS] = { 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 0, 0, 0, 0, 3700, 0 };
+    memset(ac, 0, sizeof *ac);
+    memcpy(ac->slot, k, sizeof k);
+    snprintf(ac->name, sizeof ac->name, "GEN 2 AC");
+}
+
+/* AC2's own starting AC (SLUS_200.14 0x1EC570 writes it as one index per
+ * shop category: 0, 1, 1, 0, 0, 0, 0, 0, none, none, 0, 20, 0, 0, no
+ * optional parts; docs/research/gen2-garage.md "A new game"). */
+void acr_gen2_garage_ac_start(acr_gen2_garage_ac *ac) {
+    static const uint16_t k[ACR_GEN2_SLOTS] = { 3400, 3421, 3431, 3460, 3500, 3520, 3540, 3560, 0, 0, 3640, 3620, 3700, 3730 };
     memset(ac, 0, sizeof *ac);
     memcpy(ac->slot, k, sizeof k);
     snprintf(ac->name, sizeof ac->name, "GEN 2 AC");
@@ -299,10 +354,10 @@ static void own_add(acr_gen2_garage *g, uint16_t f, int n) {
 
 void acr_gen2_garage_new(acr_gen2_garage *g) {
     memset(g, 0, sizeof *g);
-    acr_gen2_garage_ac_default(&g->ac);
+    acr_gen2_garage_ac_start(&g->ac);   /* AC2's new game: its starting AC's parts, nothing else */
     for (int i = 0; i < ACR_GEN2_SLOTS; ++i) own_add(g, g->ac.slot[i], 1);
-    g->credits = 0;
-    g->all_parts = 1;
+    g->credits = ACR_GEN2_START_CREDITS;
+    g->all_parts = 0;
 }
 
 int acr_gen2_owned(const acr_gen2_garage *g, uint16_t f) {
@@ -409,6 +464,7 @@ int acr_gen2_garage_write(const acr_gen2_garage *g, char *out, int size) {
     put(&o, "# Armored-CoreR's Gen 2 garage (Armored Core 2 parts; Gen 2 project). Kept apart from the\n"
             "# Gen 1 saves. Parts are AC2 shop packages (F block ids, gen2/ac2/shop.toml).\n"
             "gen2_garage = 1\ncredits = %ld\nall_parts = %d\n", (long)g->credits, g->all_parts ? 1 : 0);
+    put(&o, "versus_gen1 = %d\n", g->versus_gen1 ? 1 : 0);   /* [Gen2] B4: VERSUS AC */
     put_ac(&o, "", &g->ac);
     put(&o, "owned = [");
     for (int i = 0; i < g->own_count; ++i) put(&o, "%s%u, %u", i ? ", " : "", (unsigned)g->own_f[i], (unsigned)g->own_n[i]);
@@ -460,6 +516,7 @@ int acr_gen2_garage_parse(const char *text, acr_gen2_garage *g) {
     const char *q;
     if ((q = find_key(text, "credits")) && number_list(q, v, 1) == 1) r.credits = (int32_t)v[0];
     if ((q = find_key(text, "all_parts")) && number_list(q, v, 1) == 1) r.all_parts = v[0] != 0;
+    if ((q = find_key(text, "versus_gen1")) && number_list(q, v, 1) == 1) r.versus_gen1 = v[0] != 0;
     if ((q = find_key(text, "owned"))) {
         const int n = number_list(q, v, 2 * ACR_GEN2_OWN_MAX);
         for (int i = 0; i + 1 < n; i += 2)

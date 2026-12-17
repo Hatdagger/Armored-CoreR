@@ -83,16 +83,57 @@ typedef struct battle_hud_state {
      * it), the AC2 energy bar bottom centre (its red zone; the caller sets
      * BATTLE_HUD_MSG_CHARGING from the AC2 bar), the
      * heat gauge over it (OVERHEAT), OVER BOOST while it charges or burns,
-     * and the speed in km/h bottom left, one decimal as AC2 shows it. A first
-     * layout: AC2's own HUD positions are still to be measured from the game. */
+     * and the speed in km/h bottom left, one decimal as AC2 shows it.
+     * 2026-12-17: with an import that has AC2's HUD pictures (gen2/ac2/hud)
+     * AC2's own HUD is drawn instead (battle_hud_gen2.c); these gauges stay
+     * for older imports. */
     struct {
         int on;
         int energy, energy_max, red_zone, charging;
         int heat, heat_limit, overheat;      /* any units, the same for both */
         int kmh_x10;                         /* speed, tenths of km/h */
         int ob;                              /* 1 charging, 2 burning */
+        /* AC2's own HUD (battle_hud_gen2.c, docs/research/gen2-hud.md):
+         * the head's maker picks one of its two designs (0 Zio's rounded
+         * frames, 1 the others' angular ones); each weapon's slot names
+         * its row (0 right arm, 1 back left, 2 back right, 3 inside);
+         * the altitude tapes read alt (AC2 units above the floor). */
+        int maker;
+        int slot[BATTLE_HUD_MAX_WEAPONS];
+        int locked;                          /* LOCKED lit: the FCS has a lock */
+        float alt;
+        int scope;                           /* the radar screen's picture, 0-3 */
+        /* The AC's radar (acr_gen2_radar): its range in AC2 units (0: no
+         * radar, no blips) and the frames between sweeps; the blips stand
+         * still between sweeps as AC2's do. The other ACs' up (other[].up,
+         * enemy_up) colours them by height. */
+        float radar_range;
+        int radar_scan;
+        int pane;                            /* split screen: whose pane (0, 1): each keeps its own sweep */
+        /* its extension (acr_gen2_ext.h), bottom right: type and state,
+         * NULL for none; ext_ammo -1 for one with no shots */
+        const char *ext_type, *ext_state;
+        int ext_ammo, ext_on;
     } gen2;
 } battle_hud_state;
+
+/* [Gen2] Armored Core 2's own battle HUD, drawn for gen2.on as the game
+ * draws it (battle_hud_gen2.c): its pictures are <import>/gen2/ac2/hud
+ * (acr-import). 0 until an import with them is there; battle_hud_draw
+ * falls back to the first-guess gauges then. */
+int  battle_hud_gen2_ready(const char *import_dir);
+void battle_hud_gen2_draw(const battle_hud_state *s, float hud_w, int frame);
+/* AC2's sight, missile cursor, aiming guide and lock-on markers
+ * (battle_hud_gen2.c, from 0x158F50), for an AC2 AC you fly. 0 from
+ * _sight_ok until an import with the sight pictures (hud/sight-*.png) is
+ * there: the Gen 1 ones are drawn then. Points are HUD grid positions;
+ * `width` the line width DISPLAY > LOCK SIGHT asks for. kind: 0 guns and
+ * rockets, 1 missiles, 2 back cannons; distance in AC2 units. */
+int  battle_hud_gen2_sight_ok(void);
+void battle_hud_gen2_sight(const float hx[8], const float hy[8], float width, int locked);
+void battle_hud_gen2_missile_cursor(float hud_w, int frame, float hx, float hy, float width);
+void battle_hud_gen2_guide(float x0, float y0, float x1, float y1, float width);
+void battle_hud_gen2_lock_marker(float hud_w, int frame, float hx, float hy, int kind, int locked, int distance, int locks);
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an
  * older import): the HUD is then drawn with plain text and boxes. */
@@ -116,6 +157,15 @@ void battle_hud_text(float hud_w, int frame, int anchor, float x, float y, const
  * WIN, LOSE, DRAW, TIME UP. y is the top, PS1 screen lines. */
 enum { BATTLE_HUD_WIN, BATTLE_HUD_LOSE, BATTLE_HUD_DRAW, BATTLE_HUD_TIME_UP };
 void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8_t g, uint8_t b);
+/* The end of a fight, dressed up (docs/CHANGELOG.md, 2026-12-17 "End banner"):
+ * a dark band opens across the view at HUD y (480 grid), `h` tall, a line
+ * shoots in along its top and bottom, a flash, and `text` (may be NULL: the
+ * band alone, behind the disc's WIN / LOSE) closes in from wide-spaced
+ * letters. `t_ms` since the fight ended. ACR_NO_FLAIR=1: nothing drawn. */
+void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b);
+/* How dark the banner's band is (150 as standard): lighter while the end
+ * camera shows the ACs behind it (end_cam.h). */
+void battle_hud_end_banner_shade(int alpha);
 /* The round's start, big and green in the middle: READY (ready = 1), else GO. */
 void battle_hud_start_word(float hud_w, int frame, int ready);
 

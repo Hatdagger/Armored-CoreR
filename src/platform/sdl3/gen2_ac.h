@@ -74,6 +74,13 @@ void     gen2_ac_free(gen2_ac *g);
  * Gen 1 AC (`scale` = ACR_GEN1_MODEL_SCALE). `flash`: hit blink. */
 void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale, int flash,
                   const acr_lighting *light);
+/* [Gen2] Where the last gen2_ac_draw put the booster's flames (1-2
+ * nozzles, 0 for an AC with neither booster nor core) and the left arm
+ * (root = shoulder, tip = hand), in world units: the shared effects' rig
+ * (fx_set_rig), so boost flames, HEAT HAZE and the blade's beam follow an
+ * AC2 AC as they follow a Gen 1 one. 0 before its first draw, 1 with no
+ * left arm found (root / tip unset), 2 with both. */
+int gen2_ac_rig(const gen2_ac *g, float nozzle[2][3], int *nozzles, float root[3], float tip[3]);
 /* Plays a clip by name prefix ("47" or "47_idle_loop"), overriding the
  * automatic pick until called with NULL. 1 if found. */
 int  gen2_ac_force_clip(gen2_ac *g, const char *prefix);
@@ -95,6 +102,11 @@ int  gen2_ac_gait(const gen2_ac *g, struct acr_gen2_gait *out);
 /* [Gen2] Which back cannons are out (bit 0 left, bit 1 right): the
  * picked weapon. The others' barrels fold up (build.toml fold_back_l/_r). */
 void gen2_ac_back_ready(gen2_ac *g, int sides);
+/* [Gen2] A left-arm shield raised (1) or lowered (0): the left arm takes
+ * AC2's guard pose (motion 61) over whatever the body plays, easing in and
+ * out over a second as AC2 does. Imports without motion 61 for the AC's
+ * motion set (before 2026-12-17's acr-import, for non-biped legs) don't move it. */
+void gen2_ac_shield(gen2_ac *g, int up);
 /* [Gen2] Phase B step B1: roster entry i's AC for the player to fly, a
  * copy of its own (loaded once and kept, apart from gen2_ac_load_index's),
  * so a mirror match's two ACs pick their clips each by their own movement.

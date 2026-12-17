@@ -25,6 +25,7 @@ typedef enum garage_command {
     GC_TEST,        /* AC TEST with the current build (it passed the check) */
     GC_GEN2_TEST,   /* [Gen2] GARAGE > GEN 2 TEST: AC TEST against the Gen 2 test AC, AI flown (ACR_GEN2 builds) */
     GC_GEN2_GARAGE, /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.h, ACR_GEN2 builds) */
+    GC_GEN2_MISSIONS, /* [Gen2] MISSION > AC2 MISSIONS: AC2's story missions (gen2_missions.h, ACR_GEN2 builds) */
     GC_NETWORK,     /* the NETWORK screen (host or join a match; the build passed the check) */
     GC_SPLIT,       /* MULTIPLAYER > SPLIT SCREEN: two players on this PC */
     GC_LAN,         /* MULTIPLAYER > LAN: the NETWORK screen, local network / direct IP only */
@@ -36,9 +37,12 @@ typedef enum garage_command {
     GC_VIDEO,       /* SYSTEM > SETTINGS > VIDEO */
     GC_AUDIO,       /* SYSTEM > SETTINGS > AUDIO */
     GC_GRAPHICS,    /* SYSTEM > SETTINGS > GRAPHICS (2026-12-07) */
+    GC_ACCESS,      /* SYSTEM > SETTINGS > ACCESSIBILITY (2026-12-17, docs/ACCESSIBILITY.md) */
     GC_AI,          /* SYSTEM > SETTINGS > AI PILOTS */
     GC_MAIL,        /* MISSION > MAIL: the inbox (mail.c) */
     GC_TRAINING,    /* MISSION > TRAINING: fly the new-player training (tutorial.h) */
+    GC_REPLAYS,     /* DATA > REPLAYS: the saved fight replays (replay_list.h) */
+    GC_CHALLENGES,  /* MISSION > CHALLENGES: the daily and weekly challenges (challenges.h) */
     GC_UPDATES,     /* SYSTEM > SETTINGS > UPDATES (Android APK / PC desktop-latest from GitHub) */
     GC_SAVELOC,     /* DATA > SAVE LOCATION (Android): where the progress is kept (save_loc.h) */
     GC_REIMPORT,    /* SYSTEM > SETTINGS > RE-IMPORT DISC: pick a disc, import it over the old one */
@@ -54,6 +58,7 @@ typedef enum garage_command {
     GC_SPLIT_SOUND_NEXT,  /* MULTIPLAYER > SOUND (split screen): the next sound split choice */
     GC_AI_PILOT,    /* GARAGE > AI PILOT: AI pilot training (ai_pilot.h) */
     GC_AC1_WORKBENCH, /* ARENA > ARMORED CORE with the AC1 workbench on (ac1_workbench.h) */
+    GC_CAREER,      /* MISSION > PILOT CAREER (career.h) */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
 

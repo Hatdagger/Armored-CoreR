@@ -1,5 +1,6 @@
 /* [Gen2] Armored Core 2 arena stages (roadmap step 1). Format notes:
  * docs/research/gen2-stages.md; research script tools/gen2/stage.py. */
+#include "../../src/gen2/acr_gen2_stage_names.h"   /* [Gen2] AC2's own stage names */
 #include "acr_stages_ac2.h"
 
 #include <errno.h>
@@ -17,6 +18,7 @@
 
 #include "acr_models_ac2.h"   /* ACR_AC2_SCALE */
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_deflate.h"       /* [Gen2] acr_write_png8_packed */
 
 /* AC2 units -> Gen 1 world units (a model unit is a quarter of a world unit). */
 #define WORLD (ACR_AC2_SCALE / 4.0f)
@@ -28,6 +30,8 @@
 /* Materials a visual file holds: the engine reads 16 a file (ACR_MTL_MAX),
  * the first file's first one being the untextured faces' "flat". */
 #define TEX_PER_FILE 15
+#define MAX_UNIT_MODELS 8   /* [Gen2] a mission map's own unit models (unit-K.obj) */
+#define UNIT_MIN_MESHES 4   /* [Gen2] fewer: a prop (map 125's 3-mesh gate), not a unit */
 /* An object this big (AC2 units, its box's half diagonal) is a sky dome or
  * cloud layer: drawn around the eye, as Gen 1 stages' skies are. */
 #define SKY_RADIUS 8000.0f
@@ -120,13 +124,20 @@ typedef struct tri {
 
 /* Every triangle of a model, in its own space (AC2 units, y down), each
  * mesh at its place. Returns the count (all of them; at most `max` kept). */
+static uint32_t model_tris_sel(const stage2 *s, const object *ob, int only, tri *out, uint32_t max);
 static uint32_t model_tris(const stage2 *s, const object *ob, tri *out, uint32_t max) {
+    return model_tris_sel(s, ob, -1, out, max);
+}
+
+/* As model_tris, only mesh `only` (-1: all). */
+static uint32_t model_tris_sel(const stage2 *s, const object *ob, int only, tri *out, uint32_t max) {
     const uint8_t *m = s->d + ob->model;
     const uint32_t cnt = le32(m), size = ob->size;
     const size_t blocks = 16u + 16u * cnt;
     if (blocks + 0x50u * cnt > size) return 0;
     uint32_t count = 0;
     for (uint32_t k = 0; k < cnt; ++k) {
+        if (only >= 0 && k != (uint32_t)only) continue;
         float at[3];
         for (int i = 0; i < 3; ++i) at[i] = lef(m + blocks + 0x50u * k + 4u * i);
         size_t o = le32(m + 16 + 16u * k + 4);
@@ -305,7 +316,7 @@ static int write_tex(const char *path, const tex *t) {
     if (!idx) return 0;
     for (size_t i = 0; i < (size_t)t->w * t->h; ++i)
         idx[i] = t->bpp == 8 ? t->pix[i] : (uint8_t)((i & 1) ? t->pix[i / 2] >> 4 : t->pix[i / 2] & 0x0F);
-    const int ok = acr_write_png8(path, t->w, t->h, idx, rgb, alpha);
+    const int ok = acr_write_png8_packed(path, t->w, t->h, idx, rgb, alpha);
     free(idx);
     return ok;
 }
@@ -511,6 +522,26 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
     }
     if (!s.objs) { ok = 0; set_err(err, err_size, "no models in the Armored Core 2 stage file", NULL); }
 
+    /* [Gen2] 2026-12-17: a mission map's own units (MTs, helicopters, an AC):
+     * models of 4+ meshes stored after the stage's objects, each followed by
+     * its motion block (u32 node count, then 0x0011C200, 0x52, 0x00F6CACD ...),
+     * before the texture directory. Arena stages have none. They take object
+     * slots after the stage's (no node places them). */
+    const int stage_objs = s.objs;
+    int unit_obj[MAX_UNIT_MODELS], units = 0;
+    for (size_t u = o; ok && u + 16 <= tdir && units < MAX_UNIT_MODELS && s.objs < MAX_OBJECTS; u += 16) {
+        if (!is_model(&s, u, tdir) || le32(data + u) < UNIT_MIN_MESHES) continue;
+        object *ob = &s.obj[s.objs];
+        memset(ob, 0, sizeof *ob);
+        ob->model = (uint32_t)u;
+        ob->size = le32(data + u + 4);
+        ob->tris = model_tris(&s, ob, t, 65536);
+        if (ob->tris < 16) continue;                               /* not a body */
+        unit_obj[units++] = s.objs++;
+        u += ob->size - 16;
+    }
+    info->unit_models = (uint32_t)units;
+
     /* Object k = the k-th distinct node id (not 0) in the order the nodes
      * first use them; a stage can hold one more object, never placed. */
     if (ok) {
@@ -520,12 +551,21 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
             if (!nd->id) continue;
             int found = -1;
             for (uint32_t j = 1; j < i && found < 0; ++j) if (s.node[j].id == nd->id) found = s.node[j].obj;
-            if (found < 0 && next < s.objs) found = next++;
+            if (found < 0 && next < stage_objs) found = next++;
             nd->obj = found;
         }
+        /* [Gen2] a unit model stored among the stage's objects (maps 137, 108):
+         * one of 4+ meshes no node places. */
+        for (int k = 0; k < stage_objs && units < MAX_UNIT_MODELS; ++k) {
+            if (le32(data + s.obj[k].model) < UNIT_MIN_MESHES || s.obj[k].tris < 16) continue;
+            int placed = 0;
+            for (uint32_t i = 1; i < nodes && !placed; ++i) placed = s.node[i].obj == k && s.node[i].id;
+            if (!placed) unit_obj[units++] = k;
+        }
+        info->unit_models = (uint32_t)units;
         find_lights(&s, table_end, first_obj);
         read_textures(&s, tdir);
-        info->nodes = nodes; info->objects = (uint32_t)s.objs; info->textures = (uint32_t)s.texs;
+        info->nodes = nodes; info->objects = (uint32_t)stage_objs; info->textures = (uint32_t)s.texs;
     }
 
     /* Textures the drawn faces use, numbered in that order; the sky's too. */
@@ -551,6 +591,13 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                 if (ti < 0) continue;
                 if (s.tex[ti].out < 0) s.tex[ti].out = outs++;
                 if (sky) used_sky[ti] = 1;
+            }
+        }
+        for (int u = 0; ok && u < units; ++u) {   /* [Gen2] the map's own units */
+            const uint32_t nt = model_tris(&s, &s.obj[unit_obj[u]], t, 65536);
+            for (uint32_t k = 0; k < nt && k < 65536; ++k) {
+                const int ti = tex_of(&s, t[k].tex0);
+                if (ti >= 0 && s.tex[ti].out < 0) s.tex[ti].out = outs++;
             }
         }
         for (int i = 0; ok && i < s.texs; ++i) {
@@ -620,6 +667,42 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                 if (fclose(vo.f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
             }
         }
+    }
+
+    /* [Gen2] unit-K.obj: the map's own unit models (K: those after the objects, then unplaced ones among them),
+     * around their own origin (feet at y 0 as stored), at the stage's scale,
+     * in their stored colours; their textures are the stage's texture-NN.png.
+     * Older imports' extra files go. */
+    for (int u = 0; ok && u < MAX_UNIT_MODELS; ++u) {
+        char base[32];
+        snprintf(base, sizeof base, "unit-%d", u);
+        if (u >= units) {
+            snprintf(path, sizeof path, "%s/%s.obj", dir, base); remove(path);
+            snprintf(path, sizeof path, "%s/%s.mtl", dir, base); remove(path);
+            continue;
+        }
+        const object *ob = &s.obj[unit_obj[u]];
+        const uint32_t nt = model_tris(&s, ob, t, 65536);
+        static uint8_t used[MAX_TEX];
+        memset(used, 0, sizeof used);
+        for (uint32_t k = 0; k < nt && k < 65536; ++k) { const int ti = tex_of(&s, t[k].tex0); if (ti >= 0) used[ti] = 1; }
+        snprintf(path, sizeof path, "%s/%s.mtl", dir, base);
+        if (!write_mtl(path, &s, 0, 1, used)) { ok = 0; set_err(err, err_size, "cannot write", path); break; }
+        snprintf(path, sizeof path, "%s/%s.obj", dir, base);
+        vis_out vo;
+        memset(&vo, 0, sizeof vo);
+        if (!(vo.f = fopen(path, "w"))) { ok = 0; set_err(err, err_size, "cannot write", path); break; }
+        fprintf(vo.f, "# Armored Core 2 mission map %u: its own unit model %d (%u meshes, file +0x%X), at rest,\n"
+                      "# around its own origin. Engine axes and world units as visual.obj.\n"
+                      "mtllib %s.mtl\no %s\n", s.id, u, (unsigned)le32(data + ob->model), (unsigned)ob->model, base, base);
+        node id0;
+        memset(&id0, 0, sizeof id0);
+        id0.scl[0] = id0.scl[1] = id0.scl[2] = 1.0f;
+        id0.R[0] = id0.R[4] = id0.R[8] = 1.0f;
+        id0.obj = unit_obj[u];
+        id0.light_map = id0.light_unit = id0.fog = -1;
+        put_node(&s, &id0, t, nt < 65536 ? nt : 65536, -1, 1.0f, &vo);
+        if (fclose(vo.f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
     }
 
     /* collision.obj: each object's collision polygons, placed by its nodes,
@@ -747,7 +830,16 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
             fprintf(f, "# Armored Core 2 arena stage (AC2DATA.BIN file %u). Engine world units\n"
                        "# (%.4f a unit of AC2's); y is down as in the game, x mirrored (x = -(game x)).\n",
                     file_id, (double)WORLD);
-            fprintf(f, "id = %u\nname = \"AC2 ARENA %u\"\nkind = \"arena\"\ngeneration = 2\n", file_id, arena);
+            /* [Gen2] B4: the VS mode's: 176-183 the arenas again (their bounds),
+             * 170-175 six mission maps (VS MAP 1-6) */
+            const unsigned vs = file_id >= ACR_AC2_VS_FIRST && file_id < ACR_AC2_VS_FIRST + ACR_AC2_VS_COUNT
+                                    ? file_id - ACR_AC2_VS_FIRST + 1 : 0;
+            /* AC2's own names (src/gen2/acr_gen2_stage_names.h); the old numbered ones otherwise */
+            const char *own = acr_gen2_stage_name(file_id);
+            if (own) fprintf(f, "id = %u\nname = \"%s\"\nkind = \"%s\"\ngeneration = 2\n", file_id, own, vs ? "versus" : "arena");
+            else if (vs > 6) fprintf(f, "id = %u\nname = \"AC2 VS ARENA %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs - 6);
+            else if (vs) fprintf(f, "id = %u\nname = \"AC2 VS MAP %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs);
+            else fprintf(f, "id = %u\nname = \"AC2 ARENA %u\"\nkind = \"arena\"\ngeneration = 2\n", file_id, arena);
             fprintf(f, "visual_faces = %u\nsky_faces = %u\ncollision_polygons = %u\nnodes = %u\nobjects = %u\n",
                     info->faces, info->sky_faces, info->collision_polygons, nodes, (unsigned)s.objs);
             /* Starts: x, y, z, facing (4,096 a turn). AC2's yaw t faces
@@ -847,4 +939,376 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
 
     free(s.node); free(s.obj); free(s.tex); free(t);
     return ok;
+}
+
+/* ---- [Gen2] mission maps' unit models (acr_stages_ac2.h) ---- */
+
+#define MU (4.0f * WORLD)   /* Gen 1 model units (demo_units.c UNIT_SCALE: 4 a world unit) a unit of AC2's */
+
+/* A unit model's skeleton and motions: the motion bank right after the
+ * model (u32 rows, then 0x0011C200 / 0 / 0x400 ...; row 1 a dummy, row m + 2 = motion m at
+ * its u32 offset from the bank), each motion a clip as the ACs' (header:
+ * u16 nodes at +8, u16 frames at +0xC; 0x30 a node: +4 keys, +8 first
+ * child, +0xC next sibling, offsets from the clip; keys 0x80: u16 frame,
+ * u16 frames to the next key (0xFFFF last), position at +0x10, rotation at
+ * +0x40, radians). Mesh k hangs on node k + 2 (checked: every mesh's place
+ * is that node's, motion 0 lifted onto it). */
+#define RIG_NODES 64
+#define RIG_MOTIONS 64
+typedef struct rig {
+    int nodes, motions;
+    int parent[RIG_NODES];
+    float bind[RIG_NODES][3];              /* local, AC2 units (motion 0, node 1 lifted) */
+    float lift[3];                         /* node 1's lift onto the meshes */
+    size_t clip[RIG_MOTIONS];              /* 0: none */
+} rig;
+
+static int rig_key(const stage2 *s, size_t c, int node, float t, float pos[3], float rot[3]) {
+    size_t k = c + le32(s->d + c + 16 + 0x30u * (size_t)node + 4);
+    for (int guard = 0; guard < 2000; ++guard) {
+        if (k + 0x80 > s->n) return 0;
+        const unsigned fa = s->d[k] | s->d[k + 1] << 8, step = s->d[k + 2] | s->d[k + 3] << 8;
+        const unsigned fb = step == 0xFFFF ? 0xFFFF : fa + step;   /* the 2nd u16: frames to the next key */
+        if (fb == 0xFFFF || t < (float)fb || k + 0x100 > s->n) {
+            float w = 0;
+            if (fb != 0xFFFF && fb > fa && k + 0x100 <= s->n) w = (t - (float)fa) / (float)(fb - fa);
+            if (w < 0) w = 0;
+            if (w > 1) w = 1;
+            for (int i = 0; i < 3; ++i) {
+                const float p0 = lef(s->d + k + 0x10 + 4 * i), r0 = lef(s->d + k + 0x40 + 4 * i);
+                const float p1 = w > 0 ? lef(s->d + k + 0x90 + 4 * i) : p0, r1 = w > 0 ? lef(s->d + k + 0xC0 + 4 * i) : r0;
+                pos[i] = p0 + (p1 - p0) * w;
+                rot[i] = r0 + (r1 - r0) * w;
+                if (!isfinite(pos[i])) pos[i] = 0;
+                if (!isfinite(rot[i])) rot[i] = 0;
+            }
+            return 1;
+        }
+        k += 0x80;
+    }
+    return 0;
+}
+
+static int read_rig(const stage2 *s, const object *ob, rig *r) {
+    memset(r, 0, sizeof *r);
+    const size_t bank = (size_t)ob->model + ob->size;
+    if (bank + 0x40 > s->n) return 0;
+    const uint32_t rows = le32(s->d + bank);
+    if (rows < 3 || rows > 200 || bank + 16u * rows > s->n) return 0;
+    const int meshes = (int)le32(s->d + ob->model);
+    for (uint32_t m = 0; m + 2 < rows && m < RIG_MOTIONS; ++m) {
+        const size_t c = bank + le32(s->d + bank + 16u * (m + 2) + 4);
+        if (c == bank || c + 16 > s->n || (s->d[c + 4] | s->d[c + 5] << 8) != 0x100) continue;
+        const int nn = s->d[c + 8] | s->d[c + 9] << 8;
+        if (!r->nodes) {
+            if (nn < meshes + 2 || nn > RIG_NODES || c + 16 + 0x30u * (size_t)nn > s->n) return 0;
+            r->nodes = nn;
+        }
+        if (nn != r->nodes) continue;
+        r->clip[m] = c;
+        r->motions = (int)m + 1;
+    }
+    if (!r->clip[0]) return 0;
+    /* parents from the child / sibling links of motion 0 */
+    const size_t c = r->clip[0];
+    int child[RIG_NODES], sib[RIG_NODES];
+    for (int i = 0; i < r->nodes; ++i) {
+        const uint32_t a = le32(s->d + c + 16 + 0x30u * (size_t)i + 8), b = le32(s->d + c + 16 + 0x30u * (size_t)i + 12);
+        child[i] = a ? (int)((a - 16) / 0x30) : -1;
+        sib[i] = b ? (int)((b - 16) / 0x30) : -1;
+        if (child[i] >= r->nodes || sib[i] >= r->nodes) return 0;
+        r->parent[i] = -2;
+    }
+    int stack[RIG_NODES * 2], sp = 0, seen = 0;
+    stack[sp++] = 0; stack[sp++] = -1;
+    while (sp) {
+        int par = stack[--sp], i = stack[--sp];
+        for (; i >= 0; i = sib[i]) {
+            if (r->parent[i] != -2 || ++seen > r->nodes) return 0;
+            r->parent[i] = par;
+            if (child[i] >= 0 && sp + 2 <= RIG_NODES * 2) { stack[sp++] = child[i]; stack[sp++] = i; }
+        }
+    }
+    for (int i = 0; i < r->nodes; ++i) {
+        if (r->parent[i] == -2 || r->parent[i] >= i) return 0;   /* parents before children */
+        float rot[3];
+        if (!rig_key(s, c, i, 0, r->bind[i], rot)) return 0;
+    }
+    memset(r->bind[0], 0, sizeof r->bind[0]);
+    /* the meshes' places: node k + 2's, motion 0 lifted by one offset */
+    float acc[RIG_NODES][3];
+    for (int i = 0; i < r->nodes; ++i)
+        for (int j = 0; j < 3; ++j) acc[i][j] = r->bind[i][j] + (r->parent[i] >= 0 ? acc[r->parent[i]][j] : 0);
+    const uint8_t *blk = s->d + ob->model + 16 + 16u * (size_t)meshes;
+    for (int j = 0; j < 3; ++j) r->lift[j] = lef(blk + 4 * j) - acc[2][j];
+    for (int k = 0; k < meshes; ++k)
+        for (int j = 0; j < 3; ++j)
+            if (fabsf(lef(blk + 0x50u * (size_t)k + 4 * j) - acc[k + 2][j] - r->lift[j]) > 0.05f) return 0;
+    if (r->nodes > 1) for (int j = 0; j < 3; ++j) r->bind[1][j] += r->lift[j];
+    return 1;
+}
+
+/* AC2 (x, y down, z; Rz Ry Rx) -> Gen 1 game space (x, y down, z negated:
+ * the unit drawer's model space is it with y and z negated), angles 4,096 a
+ * turn for Rx Ry Rz (acr_model.h). */
+static void rig_angles(const float r[3], int out[3]) {
+    float R[9], M[9];
+    euler(r, R);
+    static const float S[3] = { 1, 1, -1 };
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) M[3 * i + j] = S[i] * R[3 * i + j] * S[j];
+    float sb = M[2];
+    if (sb > 1) sb = 1;
+    if (sb < -1) sb = -1;
+    const float b = asinf(sb), a = atan2f(-M[5], M[8]), c = atan2f(-M[1], M[0]);
+    const float k = 4096.0f / 6.2831853f;
+    out[0] = (int)lroundf(a * k); out[1] = (int)lroundf(b * k); out[2] = (int)lroundf(c * k);
+}
+
+static void rig_pos(const float p[3], float sc, int out[3]) {
+    out[0] = (int)lroundf(p[0] * MU * sc); out[1] = (int)lroundf(p[1] * MU * sc); out[2] = (int)lroundf(-p[2] * MU * sc);
+}
+
+/* anims.txt: motion m as anim m, sampled once a Gen 1 tick (AC2 runs 60
+ * frames a second); node 0's walk (the unit's own move) left out. */
+static int write_rig_anims(const stage2 *s, const rig *r, float sc, const char *path, unsigned file_id) {
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "# Armored Core 2 mission map %u: a unit's motions (AC2 motion m = anim m), imported from your\n"
+               "# disc by acr-import. Frame 0 sets values, later frames add steps; hold = ticks a frame shows.\n",
+            file_id);
+    const float tick_frames = 60.0f * 0.0454489f;   /* AC2 frames a Gen 1 tick */
+    for (int m = 0; m < r->motions; ++m) {
+        const size_t c = r->clip[m];
+        if (!c) continue;
+        const int frames = s->d[c + 12] | s->d[c + 13] << 8;
+        int n = (int)lroundf((float)frames / tick_frames);
+        if (n < 1) n = 1;
+        if (n > 200) n = 200;
+        fprintf(f, "\nanim %d\nframes %d\nhold", m, n);
+        for (int i = 0; i + 1 < n; ++i) fprintf(f, " 1");
+        fputc('\n', f);
+        int prev_r[RIG_NODES][3], prev_p[3] = { 0, 0, 0 };
+        for (int j = 0; j < n; ++j) {
+            const float t = n > 1 ? (float)j * (float)frames / (float)n : 0.0f;
+            fprintf(f, "frame %d\n", j);
+            for (int i = 0; i < r->nodes; ++i) {
+                float pos[3], rot[3];
+                if (!rig_key(s, c, i, t, pos, rot)) continue;
+                int a[3];
+                rig_angles(rot, a);
+                if (i == 1) {   /* the clip's own height (the bind is lifted onto the straight-legged meshes) */
+                    int pp[3];
+                    rig_pos(pos, sc, pp);
+                    if (!j) fprintf(f, "  node %d rot %d %d %d pos %d %d %d\n", i, a[0], a[1], a[2], pp[0], pp[1], pp[2]);
+                    else
+                        fprintf(f, "  node %d rot %d %d %d pos %d %d %d\n", i, ((a[0] - prev_r[i][0]) % 4096 + 6144) % 4096 - 2048,
+                                ((a[1] - prev_r[i][1]) % 4096 + 6144) % 4096 - 2048,
+                                ((a[2] - prev_r[i][2]) % 4096 + 6144) % 4096 - 2048, pp[0] - prev_p[0], pp[1] - prev_p[1],
+                                pp[2] - prev_p[2]);
+                    memcpy(prev_p, pp, sizeof pp);
+                } else if (!j) {
+                    fprintf(f, "  node %d rot %d %d %d\n", i, a[0], a[1], a[2]);
+                } else {
+                    fprintf(f, "  node %d rot %d %d %d\n", i, ((a[0] - prev_r[i][0]) % 4096 + 6144) % 4096 - 2048,
+                            ((a[1] - prev_r[i][1]) % 4096 + 6144) % 4096 - 2048,
+                            ((a[2] - prev_r[i][2]) % 4096 + 6144) % 4096 - 2048);
+                }
+                /* the steps add up to exactly the wrapped angle */
+                for (int q = 0; q < 3; ++q) prev_r[i][q] = a[q];
+            }
+        }
+    }
+    return fclose(f) == 0;
+}
+
+/* One piece (all of a model's triangles, or one mesh's moved by `off`, AC2
+ * units) in the unit drawer's model space. Returns the vertices written. */
+static uint32_t put_piece(FILE *f, const stage2 *s, const tri *t, uint32_t nt, float sc, const float off[3], float lo[3],
+                          float hi[3]) {
+    uint32_t v = 0;
+    char cur[16] = "";
+    for (uint32_t i = 0; i < nt && i < 65536; ++i) {
+        float p[3][3], n[3][3];
+        for (int c = 0; c < 3; ++c) {
+            const float x = t[i].p[c][0] + off[0], y = t[i].p[c][1] + off[1], z = t[i].p[c][2] + off[2];
+            p[c][0] = x * MU * sc; p[c][1] = -y * MU * sc; p[c][2] = z * MU * sc;
+            n[c][0] = t[i].n[c][0]; n[c][1] = -t[i].n[c][1]; n[c][2] = t[i].n[c][2];
+        }
+        const float a[3] = { p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2] };
+        const float b[3] = { p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2] };
+        const float cr[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        if (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2] < 1e-6f) continue;   /* strip joins */
+        int ord[3] = { 0, 1, 2 };
+        const float ns[3] = { n[0][0] + n[1][0] + n[2][0], n[0][1] + n[1][1] + n[2][1], n[0][2] + n[1][2] + n[2][2] };
+        if (cr[0] * ns[0] + cr[1] * ns[1] + cr[2] * ns[2] < 0) { ord[1] = 2; ord[2] = 1; }
+        const int ti = tex_of(s, t[i].tex0);
+        char mtl[16];
+        if (ti < 0 || s->tex[ti].out < 0) snprintf(mtl, sizeof mtl, "flat");
+        else snprintf(mtl, sizeof mtl, "t%02d%s", s->tex[ti].out, s->tex[ti].semi ? "-semi" : "");
+        if (strcmp(cur, mtl)) { fprintf(f, "usemtl %s\n", mtl); snprintf(cur, sizeof cur, "%s", mtl); }
+        for (int c = 0; c < 3; ++c) {
+            const int q = ord[c];
+            fprintf(f, "v %.2f %.2f %.2f\n", p[q][0], p[q][1], p[q][2]);
+            for (int j = 0; j < 3; ++j) { lo[j] = fminf(lo[j], p[q][j]); hi[j] = fmaxf(hi[j], p[q][j]); }
+        }
+        for (int c = 0; c < 3; ++c) fprintf(f, "vt %.5f %.5f\n", t[i].uv[ord[c]][0], 1.0f - t[i].uv[ord[c]][1]);
+        fprintf(f, "f %u/%u %u/%u %u/%u\n", v + 1, v + 1, v + 2, v + 2, v + 3, v + 3);
+        v += 3;
+    }
+    return v;
+}
+
+int acr_ac2_stage_units(const uint8_t *data, size_t bytes, unsigned file_id, int count, const char *const *dirs,
+                        const float *scale, int (*sizes)[2], char *err, size_t err_size) {
+    if (!data || bytes < 0x400 || count <= 0) return 0;
+    stage2 s;
+    memset(&s, 0, sizeof s);
+    s.d = data;
+    s.id = file_id;
+    s.n = bytes;
+    const uint32_t total = le32(data), tdir = le32(data + 8), nodes = le32(data + 0x10);
+    if (total > 0x400 && total < s.n) s.n = total;
+    if (le32(data + 0x18) != 0xFF0000u || !nodes || nodes > MAX_NODES || 0x210u + 0x80u * nodes > s.n || tdir >= s.n) {
+        set_err(err, err_size, "not an Armored Core 2 stage file", NULL);
+        return 0;
+    }
+    /* how many objects the stage's nodes place (the distinct non-zero ids) */
+    int placed = 0;
+    for (uint32_t i = 1; i < nodes; ++i) {
+        const uint32_t id = le32(data + 0x210 + 0x80u * i + 0x30);
+        int seen = !id;
+        for (uint32_t j = 1; j < i && !seen; ++j) seen = le32(data + 0x210 + 0x80u * j + 0x30) == id;
+        placed += !seen;
+    }
+    s.obj = calloc(MAX_OBJECTS, sizeof *s.obj);
+    s.tex = calloc(MAX_TEX, sizeof *s.tex);
+    tri *t = malloc(sizeof *t * 65536);
+    if (!s.obj || !s.tex || !t) {
+        free(s.obj); free(s.tex); free(t);
+        set_err(err, err_size, "out of memory", NULL);
+        return 0;
+    }
+    /* the stage's objects, as acr_ac2_stage_export walks them; then any
+     * model further on (the unit models with their motion banks between) */
+    size_t o = 0x210u + 0x80u * nodes;
+    while (o + 16 <= tdir && !is_model(&s, o, tdir)) o += 16;
+    while (o + 16 <= tdir && s.objs < MAX_OBJECTS && is_model(&s, o, tdir)) {
+        object *ob = &s.obj[s.objs++];
+        ob->model = (uint32_t)o;
+        ob->size = le32(data + o + 4);
+        size_t e = o + ob->size;
+        if (e + 24 <= tdir && le32(data + e + 4) == 0x20 && le32(data + e) < 10000) {
+            const uint32_t vo = le32(data + e + 8), vn = le32(data + e + 12) & 0xFFFF;
+            const uint32_t no = le32(data + e + 16), nn = le32(data + e + 20) & 0xFFFF;
+            const size_t ce = e + (vo + 16u * vn > no + 16u * nn ? vo + 16u * vn : no + 16u * nn);
+            if (ce <= tdir) { ob->coll = (uint32_t)e; e = ce; }
+        }
+        if (e + 8 <= tdir && le32(data + e + 4) == ob->size && le32(data + e) > 0 && le32(data + e) < 0x100000)
+            e += le32(data + e);
+        while (e + 16 <= tdir && !le32(data + e) && !le32(data + e + 4) && !le32(data + e + 8) && !le32(data + e + 12)) e += 16;
+        o = e;
+    }
+    while (o + 16 <= tdir && s.objs < MAX_OBJECTS) {
+        if (is_model(&s, o, tdir)) {
+            object *ob = &s.obj[s.objs++];
+            ob->model = (uint32_t)o;
+            ob->size = le32(data + o + 4);
+            o += ob->size;
+        } else
+            o += 16;
+    }
+    const int extra = s.objs - placed;
+    int made = 0;
+    if (extra < count) {
+        set_err(err, err_size, "fewer unit models than unit types in the Armored Core 2 mission map", NULL);
+        count = extra > 0 ? extra : 0;
+    }
+    read_textures(&s, tdir);
+    char path[ST2_PATH];
+    for (int k = 0; k < count; ++k) {
+        const object *ob = &s.obj[s.objs - count + k];
+        const char *dir = dirs[k];
+        if (le32(data + ob->model) < UNIT_MIN_MESHES) continue;   /* a prop or marker, not a unit body */
+        if (!dir || !make_dirs(dir)) continue;
+        const uint32_t nt = model_tris(&s, ob, t, 65536);
+        const float sc = scale && scale[k] > 0 ? scale[k] : 1.0f;
+        for (int i = 0; i < s.texs; ++i) s.tex[i].out = -1;
+        int outs = 0;
+        for (uint32_t i = 0; i < nt && i < 65536; ++i) {
+            const int ti = tex_of(&s, t[i].tex0);
+            if (ti >= 0 && s.tex[ti].out < 0 && outs < TEX_PER_FILE) s.tex[ti].out = outs++;
+        }
+        int ok = 1;
+        for (int i = 0; ok && i < s.texs; ++i) {
+            if (s.tex[i].out < 0) continue;
+            snprintf(path, sizeof path, "%s/texture-%02d.png", dir, s.tex[i].out);
+            ok = write_tex(path, &s.tex[i]);
+        }
+        snprintf(path, sizeof path, "%s/unit.mtl", dir);
+        FILE *f = ok ? fopen(path, "w") : NULL;
+        if (f) {
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's materials (texture-NN.png).\nnewmtl flat\nKd 0.5020 0.5020 0.5020\n",
+                    file_id);
+            for (int i = 0; i < s.texs; ++i)
+                if (s.tex[i].out >= 0)
+                    fprintf(f, "newmtl t%02d%s\nmap_Kd texture-%02d.png\n%s", s.tex[i].out, s.tex[i].semi ? "-semi" : "",
+                            s.tex[i].out, s.tex[i].semi ? "d 0.5\n" : "");
+            ok = fclose(f) == 0;
+        } else ok = 0;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        static rig rg;
+        const int rigged = ok && read_rig(&s, ob, &rg);
+        const int meshes = (int)le32(data + ob->model);
+        const int pieces = rigged ? meshes : 1;
+        for (int pc = 0; ok && pc < pieces; ++pc) {
+            snprintf(path, sizeof path, "%s/piece%d.obj", dir, pc);
+            f = fopen(path, "w");
+            if (!f) { ok = 0; break; }
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's %s, imported from your disc by acr-import.\n"
+                       "# Gen 1 model units (4 a world unit; %.4f a unit of AC2's, x %.2f): the game's x, -y, z (the\n"
+                       "# unit drawer mirrors x, giving visual.obj's frame).\nmtllib unit.mtl\no piece%d\n",
+                    file_id, rigged ? "mesh, around its parent node (skeleton.toml)" : "model in its rest pose", (double)MU,
+                    (double)sc, pc);
+            float off[3] = { 0, 0, 0 };
+            uint32_t n2 = nt;
+            if (rigged) {
+                n2 = model_tris_sel(&s, ob, pc, t, 65536);
+                const uint8_t *blk = data + ob->model + 16 + 16u * (size_t)meshes + 0x50u * (size_t)pc;
+                for (int j = 0; j < 3; ++j) off[j] = rg.bind[pc + 2][j] - lef(blk + 4 * j);
+            }
+            const uint32_t v = put_piece(f, &s, t, n2, sc, off, lo, hi);
+            ok = fclose(f) == 0 && (v > 0 || rigged);
+        }
+        for (int pc = pieces; pc < 32; ++pc) { snprintf(path, sizeof path, "%s/piece%d.obj", dir, pc); remove(path); }
+        snprintf(path, sizeof path, "%s/skeleton.toml", dir);
+        f = ok ? fopen(path, "w") : NULL;
+        if (f && rigged) {
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's skeleton from its motion 0 (Gen 1 unit layout,\n"
+                       "# acr_units_moa.h: game space x, y down, z, model units); node k + 2 draws mesh k.\n", file_id);
+            for (int i = 0; i < rg.nodes; ++i) {
+                int pp[3];
+                rig_pos(rg.bind[i], sc, pp);
+                fprintf(f, "\n[[node]]\nid       = %d\nparent   = %d\n", i, rg.parent[i]);
+                if (i >= 2 && i - 2 < meshes) fprintf(f, "slot     = %d\ndraws    = \"unit %d\"\n", i - 2, i - 2);
+                fprintf(f, "position = [%d, %d, %d]\nrotation = [0, 0, 0]\n", pp[0], pp[1], pp[2]);
+            }
+            ok = fclose(f) == 0;
+        } else if (f) {
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's skeleton (one node, its rest pose: no motion\n"
+                       "# bank read). Gen 1 unit layout (acr_units_moa.h).\n"
+                       "\n[[node]]\nid       = 0\nparent   = -1\nslot     = 0\ndraws    = \"unit 0\"\n", file_id);
+            ok = fclose(f) == 0;
+        } else ok = 0;
+        snprintf(path, sizeof path, "%s/anims.txt", dir);
+        if (ok && rigged) ok = write_rig_anims(&s, &rg, sc, path, file_id);
+        else remove(path);
+        if (ok && sizes) {
+            const float hw = fmaxf(fmaxf(fabsf(lo[0]), fabsf(hi[0])), fmaxf(fabsf(lo[2]), fabsf(hi[2]))) / 4.0f;   /* world units */
+            sizes[k][0] = (int)lroundf(hw > 30.0f ? hw : 30.0f);
+            sizes[k][1] = (int)lroundf((hi[1] - lo[1]) / 4.0f > 30.0f ? (hi[1] - lo[1]) / 4.0f : 30.0f);
+        }
+        made += ok;
+    }
+    free(s.obj); free(s.tex); free(t);
+    return made;
 }
