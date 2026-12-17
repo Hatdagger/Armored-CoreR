@@ -1153,9 +1153,14 @@ static void acr_line(acr_league *L, acr_gen1_rogue_foe *f, const char *key, cons
         const char *s = v;
         static const int order[6] = { ACR_GEN1_AI_SHOOT, ACR_GEN1_AI_BLADE, ACR_GEN1_AI_LOCK,
                                       ACR_GEN1_AI_AVOID, ACR_GEN1_AI_FLY, ACR_GEN1_AI_RANGE };
-        for (int k = 0; k < 6; ++k) f->ai.slider[order[k]] = (uint8_t)SDL_clamp(SDL_strtol(s, (char **)&s, 10), 0, 100);
-        f->ai.skill = (uint8_t)SDL_clamp(SDL_strtol(s, (char **)&s, 10), 0, 100);
-        f->ai.rebel = (uint8_t)SDL_clamp(SDL_strtol(s, (char **)&s, 10), 0, 9);
+        /* (each number read once before the clamp: SDL_clamp evaluates its
+         * argument more than once, and until 2026-12-17 every slider took a
+         * later number and skill and Human PLUS came out 0) */
+        long n_[8];
+        for (int k = 0; k < 8; ++k) n_[k] = SDL_strtol(s, (char **)&s, 10);
+        for (int k = 0; k < 6; ++k) f->ai.slider[order[k]] = (uint8_t)SDL_clamp(n_[k], 0, 100);
+        f->ai.skill = (uint8_t)SDL_clamp(n_[6], 0, 100);
+        f->ai.rebel = (uint8_t)SDL_clamp(n_[7], 0, 9);
     } else if (!SDL_strcmp(key, "prize")) {
         f->prize_money = (uint32_t)SDL_strtoul(v, NULL, 10);
     } else if (!SDL_strcmp(key, "about")) {
@@ -1278,6 +1283,18 @@ static int acr_stage_of(int a, int d) {
 const char *arena_acr_emblem(int arena, int disc_rank) {
     const acr_league *L = acr_of(arena);
     return L && disc_rank >= 1 && disc_rank < ACR_PLACES ? L->emblem[disc_rank - 1] : "";
+}
+
+/* Hireable wingmen (wingmen.c): league arena a's AC at disc rank d, NULL
+ * when it is out of the list here; its class line and team when asked. */
+const acr_gen1_rogue_foe *arena_acr_ac(int a, int d, char *cls, size_t cls_size, char *team, size_t team_size) {
+    const acr_league *L = acr_of(a);
+    if (!A.ok || !L || !L->ncls || d < 1 || d >= ACR_PLACES || L->absent[d]) return NULL;
+    const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(&A.w, a, d);
+    if (!f || !f->pilot[0] || f->pilot[0] == '?') return NULL;
+    if (cls && cls_size) SDL_strlcpy(cls, acr_class_line(a, d), cls_size);
+    if (team && team_size) SDL_strlcpy(team, L->team[d - 1], team_size);
+    return f;
 }
 
 /* "CLASS A  THE CROWN" for the opponent at disc rank d ("" none). */

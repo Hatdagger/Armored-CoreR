@@ -59,6 +59,9 @@ int arena_read_text(const char *text);
 #define ARENA_ROW_ACR2      14   /* ACR DEEP LEAGUE (ARENA > DEEP LEAGUE, 2026-12-15) */
 /* ACR ARENA's / ACR DEEP LEAGUE's opponent at disc rank r: its emblem spec (emblem.c acr_emblem_64), "" none. */
 const char *arena_acr_emblem(int arena, int disc_rank);
+/* Hireable wingmen (wingmen.c): ACR ARENA / DEEP LEAGUE arena's AC at disc
+ * rank d (NULL: out of the list here), its class line and team. */
+const acr_gen1_rogue_foe *arena_acr_ac(int arena, int d, char *cls, size_t cls_size, char *team, size_t team_size);
 void arena_open_at(int row);
 int arena_hub_available(int row);
 /* After arena_open_at: whether to open the disc picker for Phantasma (once). */
