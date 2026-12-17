@@ -2395,7 +2395,18 @@ int main(void) {
          * (owner's play-test, 2026-12-10: dropped). C35 Thirty ACs (2026-12-12); C36 Uplink:
          * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions).
          * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
-        EXPECT(acr_gen1_custom_count() == 40);   /* C39-C43 (2026-12-15): AC pairs and squads of three */
+        /* C39-C43 (2026-12-15): AC pairs and squads of three; C44-C51 (2026-12-17): ambush, race,
+         * uplink, 4-on-4, ace, survival, defence and bounty missions */
+        EXPECT(acr_gen1_custom_count() == 48);
+        EXPECT(acr_gen1_custom_find("C44", &c) && c.map == 176 && c.trigs == 7 && acr_gen1_pset_has(&c.later, 60));
+        EXPECT(acr_gen1_custom_find("C45", &c) && c.map == 51 && c.capture_on && c.targets == 4);
+        EXPECT(acr_gen1_custom_find("C46", &c) && c.map == 63 && c.uplink_on && acr_gen1_pset_has(&c.defend, 50));
+        EXPECT(acr_gen1_custom_find("C47", &c) && c.map == 58 && c.acus == 7 && acr_gen1_pset_has(&c.allies, 52) &&
+               !acr_gen1_pset_has(&c.allies, 53));
+        EXPECT(acr_gen1_custom_find("C48", &c) && c.map == 12 && acr_gen1_pset_has(&c.later, 58));
+        EXPECT(acr_gen1_custom_find("C49", &c) && c.map == 174 && c.trigs == 8 && acr_gen1_pset_has(&c.defend, 50));
+        EXPECT(acr_gen1_custom_find("C50", &c) && c.map == 171 && c.waves == 3 && acr_gen1_pset_has(&c.defend, 51));
+        EXPECT(acr_gen1_custom_find("C51", &c) && c.map == 59 && c.waves == 4 && c.kill_pay == 2500);
         EXPECT(acr_gen1_custom_find("C38", &c) && c.map == 136 && c.battle_intro && !c.squad_intro && c.acus == 8 &&
                c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
                acr_gen1_pset_has(&c.wave[0], 80));
@@ -2408,7 +2419,8 @@ int main(void) {
             /* owner, 2026-12-08: every mission 8:00; 2026-12-14: "drop timer from most missions"
              * (kept where the job is a race: C10's flyers heading for the hangar, C20's wreck, C37's raid) */
             const int timed = n == 10 || n == 20 || n == 37;
-            EXPECT(c.time_ticks == (timed ? 8 * 60 * 22 : 0));
+            if (n == 45) EXPECT(c.time_ticks == 6 * 60 * 22);   /* C45 Blackbox Run: a race, 6:00 */
+            else EXPECT(c.time_ticks == (timed ? 8 * 60 * 22 : 0));
         }
         EXPECT(!acr_gen1_custom_find("C8", &c) && !acr_gen1_custom_find("C17", &c) && !acr_gen1_custom_find("C21", &c));
         /* 2026-12-15: every mission opens with a camera intro, asked for or picked by what it has */

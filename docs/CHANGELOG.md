@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Eight new missions (C44-C51)
+
+**Why.** Owner, 2026-12-16: "let's queue up a lot of improvements, features and work to make the game better. go on
+without my approvals ... I want to be surprised". A batch of our own missions, each a kind of job we didn't have yet.
+
+**Now.** Mission files only (no code): C44 Arcade Gauntlet (ambushes by `area` trigger on the Long Arcade), C45
+Blackbox Run (a 6:00 race to a wreck, `capture`), C46 Snow Relay (an Uplink Hack on PP's snow base, counters on a
+clock), C47 Mirror Match (4 against 4 AC units), C48 Ace Hunt (an ace, his wingmen come in when he falls), C49 Hold
+the Pass (hold 3:00 with a `"time" ... "win"` trigger), C50 Hangar Lockdown (defend two transports from 3 waves),
+C51 Bounty Gauntlet (5 rounds, 2,500 per kill). Details in docs/missions/CUSTOM.md. `test_gen1_mspec.c` counts 48
+missions and checks each new one's keys.
+
+**Way back.** Delete `data/missions/acr/c44-*.toml` to `c51-*.toml`, the rows and paragraph in CUSTOM.md, and set the
+test's count back to 40 (drop its C44-C51 lines and the C45 clock line).
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue
