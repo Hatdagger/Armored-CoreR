@@ -20,6 +20,36 @@ the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `we
 spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
 No file changes.
 
+## 2026-12-17: Unit tactics for our mission AI (cover, flanking, falling back, focus fire, calls for help)
+
+**Why.** Owner's autonomous improvement night (2026-12-17): make our own mission AI smarter (enemy MTs, turrets and
+`ac_unit` squads should use cover, flank, retreat when hurt, focus fire and call for help) with the difficulty kept
+fair.
+
+**Now.** New part "Unit tactics" in `src/gen1/acr_gen1_battle.c`, only in our mission files with `ai = "ours"`
+(the default): units under 30% AP fall back once for about 6 s (never past 8,000 from their target, so none leave
+the area box); a unit that is hit calls its side's units within 7,000 onto its attacker for about 8 s; hurt enemies
+count up to 40% nearer when units pick a target; one walker, glider or vehicle in three keeps circling (flanks);
+walkers, heavies, gliders and AC units (BALANCED / SNIPER / COVER / RESERVE) step behind the map's walls while
+reloading and step back out when ready, and step toward a line of sight when they have none. No damage, AP, reach or
+fire-rate numbers changed. New fields on `acr_gen1_unit` (`o_role` .. `o_ap_seen`) and `acr_gen1_battle.tactics`
+(counters), `mspec.ours_classic`, `custom.classic_ai`. Testing aids `ACR_AI_CLASSIC=1`, `ACR_UNITS_HURT_EVERY` /
+`ACR_UNITS_HURT_PCT`; the mission watch's "player AP" line counts the tactics. docs/missions/CUSTOM.md.
+
+**Measured** (headless, all 63 mission files C1-C66, 65-80 s each, the player standing still, every enemy losing 8%
+AP every 3 s; old AI = `ACR_AI_CLASSIC=1`): 367 fall-backs, 2,405 calls for help (1,544 team-mates changed target),
+208 ducks into cover and 244 steps back out, against 0 before. The AP the player lost in the first 1,000 ticks,
+summed over the 63 missions: 112,783 old, 107,354 new (-5%; single missions from -34% to +43%, part of it the dice),
+so it is no harder on a player who stands still: units that hide and fall back shoot a little less. Cover only
+shows on maps with walls near the fight (C5, C7, C30, C35, C38, C40, C47, C50, C58, C60); on open maps units fall
+back and call for help only. Win check (every enemy destroyed in turn): 59 of 63 reach DONE; C20, C36, C45 and C46
+need the player to move, as before. Boss ACs (C52-C54) keep their own patterns and only call for help. Not played
+by a person yet.
+
+**Way back.** One mission: `ai = "classic"` in its file. All of them: make `tactics_on()` in `acr_gen1_battle.c`
+return 0 (everything else then sits unused), or revert the PR. Saves and mission files are untouched; old builds
+reject `ai = "classic"`, so only use it after this change.
+
 ## 2026-12-17: Victory camera (PR 503) removed: the end camera (PR 501) is the only one
 ## 2026-12-17: Big-match arena 183 Frost Crown, cover on Crossfire Quay's apron
 

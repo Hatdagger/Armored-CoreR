@@ -184,8 +184,12 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 else if (!strcmp(key, "ai")) {
                     char v[12] = "";
                     read_string(p, le, v, sizeof v);
-                    if (strcmp(v, "disc") && strcmp(v, "ours")) { say_err(err, err_size, "ai must be \"ours\" or \"disc\"", c->id); return 0; }
+                    if (strcmp(v, "disc") && strcmp(v, "ours") && strcmp(v, "classic")) {
+                        say_err(err, err_size, "ai must be \"ours\", \"classic\" or \"disc\"", c->id);
+                        return 0;
+                    }
                     c->disc_ai = !strcmp(v, "disc");
+                    c->classic_ai = !strcmp(v, "classic");
                 }
                 else if (!strcmp(key, "unit")) {
                     /* unit = ["50:3", x, y, z, facing, ap] */
@@ -830,6 +834,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->fence = c->fence;
     out->ours = 1;
     out->ours_ai = !c->disc_ai;
+    out->ours_classic = c->classic_ai;
     out->allies = c->allies;
     out->later = c->later;
     if (c->uplink_on) {

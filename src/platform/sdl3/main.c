@@ -9154,6 +9154,24 @@ int main(int argc, char **argv) {
                     if (n_) SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_EVERY)", n_);
                 }
             }
+            /* Testing aid: ACR_UNITS_HURT_EVERY=66 (ticks): every 66 fight ticks
+             * each enemy unit in the fight loses ACR_UNITS_HURT_PCT (default 10)
+             * percent of its AP by the player's hand, so the unit tactics
+             * (falling back, calls for help) can be measured with no one at
+             * the controls (2026-12-17, docs/MISSIONS.md "Testing aids"). */
+            static uint32_t hurt_last;
+            const char *hu_ = SDL_getenv("ACR_UNITS_HURT_EVERY");
+            if (hu_ && SDL_atoi(hu_) > 0 && battle.tick_count >= hurt_last + (uint32_t)SDL_atoi(hu_)) {
+                const int pct_ = SDL_getenv("ACR_UNITS_HURT_PCT") ? SDL_atoi(SDL_getenv("ACR_UNITS_HURT_PCT")) : 10;
+                hurt_last = battle.tick_count;
+                for (int u_ = 0; u_ < battle.units; ++u_) {
+                    acr_gen1_unit *hu2_ = &battle.unit[u_];
+                    if (!hu2_->active || hu2_->down || hu2_->ap <= 0 || !(hu2_->team & 1)) continue;
+                    hu2_->ap -= (int32_t)((int64_t)hu2_->ap_max * pct_ / 100) + 1;
+                    hu2_->hit_by = 0;
+                    if (hu2_->ap <= 0) { hu2_->ap = 0; hu2_->down = (uint8_t)!hu2_->keep; }
+                }
+            }
             /* Testing aid: ACR_BREAK_AREA="5000:56": 5 s in (counted the same way)
              * the breakable on game area 56 takes a hit of all its points, through
              * the game's own hit path, so what follows a break can be watched
@@ -10080,7 +10098,9 @@ int main(int argc, char **argv) {
                                             un_->spawn_fix == 2 ? "moved" : "taken out", (int)ACR_GX(un_->spawn_was[0]),
                                             (int)un_->spawn_was[1], (int)un_->spawn_was[2]);
                             }
-                        SDL_Log("  player AP %d", (int)battle.f[0].ap);
+                        SDL_Log("  player AP %d, unit tactics: fell back %d, called help %d (answered %d), ducked %d, peeked %d",
+                                (int)battle.f[0].ap, battle.tactics.flee, battle.tactics.help, battle.tactics.answered,
+                                battle.tactics.duck, battle.tactics.peek);
                         for (int k_ = 1; k_ < acr_gen1_battle_fighters(&battle); ++k_)   /* a mission file's squad */
                             SDL_Log("  AC %d: team %d AP %d at %d %d %d target %d weapon %d kneeling %d energy %d", k_,
                                     acr_gen1_battle_team(&battle, k_), (int)battle.f[k_].ap, (int)(battle.f[k_].ac.sx / 64),
