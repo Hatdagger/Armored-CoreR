@@ -2,22 +2,6 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-17: [Gen2] Player feel pass: overboost timing, weapon switching, view tilt (Phase B step B6)
-
-**Why.** Phase B step B6 (owner approved the queued task list, 2026-12-17): compare flying your own AC2 AC with AC2's
-code. Three controls followed Gen 1's or a guess instead of AC2's.
-
-**Now.** Only for AC2 bodies (`ACR_GEN2` builds; Gen 1 ACs unchanged):
-- Overboost: the core opens first (10 frames), then 90 frames of charge; a second press while charging does nothing;
-  after one ends the button does nothing for 60 frames while the core closes; a hard landing no longer calls a
-  charge off.
-- Weapon switching: at once, mid-reload too; each weapon keeps its own reload while put away (also Gen 2
-  opponents).
-- View tilt (LOOK UP / DOWN) for your AC2 AC: AC2's speed-up and slow-down, 67.5 degree limit, both buttons level it.
-Checklist and code addresses: docs/research/gen2-feel-pass.md "Phase B".
-
-**Way back.** Revert the PR (`overboost_switch` in acr_gen2_move.c, the `f->gen2` switch block in
-acr_gen1_battle.c, `acr_gen2_link_look` and its call in main.c). No save or import change.
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
@@ -91,6 +75,23 @@ the build if these numbers collide again. Nothing is saved under these numbers, 
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
 unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
+## 2026-12-17: [Gen2] Player feel pass: overboost timing, weapon switching, view tilt (Phase B step B6)
+
+**Why.** Phase B step B6 (owner approved the queued task list, 2026-12-17): compare flying your own AC2 AC with AC2's
+code. Three controls followed Gen 1's or a guess instead of AC2's.
+
+**Now.** Only for AC2 bodies (`ACR_GEN2` builds; Gen 1 ACs unchanged):
+- Overboost: the core opens first (10 frames), then 90 frames of charge; a second press while charging does nothing;
+  after one ends the button does nothing for 60 frames while the core closes; a hard landing no longer calls a
+  charge off.
+- Weapon switching: at once, mid-reload too; each weapon keeps its own reload while put away (also Gen 2
+  opponents).
+- View tilt (LOOK UP / DOWN) for your AC2 AC: AC2's speed-up and slow-down, 67.5 degree limit, both buttons level it.
+Checklist and code addresses: docs/research/gen2-feel-pass.md "Phase B".
+
+**Way back.** Revert the PR (`overboost_switch` in acr_gen2_move.c, the `f->gen2` switch block in
+acr_gen1_battle.c, `acr_gen2_link_look` and its call in main.c). No save or import change.
+
 ## 2026-12-17: Rain and steam vents (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Third part of the map ambience slice.
@@ -455,10 +456,13 @@ SEASON page. Best rank / wins (ACR ARENA, DEEP LEAGUE) and distinct builds beate
 and a drawn season emblem (GARAGE > EMBLEM > WON) from CLASS B / SILVER up; TOP RAVEN for your AC at #1-3 of the
 community rankings. A RAVEN NET mail with NEW MAIL lists it all. Then ACR ARENA and DEEP LEAGUE start again with you at
 the bottom (DEFEATED marks, won emblems, all-time best and record kept); the first win of a season over an AC paid
-before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. docs/SEASONS.md.
+before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. Season titles can be worn from
+MISSION > PILOT CAREER > TITLES, and RAVEN NEWS shows the season's days left (second PR, same day). docs/SEASONS.md.
+Also fixed there: PILOT CAREER and the title screen shared screen number 35 in main.c, so the career page dropped
+presses and started the attract demo when left alone; the title screen is 37 now.
 
 **Way back.** `ACR_NO_SEASONS=1` stops the closes and ladder restarts. To take it out, revert the PR
-(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
+(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c, main.c, career.c and raven_news.c; keep `MODE_TITLE 37`).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
 ## 2026-12-17: AI wingmen in split screen co-op, and the host's favourites in big matches
@@ -778,6 +782,15 @@ test import without `hud/` (the fallback font); a real disc import's HUD fits.
 
 **Way back.** Revert the one string in `src/platform/sdl3/rogue_prep.inc`.
 
+## 2026-12-17: [Gen2] Gen 2 tester's guide
+
+**Why.** Owner approved the queued Gen 2 tasks, 2026-12-17 (task 20: a tester's guide). The Gen 2 modes are spread
+over many PRs and menus.
+
+**Now.** docs/GEN2-TESTING.md: where the Android and Windows Gen 2 builds are, RE-IMPORT DISC, the Gen 2 buttons
+(over boost, extension), and each Gen 2 mode with what to press and expect. Docs only; no code change.
+
+**Way back.** Delete the file.
 
 ## 2026-12-16: Intro movie, title screen and attract demo
 
@@ -795,7 +808,6 @@ spaced screenshots. docs/TITLE.md.
 **Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
 (`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
 `title_screen` in settings.toml, which older builds simply ignore).
-
 
 
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
@@ -906,6 +918,26 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
+
+**Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on
+AC2's VS stages; Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged):
+- Each split screen player has their own GEN 2 GARAGE (allowed from either of the two hubs; not online). Player 2's
+  save is `gen2-garage-p2.toml`, their built AC `gen2/garage-ac-p2/` (`gen2_garage_use_player`, from `p2_swap`).
+- GEN 2 GARAGE > AC DATA > **VERSUS AC: GEN 2 / GEN 1** (save key `versus_gen1`). With GEN 2, a split screen VERSUS
+  puts that player in their Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD in their pane, R3 OVER
+  BOOST, AC2's VS rates (x3.6 damage, x2.6 heat).
+- main.c: the B1 pilot state is one per fighter (`g_g2p[2]`, `gen2_pilot_*(who)`, `gen2_pilot_off`);
+  `g_r3_overboost` is a bit per player; `GEN2_ON()` is off in a split screen versus. `gen2_ac_load_dir` keeps four
+  ACs (one per folder) instead of one, so both players' Gen 2 ACs are drawn.
+- acr-import exports AC2DATA.BIN 170-183 (AC2's VS mode stages) beside the arenas; the VERSUS stage list (local and
+  online) adds them as stage ids 1170-1183 (`stage_list.c`, `STAGE_LIST_VERSUS_N` 39 in Gen 2 builds,
+  `NET_MENU_STAGES` follows it; stage previews keep 40).
+
+**Way back.** Revert this change: `g_g2p` back to one struct, the garage's player switch and VERSUS AC row, the
+importer's VS stage range and the stage list's Gen 2 rows.
 
 ## 2026-12-17: Garage and shop quality-of-life pass
 
