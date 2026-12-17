@@ -21,6 +21,8 @@
 #include "acr_gen1_ai.h"
 #include "acr_gen1_battle.h"
 
+struct acr_gen1_match_ext;
+
 typedef struct acr_gen1_match_rules {
     int32_t round_ms;       /* length of a round (0 = no clock) */
     int32_t next_round_ms;  /* after a round ends, the next one starts this much later (0 = never) */
@@ -51,6 +53,10 @@ typedef struct acr_gen1_match_rules {
      * is within 7,000 of it (acr_gen1_match_follow). Integer maths only, so
      * every PC agrees. 0 = none (as before). */
     uint16_t follow_mask;
+    /* [Gen2] An extension stepped with the battle (NULL: none, as before
+     * 2026-12-17): online Gen 2 versus (src/gen2/acr_gen2_vs.h) moves AC2
+     * bodies here, so they are in the snapshot and rollback replays them. */
+    const struct acr_gen1_match_ext *ext;
 } acr_gen1_match_rules;
 
 /* Fighter w's controls turned toward its side's nearest live player in
@@ -58,6 +64,22 @@ typedef struct acr_gen1_match_rules {
  * and that player is more than 1,800 away (walking; boosting past 4,000).
  * Leaves `in` alone otherwise. */
 void acr_gen1_match_follow(const acr_gen1_battle *b, int w, uint16_t players, acr_gen1_input *in);
+
+/* [Gen2] The extension's hooks. Its state lives in the match
+ * (acr_gen1_match.ext_state, copied with the snapshot); ctx is data that stays
+ * the same for the whole match on both machines (the builds).
+ *  start: a new match and each new round (the battle as it starts);
+ *  pre:   before every battle step, may change the controls it is given;
+ *  post:  after it;
+ *  hash:  fighter k's share of the desync check (mixed into its MOVEMENT). */
+#define ACR_GEN1_MATCH_EXT_WORDS 160   /* 1,280 bytes */
+typedef struct acr_gen1_match_ext {
+    void (*start)(void *state, const acr_gen1_battle *b, const acr_gen1_match_rules *r);
+    void (*pre)(void *state, acr_gen1_battle *b, const acr_gen1_match_rules *r, acr_gen1_input in[], acr_gen1_actions act[]);
+    void (*post)(void *state, acr_gen1_battle *b, const acr_gen1_match_rules *r);
+    uint32_t (*hash)(const void *state, int fighter);
+    const void *ctx;
+} acr_gen1_match_ext;
 
 /* The round's start, as the original: READY with every pilot's controls
  * held (the clock stopped), then GO as the controls come back, shown for
@@ -89,6 +111,9 @@ typedef struct acr_gen1_match {
     /* Presentation only (not in the hash): the controls each AC used in the
      * latest step, so the computer ACs' poses follow what they pressed. */
     acr_gen1_input shown_in[ACR_GEN1_MAX_FIGHTERS];
+    /* [Gen2] rules.ext's state (unused without one); ext is rules.ext, kept for the hash */
+    const acr_gen1_match_ext *ext;
+    uint64_t ext_state[ACR_GEN1_MATCH_EXT_WORDS];
 } acr_gen1_match;
 
 /* A new match from a fight set up and ready to go (both ACs placed,
