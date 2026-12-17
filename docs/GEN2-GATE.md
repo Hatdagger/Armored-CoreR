@@ -67,6 +67,8 @@ pilots) works behind this gate:
   (`ACR_GEN1_ARENA_AC2`); its opponents come from `gen2/ac2/arena` (arena.c `ac2_add_foes`) and fight as GEN 2
   TEST's opponent (main.c `g_gen2_arena`). One player only for now. Without `ACR_GEN2` it has no opponents and
   doesn't show.
+- **AC2 ARENA screens (2026-12-17):** the AC2 ARENA's ranking board, profile, challenge and result screens are
+  drawn in AC2's own layout, colours and words (arena_ac2_screens.inc; docs/research/gen2-arena-screens.md).
 - **Finished opponents (2026-12-07, roadmap step 2, part 3):** every leg type animates (heavy reverse joint, four
   legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
   `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml

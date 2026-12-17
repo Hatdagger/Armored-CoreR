@@ -856,6 +856,24 @@ static void toml_about(const char *t, char *out, size_t size) {
     out[k] = 0;
 }
 
+/* [Gen2] An AC2 Raven's words as on the disc, for the AC2-look profile:
+ * mixed case, the disc's line breaks kept (f->about is the one-line,
+ * upper-case copy the other screens use). By disc rank. */
+static char g_ac2_about[ACR_GEN1_ARENA_PLACES][640];
+
+static void toml_about_lines(const char *t, char *out, size_t size) {
+    out[0] = 0;
+    const char *p = SDL_strstr(t, "about = \"\"\"");
+    if (!p) return;
+    p += 11;
+    while (*p == '\n' || *p == '\r') ++p;
+    const char *e = SDL_strstr(p, "\"\"\"");
+    size_t k = 0;
+    for (; *p && p != e && k + 1 < size; ++p) if (*p != '\r') out[k++] = *p == '\t' ? ' ' : *p;
+    while (k && (out[k - 1] == '\n' || out[k - 1] == ' ')) --k;
+    out[k] = 0;
+}
+
 static int ac2_add_foes(acr_gen1_rogue_foe *out, int max) {
     SDL_zeroa(A.ac2_absent);
     if (!ACR_GEN2 || max < AC2_PLACES - 1) return 0;
@@ -892,6 +910,7 @@ static int ac2_add_foes(acr_gen1_rogue_foe *out, int max) {
         f->prize_money = (uint32_t)toml_num(t, "prize", 0) * 100u;
         f->prize_part = 255;   /* record +0xA0: none on the USA disc */
         toml_about(t, f->about, sizeof f->about);
+        toml_about_lines(t, g_ac2_about[rank], sizeof g_ac2_about[rank]);
         SDL_free(t);
         acr_gen1_ai_preset(&f->ai, ACR_GEN1_AI_BALANCED);   /* its own pilot when ai.toml reads */
         SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ai.toml", A.import_dir, dir);
@@ -2708,9 +2727,20 @@ static void draw_result(float hud_w) {
 
 static void draw_report(float hud_w, int elapsed_ms);
 
+#include "arena_ac2_screens.inc"   /* [Gen2] the AC2 ARENA in AC2's own look */
+
 void arena_draw(float hud_w, int elapsed_ms) {
     comm_sync_poll();
     A.v.spin += (float)elapsed_ms * 0.0008f;
+    if (ACR_GEN2 && A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] AC2's own screens (arena_ac2_screens.inc) */
+        switch (A.v.screen) {
+        case AS_LADDER: ac2_draw_ladder(hud_w, elapsed_ms); return;
+        case AS_PROFILE: ac2_draw_profile(hud_w, elapsed_ms); return;
+        case AS_ASK: ac2_draw_ask(hud_w, elapsed_ms); return;
+        case AS_RESULT: ac2_draw_result(hud_w, elapsed_ms); return;
+        default: break;
+        }
+    }
     switch (A.v.screen) {
     case AS_PICK: draw_pick(hud_w); partner_pin_draw(hud_w, A.v.pin, A.v.pin_on); message(hud_w, elapsed_ms); break;
     case AS_LADDER: draw_ladder(hud_w, elapsed_ms); partner_pin_draw(hud_w, A.v.pin, A.v.pin_on); break;
