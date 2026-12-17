@@ -717,9 +717,29 @@ static void scroll_note(mail_ui *ui, int n, float rx) {
     acr_hud_text_size(rx - (float)SDL_strlen(line) * 9.0f, 82, line, 9, UI_DIM, 255);
 }
 
+/* Mail motion (docs/CHANGELOG.md, 2026-12-17 "Mail motion"): rows come in one
+ * after another when a list or a mail opens. g_mo_t = ms since this view came
+ * up (huge with ACR_NO_FLAIR=1: everything drawn at once, as before). */
+static int g_mo_t = 1000000;
+/* Row `i`'s way in: 0..1 (0 = not yet), eased. */
+static float mo_in(int i) {
+    const float f = SDL_clamp((float)(g_mo_t - 45 * i) / 180.0f, 0.0f, 1.0f);
+    return 1.0f - (1.0f - f) * (1.0f - f);
+}
+
 void mail_draw(mail_ui *ui, float hud_w) {
     const float w = 560, lx = hud_w * 0.5f - w * 0.5f;
     char line[96];
+    {
+        static int off = -1, key = -1;
+        static Uint64 t0;
+        if (off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); off = e && *e && *e != '0'; }
+        const int k = ui->level * 1000000 + ui->folder * 100000 + ui->thread * 10000 + (ui->level == LV_TOP || ui->level == LV_FOLDER ? 0 : ui->cur);
+        const Uint64 now = SDL_GetTicks();
+        if (k != key || now - t0 > 500000) { if (k != key) t0 = now; key = k; }
+        g_mo_t = off ? 1000000 : (int)SDL_min(now - t0, (Uint64)1000000);
+    }
+    const uint8_t star_a = g_mo_t >= 1000000 ? 255 : (uint8_t)(175.0f + 80.0f * SDL_sinf((float)SDL_GetTicks() * 0.006f));   /* unread stars breathe */
     ui_back(hud_w);
     SDL_snprintf(line, sizeof line, "%d UNREAD", mail_unread());
     if (ui->level == LV_TOP || ui->level == LV_THREAD) ui_header(hud_w, "MISSION", "MAIL", mail_unread() ? line : NULL);
@@ -732,17 +752,19 @@ void mail_draw(mail_ui *ui, float hud_w) {
             const int sel = r == ui->top, unread = top_unread(r);
             const int n = r == 0 ? g_count : r == 1 ? g_ccount : r == 2 ? g_ncount : folder_n(r - TOP_THREADS);
             if (sel) ui_select(lx + 8, y - 9, w - 16, 32);
-            if (r < TOP_THREADS) thread_icon(lx + 34, y - 1, sel || n); else folder_icon(lx + 34, y - 1, sel || n);
-            if (unread) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, 255);
+            const float in = mo_in(r), dx = (1.0f - in) * 28.0f;   /* slides in from the right, fading up */
+            const uint8_t al = (uint8_t)(255.0f * in);
+            if (in > 0.5f) { if (r < TOP_THREADS) thread_icon(lx + 34 + dx, y - 1, sel || n); else folder_icon(lx + 34 + dx, y - 1, sel || n); }
+            if (unread) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, (uint8_t)(star_a * in));
             const char *name = r < TOP_THREADS ? k_thread_name[r] : k_folder_name[r - TOP_THREADS];
-            if (sel) acr_hud_text_size(lx + 62, y, name, 13, UI_HILITE, 255);
-            else if (n) acr_hud_text_size(lx + 62, y, name, 13, UI_WHITE, 255);
-            else acr_hud_text_size(lx + 62, y, name, 13, UI_DIM, 255);
+            if (sel) acr_hud_text_size(lx + 62 + dx, y, name, 13, UI_HILITE, al);
+            else if (n) acr_hud_text_size(lx + 62 + dx, y, name, 13, UI_WHITE, al);
+            else acr_hud_text_size(lx + 62 + dx, y, name, 13, UI_DIM, al);
             if (unread) SDL_snprintf(line, sizeof line, "%d NEW", unread);
             else if (!n) SDL_strlcpy(line, "EMPTY", sizeof line);
             else SDL_snprintf(line, sizeof line, "%d", n);
             acr_hud_text_size(lx + w - 20 - (float)SDL_strlen(line) * 10.0f, y + 2, line, 10,
-                              unread ? 255 : 0x8f, unread ? 214 : 0x8a, unread ? 90 : 0x80, 255);
+                              unread ? 255 : 0x8f, unread ? 214 : 0x8a, unread ? 90 : 0x80, al);
             if (r == TOP_THREADS - 1) acr_hud_rect(lx + 20, y + 30, w - 40, 1, 0x5a, 0x57, 0x50, 255, 1);   /* the threads apart from the folders */
         }
         ui_footer(hud_w, "UP/DOWN CHOOSE   A OPEN   B BACK", NULL);
@@ -763,8 +785,9 @@ void mail_draw(mail_ui *ui, float hud_w) {
             const float y = 62 + r * 32.0f;
             const int sel = first + r == ui->cur;
             if (sel) ui_select(lx + 8, y - 6, w - 16, 26);
-            if (!m.read) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, 255);
-            acr_hud_text_size(lx + 34, y, m.subject, 13, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4, 255);
+            const float in = mo_in(r);
+            if (!m.read) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, (uint8_t)(star_a * in));
+            acr_hud_text_size(lx + 34 + (1.0f - in) * 28.0f, y, m.subject, 13, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4, (uint8_t)(255.0f * in));
         }
         ui_footer(hud_w, "UP/DOWN CHOOSE   A READ   B BACK", NULL);
         return;
@@ -776,7 +799,7 @@ void mail_draw(mail_ui *ui, float hud_w) {
         SDL_snprintf(line, sizeof line, "FROM %s    %d NOTICE%s", ui->thread == 1 ? "THE ARENA" : "RAVEN NET",
                      nn, nn == 1 ? "" : "S");
         acr_hud_text_size(lx + 20, 82, line, 10, UI_DIM, 255);
-        acr_hud_rect(lx + 20, 98, w - 40, 1, 0x8f, 0x8a, 0x80, 255, 1);
+        acr_hud_rect(lx + 20, 98, (w - 40) * mo_in(0) * SDL_min(1.0f, (float)g_mo_t / 300.0f), 1, 0x8f, 0x8a, 0x80, 255, 1);   /* the rule draws itself */
         ui->rows = rows_below(BODY_TOP);
         if (!g_tn) acr_hud_text_size(lx + 20, BODY_TOP, "NO NOTICES YET.", 12, UI_DIM, 255);
         for (int r = 0; r < ui->rows && ui->scroll + r < g_tn; ++r) {
@@ -785,12 +808,12 @@ void mail_draw(mail_ui *ui, float hud_w) {
             switch (g_tk[k]) {
             case TL_RULE: acr_hud_rect(lx + 20, y + 10, w - 40, 1, 0x5a, 0x57, 0x50, 255, 1); break;
             case TL_HEAD_NEW:
-                acr_hud_text_size(lx + w - 20 - 3 * 10.0f, y + 1, "NEW", 10, 255, 214, 90, 255);
+                acr_hud_text_size(lx + w - 20 - 3 * 10.0f, y + 1, "NEW", 10, 255, 214, 90, (uint8_t)(255.0f * mo_in(r + 2)));
                 /* fall through */
-            case TL_HEAD: acr_hud_text_size(lx + 20, y, g_tl[k], 12, UI_HILITE, 255); break;
-            case TL_DIM: acr_hud_text_size(lx + 20, y, g_tl[k], 11, 0xb8, 0xb4, 0xa8, 255); break;
-            case TL_BUILD: acr_hud_text_size(lx + 20, y, g_tl[k], 12, 255, 214, 90, 255); break;
-            default: acr_hud_text_size(lx + 20, y, g_tl[k], 12, UI_WHITE, 255); break;
+            case TL_HEAD: acr_hud_text_size(lx + 20, y, g_tl[k], 12, UI_HILITE, (uint8_t)(255.0f * mo_in(r + 2))); break;
+            case TL_DIM: acr_hud_text_size(lx + 20, y, g_tl[k], 11, 0xb8, 0xb4, 0xa8, (uint8_t)(255.0f * mo_in(r + 2))); break;
+            case TL_BUILD: acr_hud_text_size(lx + 20, y, g_tl[k], 12, 255, 214, 90, (uint8_t)(255.0f * mo_in(r + 2))); break;
+            default: acr_hud_text_size(lx + 20, y, g_tl[k], 12, UI_WHITE, (uint8_t)(255.0f * mo_in(r + 2))); break;
             }
         }
         /* each build's picture beside its three lines, when the whole block is in the box */
@@ -813,7 +836,7 @@ void mail_draw(mail_ui *ui, float hud_w) {
     acr_hud_text_size(lx + 20, 60, m.subject, 14, UI_HILITE, 255);
     SDL_snprintf(line, sizeof line, "FROM %s", m.from);
     acr_hud_text_size(lx + 20, 82, line, 10, UI_DIM, 255);
-    acr_hud_rect(lx + 20, 98, w - 40, 1, 0x8f, 0x8a, 0x80, 255, 1);
+    acr_hud_rect(lx + 20, 98, (w - 40) * mo_in(0) * SDL_min(1.0f, (float)g_mo_t / 300.0f), 1, 0x8f, 0x8a, 0x80, 255, 1);   /* the rule draws itself */
     /* a game mail's picture (MoA: the part a sponsor sends) goes above the text */
     float top = BODY_TOP;
     if (g_game[ui->folder] && g_game[ui->folder]->picture) {
@@ -824,7 +847,7 @@ void mail_draw(mail_ui *ui, float hud_w) {
     static char lines[WRAP_LINES][64];
     const int n = wrap(m.body, BODY_WIDTH, lines, WRAP_LINES);
     for (int r = 0; r < ui->rows && ui->scroll + r < n; ++r)
-        acr_hud_text_size(lx + 20, top + r * 24.0f, lines[ui->scroll + r], 12, UI_WHITE, 255);
+        acr_hud_text_size(lx + 20, top + r * 24.0f, lines[ui->scroll + r], 12, UI_WHITE, (uint8_t)(255.0f * mo_in(r + 2)));   /* line by line */
     scroll_note(ui, n, lx + w - 20);
     ui_footer(hud_w, n > ui->rows ? "UP/DOWN SCROLL   L/R PAGE   B BACK" : "B BACK", NULL);
 }

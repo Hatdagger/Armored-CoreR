@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Mail motion (rows come in one after another)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The mail screens' share.
+
+**Now.** `mail_draw` in `src/platform/sdl3/mail.c` (`mo_in`, `g_mo_t`): opening MAIL, a folder, a thread or a mail,
+the rows slide in from the right and fade up one after another (45 ms apart), the rule under a mail's heading
+draws itself, a mail's or thread's lines fade in line by line, and unread stars breathe. All done in about half a
+second; input is never held.
+
+**Way back.** `ACR_NO_FLAIR=1` draws the mail still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: Menu flair (hub terminal radar and signal trace, garage part scanner)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the hub/garage/menus slice.
