@@ -854,6 +854,17 @@ test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
 **Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
 garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+## 2026-12-17: [Gen2] AC2 extension pods on their real mounts, booster flame
+
+**Why.** Gen 2 project, follow-up to the extension parts: the pods sat at a guessed spot.
+
+**Now.** acr-import puts the pods on the arms' extension markers (ids 4 and 6, SLUS_200.14 0x13E3D8), as AC2 does;
+marker ids are read from the model (`acr_ac2_tri.marker_id`). The extension boosters show a flame out of the pods.
+The pods' open motion was checked: one-frame poses on the disc, so opening stays instant. Needs RE-IMPORT DISC for
+AC2. Details: docs/research/gen2-extensions.md.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`).
+
 ## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
 
 **Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.

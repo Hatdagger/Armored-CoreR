@@ -134,6 +134,10 @@ static uint32_t decode(const uint8_t *data, size_t bytes, int local, float scale
                     t.mesh = (uint8_t)m;
                     t.tex0 = tex0;
                     t.marker = (uint8_t)marker;
+                    if (marker) {
+                        const float id = lef(v0 + 48);   /* the first vertex's colour, red */
+                        t.marker_id = id >= 0.0f && id < 255.5f ? (uint8_t)(id + 0.5f) : 255;
+                    }
                     float nsum[3] = { 0, 0, 0 };
                     for (int c = 0; c < 3; ++c) {
                         const uint8_t *v = v0 + 64u * (k + (uint32_t)c);
@@ -1927,11 +1931,15 @@ static uint32_t ext_b_of(uint32_t f, uint32_t base) {
  * on that side (side 0 the left, +x), level with the core's middle. Each
  * pod model is built out to its own side of its origin. */
 static void ext_mount(const float mount[2][3], const int mount_ok[2], int side, float out[3]) {
+    /* [Gen2] 2026-12-17: SLUS_200.14 0x13E3D8 finds the pods' places on the
+     * AC as markers 4 (left, +x) and 6 (right) of the whole AC, and those
+     * are on the arms (0x13A278 then draws the pod there, 0x123DA0 the
+     * lookup); `mount` holds them. Arms without them (none of AC2's
+     * shipped arms that carry one lacks them) fall back to a spot beside
+     * the back mounts. */
     const float sx = side == 0 ? 1.0f : -1.0f;
     if (mount_ok[side]) {
-        out[0] = mount[side][0] - sx * 0.3f * ACR_AC2_SCALE;
-        out[1] = mount[side][1] + 0.4f * ACR_AC2_SCALE;
-        out[2] = 0.0f;
+        memcpy(out, mount[side], 3 * sizeof(float));
     } else {
         out[0] = sx * 1.6f * ACR_AC2_SCALE;
         out[1] = 9.2f * ACR_AC2_SCALE;
@@ -2153,6 +2161,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
      * deployed. How AC2 folds them when not in use is not decoded. */
     float mount[2][3];
     int mount_ok[2] = { 0, 0 }, ext_points = 0;
+    float emount[2][3];
+    int emount_ok[2] = { 0, 0 };   /* [Gen2] the arms' extension markers 4 / 6 (ext_mount) */
     for (int i = 0; i < NT; ++i) {
         start[i] = used;
         if (!p[i].data) continue;   /* an empty optional slot */
@@ -2174,14 +2184,22 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                 const int side = c[0] > 0.5f * ACR_AC2_SCALE ? 0 : c[0] < -0.5f * ACR_AC2_SCALE ? 1 : -1;
                 if (side >= 0 && c[2] < 0 && !mount_ok[side]) { memcpy(mount[side], c, sizeof c); mount_ok[side] = 1; }
             }
+        if (i == T_ARMS_SLOT)
+            for (uint32_t t = first; t < used; ++t) {
+                if (!tri[t].marker || (tri[t].marker_id != 4 && tri[t].marker_id != 6)) continue;
+                const int side = tri[t].marker_id == 4 ? 0 : 1;
+                if (emount_ok[side]) continue;
+                for (int k = 0; k < 3; ++k) emount[side][k] = (tri[t].p[0][k] + tri[t].p[1][k] + tri[t].p[2][k]) / 3;
+                emount_ok[side] = 1;
+            }
         const int s = i - T_BACK_L_SLOT;
         if (s >= 0 && s < 2 && mount_ok[s])
             for (uint32_t t = first; t < used; ++t)
                 for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += mount[s][k];
-        const int e = i - T_EXT_L_SLOT;   /* [Gen2] an extension pod: on its shoulder (ext_mount) */
+        const int e = i - T_EXT_L_SLOT;   /* [Gen2] an extension pod: on its arms marker (ext_mount) */
         if (e >= 0 && e < 2) {
             float em[3];
-            ext_mount(mount, mount_ok, e, em);
+            ext_mount(emount, emount_ok, e, em);
             for (uint32_t t = first; t < used; ++t) {
                 if (tri[t].marker) ++ext_points;   /* its launch points (0x142350) */
                 for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += em[k];
@@ -2302,7 +2320,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                 gnode *m0 = &g->nodes[bn.node[0]];   /* the unit's first mesh is at its origin */
                 for (int c = 0; c < 3; ++c) m0->t[c] = mount[s][c] / ACR_AC2_SCALE;   /* same axes as the glTF */
             }
-            for (int e = 0; e < 2; ++e) {   /* [Gen2] the extension's pods on the waist, at ext_mount */
+            for (int e = 0; e < 2; ++e) {   /* [Gen2] the extension's pods on the waist, at the arms' markers (ext_mount) */
                 ac2_part *ep = &p[T_EXT_L_SLOT + e];
                 if (!ep->data) continue;
                 part_nodes en;
@@ -2312,7 +2330,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                 g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
                 g->nodes[root].t[2] = pn[1].pos[0][2];
                 float em[3];
-                ext_mount(mount, mount_ok, e, em);
+                ext_mount(emount, emount_ok, e, em);
                 gnode *m0 = &g->nodes[en.node[0]];
                 for (int c = 0; c < 3; ++c) m0->t[c] += em[c] / ACR_AC2_SCALE;
             }
