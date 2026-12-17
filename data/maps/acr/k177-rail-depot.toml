@@ -1,0 +1,33 @@
+# Armored-CoreR map 177: Rail Depot (rail yard). docs/maps/KITBASH.md.
+# Built at import time from AC1 map 108 (Guard Freight Train's desert line):
+# three tracks side by side with four of its long goods sheds between them,
+# the signal yard's crates at the crossings and its rocks for cover.
+id      = 177
+version = 1
+name    = "Rail Depot"
+sky     = 108
+# the main line and two more beside it (the line's own posts and buffers come with it)
+copy    = [108, -27000, -1300, 27000, 1300, 0, 0, 0, 0, 0, 24, 25, 26, -1]
+copy    = [108, -27000, -1300, 27000, 1300, 0, 15000, 0, 0, 0, 24, 25, 26, -1]
+copy    = [108, -27000, -1300, 27000, 1300, 0, -15000, 2, 0, 0, 24, 25, 26, -1]
+# four goods sheds on their own ground, doors to the main line
+copy    = [108, -3750, 3750, 11250, 11250, -11250, 7500, 0]
+copy    = [108, -3750, 3750, 11250, 11250, 11250, 7500, 0]
+copy    = [108, -3750, 3750, 11250, 11250, -11250, -7500, 2]
+copy    = [108, -3750, 3750, 11250, 11250, 11250, -7500, 2]
+# crates from the signal yard: in the road between the sheds and at the ends
+pick    = [108, 2000, -9000, 7000, -1200, 0, 7500, 0, 0, 22, 23]
+pick    = [108, 2000, -9000, 7000, -1200, 0, -7500, 2, 0, 22, 23]
+pick    = [108, 2000, -9000, 7000, -1200, -22500, 7500, 1, 0, 22, 23]
+pick    = [108, 2000, -9000, 7000, -1200, 22500, -7500, 3, 0, 22, 23]
+# rocks out past the outer lines
+tile    = [108, 89, -20000, 21500, 0]
+tile    = [108, 91, 6000, 22500, 1]
+tile    = [108, 94, 19000, 20500, 2]
+tile    = [108, 97, -21000, -21000, 3]
+tile    = [108, 98, -9000, -19000, 0]
+tile    = [108, 194, 17500, -21500, 1]
+# desert everywhere else
+fill    = [108, 1, -22500, -22500, 22500, 22500, 7500, 0]
+drop    = [0, 0, -24000, 0]
+area    = [-24500, -24500, 24500, 24500]

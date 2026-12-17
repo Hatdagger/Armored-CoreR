@@ -80,7 +80,7 @@ typedef struct acr_gen1_custom {
     char     id[ACR_GEN1_MISSION_ID];       /* "C1" */
     char     name[40];
     char     requester[40];
-    char     against[40];      /* `against`: whose interests the job hurts (docs/FACTIONS.md); "" = the client's rival */
+    char     against[40];      /* `against`: whose interests the job hurts (story only; the war that used it was removed 2026-12-16) */
     int32_t  reward;
     int16_t  map;                           /* mission map 0-19 */
     char     layout[12];                    /* "MOA-08": the spec its units and drop come from; "none" (PP maps): no own units */
@@ -124,6 +124,9 @@ typedef struct acr_gen1_custom {
     int16_t  break_sec[ACR_GEN1_CUSTOM_BREAKS];
     int16_t  keep_sec[ACR_GEN1_CUSTOM_BREAKS];   /* `keep_sections`: breakables that never break */
     int32_t  kill_pay;
+    int16_t  par_s;                                /* `par`: grading's par time, seconds (0: from the enemies) */
+    uint8_t  hiddens;                              /* `hidden`: hidden bonus objectives (docs/missions/GRADES.md) */
+    struct acr_gen1_hidden hidden[3];
     uint8_t  trigs;
     struct { uint8_t when, act, n; int32_t v[4]; int16_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
     uint8_t  keys, locks;
@@ -289,6 +292,11 @@ void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID
 #define ACR_GEN1_CUSTOM_SHARE_MAX 32768   /* the relay's limit (relay/worker.js MAX_MISSION) */
 size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
                                    char *out, size_t cap);
+/* The same with `listed = 1` in the header when listed: PUBLISH, the mission
+ * is also listed in the game's MISSION HUB for anyone to browse, rate and
+ * download (2026-12-17). */
+size_t acr_gen1_custom_share_write_listed(const char *player, const char *file_name, const char *text, size_t len,
+                                          int listed, char *out, size_t cap);
 /* The mission file in a shared mission as the relay sends it back (the
  * header checked and skipped), NULL if it isn't one; *len its length. */
 const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t *len);
@@ -296,5 +304,23 @@ const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t
  * (an id is added for the check, as acr_gen1_custom_user_add does); 0 with
  * the reason in err. */
 int acr_gen1_custom_user_check(const char *text, size_t len, char *err, size_t err_size);
+
+/* The MISSION HUB's list as the relay sends it (GET /v1/missions, relay/worker.js):
+ * "#total N", "#page N", then a tab-separated line a mission. */
+#define ACR_GEN1_HUB_PAGE 20   /* the relay's HUB_PAGE */
+typedef struct acr_gen1_hub_entry {
+    char code[10];          /* K7QX-M2PD */
+    char name[41], requester[25], win[25];
+    char summary[201];      /* its first briefing page, on one line */
+    int map, own;           /* own: its own map (kit_ lines), built from the player's import */
+    int stars10, votes;     /* average stars x 10 (0 = no votes), how many */
+    int downloads, days, units;
+} acr_gen1_hub_entry;
+typedef struct acr_gen1_hub_page {
+    int total, page, count;
+    acr_gen1_hub_entry e[ACR_GEN1_HUB_PAGE];
+} acr_gen1_hub_page;
+/* 1 if body reads as a hub page (rows that don't read are skipped). */
+int acr_gen1_hub_parse(const char *body, acr_gen1_hub_page *out);
 
 #endif

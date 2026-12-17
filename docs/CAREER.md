@@ -68,9 +68,11 @@ Title numbers are kept in the file (worn, announced): never renumber; new titles
 
 ## Mission grades
 
-Grades (S to D) are built separately. When a mission's grade is known, call `career_grade(mission_id, 'S')` (career.h)
-right after `missions_fight_over`: it marks the newest log line of that mission and counts S grades for
-PERFECTIONIST. Until then the GR column and S GRADES stay empty.
+Mission grades (S to D, docs/missions/GRADES.md) are hooked in: `missions_fight_over` calls
+`career_grade(mission_id, 'S')` (career.h) right after booking a cleared, graded sortie (our own mission files
+only): it marks the newest log line of that mission and counts S grades for PERFECTIONIST. Failures and ungraded
+missions (disc missions, training) leave the GR column empty. Way back for the hook alone: delete the two
+`career_letter` lines and the `career_grade` call in missions.c.
 
 ## Testing aids
 

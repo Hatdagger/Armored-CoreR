@@ -63,6 +63,16 @@
  *          the Community Arena, never served as a build. The word filter and bans apply as for builds.
  *   GET    /v1/missions/<code>            -> the shared mission as uploaded (404 if unknown or taken down)
  *   POST   /v1/missions/<code>/report     body: why=<short reason> -> ok=1 (as a build's report)
+ *   MISSION HUB (2026-12-17, docs/missions/SHARING.md): a mission uploaded with `listed = 1` in its header
+ *   (the builder's PUBLISH) is also listed for everyone to browse, rate and download in the game.
+ *   GET    /v1/missions?sort=new|top|played&page=N   the listed missions, HUB_PAGE a page: "#total N" and
+ *          "#page N" lines, then one tab-separated line each:
+ *          code  name  requester  map  own_map(0/1)  stars_x10  votes  downloads  days_old  units  win  summary
+ *          Left out: taken down, word filter hits, and (while the owner has APPROVAL on) ones not yet approved.
+ *   POST   /v1/missions/<code>/rate       body: player=<16 hex> stars=1..5 -> ok=1 stars=<x10> votes=N
+ *          One vote per player (a new one replaces it), not on your own mission, at most HUB_VOTERS_PER_HOME
+ *          players of one home per mission and RATINGS_PER_IP_DAY votes a day from a home.
+ *          GET /v1/missions/<code> counts a download once per home (the hub's MOST PLAYED).
  *   POST   /v1/arena/mine                 body: player=<16 hex> -> "code=K7QX-M2PD" a line: that player's builds
  *          in the Community Arena list (their AI pilot entry, or older shared builds), so the game can tell
  *          its player when the rankings move them (live rankings, 2026-12-16). Empty when none.
@@ -78,23 +88,29 @@
  *          and once a player has one, their older shared builds leave the arena list (they stay
  *          importable by code). Older shared builds stay in the arena until then or until the owner
  *          removes them.
+ *          Ghost pilots (2026-12-16): an entry may carry `emblem_picture = "<base64>"` in its head, the
+ *          player's own emblem picture packed as the game's src/net/acr_emblem_wire.h ("EW" 1, at most
+ *          24 KB; checked whole: 400 error=bad emblem picture). It is kept apart from the entry (column
+ *          emblem); the stored entry, and so the list, carries `emblem_pic = "<8 hex>"` (FNV-1a of the
+ *          bytes, as acr_emblem_wire_check) in its place. A new entry without one drops the old picture.
+ *   GET    /v1/emblems/<code>             -> emblem=<base64> for an entry in the Community Arena list
+ *          (404 if it has no picture, or is taken down / waiting / filtered). The owner sees each
+ *          picture on the admin page and can remove it alone (POST /v1/admin/builds/<code>/nopicture).
  *
  * MODERATION (the owner, docs/MODERATION.md):
  *   GET    /admin                         the owner's page (phone or PC): sign in with the ADMIN_KEY
- *   POST   /v1/results                    body: a mission result (factions, docs/FACTIONS.md):
- *          player=<16 hex> mission=<C12 | P4> side=<murakumo|chrome|independent> cleared=0|1
+ *   POST   /v1/results                    body: a mission result (the game's STANDINGS page):
+ *          player=<16 hex> mission=<C12 | P4> cleared=0|1
  *          time_ms=<0 unknown, else 1000..3600000; a clear 10000 or more> ap_pct=<0..100> pilot=<name> -> ok=1
  *          Only missions shipped with the game count (P4, C<n>). At most RESULTS_PER_MISSION_DAY a
  *          player and mission a day, RESULTS_PER_IP_DAY a home; banned players' results are refused.
- *   GET    /v1/war                        the war board: season <id|preseason> / starts / ends / jobs N /
- *          side <murakumo|chrome> <points> <share %> <pay bonus %> / last <season> <winner>
- *          (results may carry client=<murakumo|chrome|nest> and against=<murakumo|chrome> for it;
- *          Raven's Nest is a neutral client, not a side, since 2026-12-13)
  *   GET    /v1/news                       RAVEN NET news for the hub (docs/RAVEN-NEWS.md): ravens N / flights N
  *          (7 days) / clear <age s> <mission> <time_ms> <pilot> (12 newest) / best <mission> <time_ms> <pilot>
  *   GET    /v1/results/<mission>          that mission's standings, "key value" lines:
- *          attempts N / clears N / side <key> <attempts> <clears> (one per side) /
- *          best <time_ms> <side> <pilot> (each player's fastest clear, fastest first, at most 10)
+ *          attempts N / clears N /
+ *          best <time_ms> - <pilot> (each player's fastest clear, fastest first, at most 10; the "-"
+ *          stands where the pilot's side was until factions were removed, 2026-12-16, so older
+ *          games still read it)
  *   /v1/admin/...                         header X-ACR-Admin: the ADMIN_KEY; JSON answers (see admin routes)
  *   POST   /v1/admin/ranks                body: "CODE RANK WINS LOSSES DRAWS" a line ('#' comments) from the
  *          ACR Ranker (docs/RANKINGS.md); replaces the ranks -> {"ok":1,"count":N,"bouts":N}
@@ -112,8 +128,13 @@ const MAX_LIST = 50;
 const MAX_LOBBIES_PER_IP = 3;          // a PC can't flood the list
 const MAX_BUILD = 4096;
 const MAX_ARENA_ENTRY = 8192;
+const MAX_EMBLEM_WIRE = 24 * 1024;              // a packed emblem picture (ACR_EMBLEM_WIRE_MAX)
+const MAX_ARENA_UPLOAD = MAX_ARENA_ENTRY + Math.ceil(MAX_EMBLEM_WIRE / 3) * 4 + 64;   // the entry + its emblem_picture line
 const MAX_MISSION = 32768;                      // a shared mission: its file (kit_ lines, units, briefing), no disc data                   // build + pilot (about 2 KB in practice)
 const ARENA_MIN_FIGHTS = 10;
+const HUB_PAGE = 20;                            // mission hub: listed missions a page
+const HUB_VOTERS_PER_HOME = 3;                  // players of one home who can rate one mission
+const RATINGS_PER_IP_DAY = 200;
 const ARENA_STAGES = 32;                        // an entry lists at most this many stages (ACR_GEN1_ARENA_STAGES)                    // AI pilot training: a pilot needs 10 recorded fights
 const MAX_BUILDS_PER_IP_DAY = 100;
 const BUILD_KEEP_MS = 365 * 24 * 3600 * 1000;   // a build is kept a year after it was last fetched
@@ -127,8 +148,6 @@ const BOUTS_LISTED = 12;                        // of those, listed in /v1/commu
 const RESULTS_PER_MISSION_DAY = 5;              // results a player can add for one mission a day (factions)
 const RESULTS_PER_IP_DAY = 200;
 const RESULT_MIN_CLEAR_MS = 10000;               // no mission of ours can be cleared faster (test aids' auto-wins are refused)
-const RESULT_SIDES = ['murakumo', 'chrome', 'independent'];   // the Nest is neutral, not a side (owner, 2026-12-13)
-const RESULT_CLIENTS = ['murakumo', 'chrome', 'nest'];
 const RESULT_MISSION = /^(P4|C\d{1,3})$/;       // missions shipped with the game only (owner, 2026-12-12)
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I
 
@@ -147,6 +166,11 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS results_mission ON results (mission, at)`,
   `CREATE INDEX IF NOT EXISTS results_player ON results (player_hash, mission, at)`,
   `CREATE TABLE IF NOT EXISTS admin_fails (ip TEXT, at INTEGER)`,
+  // mission hub (2026-12-17): one vote per player and mission; one download counted per home
+  `CREATE TABLE IF NOT EXISTS mission_ratings (code TEXT, player_hash TEXT, ip TEXT, stars INTEGER, at INTEGER,
+     UNIQUE (code, player_hash))`,
+  `CREATE TABLE IF NOT EXISTS mission_gets (code TEXT, ip TEXT, at INTEGER, UNIQUE (code, ip))`,
+  `CREATE INDEX IF NOT EXISTS mission_ratings_ip ON mission_ratings (ip, at)`,
   `CREATE INDEX IF NOT EXISTS lobbies_seen ON lobbies (seen)`,
   `CREATE INDEX IF NOT EXISTS joins_lobby ON joins (lobby)`,
   `CREATE INDEX IF NOT EXISTS builds_ip ON builds (ip, created)`,
@@ -163,8 +187,12 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   // code); 'share' = a build shared since step 4 (code only, never in the arena); NULL = a build shared
   // before it (stays in the arena until its player submits an entry or re-uploads it, or the owner removes it)
   'ALTER TABLE builds ADD COLUMN kind TEXT',
-  // factions stage 3 (2026-12-12): whose job a result was and whose interests it hurt (the war board)
-  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT'];
+  // factions (2026-12-12, removed 2026-12-16): old rows keep these columns; nothing reads them now
+  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT',
+  // ghost pilots (2026-12-16): an AI pilot entry's emblem picture, base64 of the packed bytes (NULL none)
+  'ALTER TABLE builds ADD COLUMN emblem TEXT',
+  // mission hub (2026-12-17): listed 1 = the sharer published it to the hub; downloads = homes that got it
+  'ALTER TABLE builds ADD COLUMN listed INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN downloads INTEGER DEFAULT 0'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -329,6 +357,49 @@ function filterHit(body, words) {
     if (w) return { field: k, word: w };
   }
   return null;
+}
+/* ---- the mission hub (2026-12-17): what a listed mission shows in the game's list ---- */
+const hubClean = (t, n) => String(t || '').replace(/\\n/g, ' ').replace(/\\"/g, '"').replace(/[\t\r\n\x00-\x1f]+/g, ' ')
+  .replace(/ {2,}/g, ' ').trim().slice(0, n);
+function hubFacts(file) {
+  const q = (k) => { const m = new RegExp('^\\s*' + k + '\\s*=\\s*"((?:[^"\\\\\\n]|\\\\.)*)"', 'm').exec(file); return m ? m[1] : ''; };
+  const map = /^\s*map\s*=\s*(-?\d{1,4})/m.exec(file);
+  const pages = /^\s*pages\s*=\s*\[\s*"((?:[^"\\]|\\.)*)"/m.exec(file);
+  return {
+    name: hubClean(q('name'), 40) || 'MISSION', requester: hubClean(q('requester'), 24) || '-',
+    map: map ? Number(map[1]) : -1, own: /^\s*kit_/m.test(file) ? 1 : 0,
+    units: (file.match(/^\s*(unit|ac_unit)\s*=/gm) || []).length, win: hubClean(q('win'), 24) || '-',
+    summary: hubClean(pages ? pages[1] : '', 200),
+  };
+}
+const hubScore = (r) => (r.votes * r.avg + 3 * 3) / (r.votes + 3);   // a few 5s don't beat many 4s
+async function hubList(db, sort, page) {
+  const st = await getSettings(db);
+  const words = parseWords(st.words);
+  const rows = (await db.prepare("SELECT code, body, created, approved, downloads FROM builds WHERE kind = 'mission' AND listed = 1 AND hidden = 0 ORDER BY created DESC LIMIT 2000").all()).results || [];
+  const votes = (await db.prepare('SELECT code, AVG(stars) AS avg, COUNT(*) AS n FROM mission_ratings GROUP BY code').all()).results || [];
+  const vote = Object.fromEntries(votes.map((v) => [v.code, v]));
+  const now = Date.now();
+  const list = [];
+  for (const r of rows) {
+    if (st.approval && !r.approved && r.created >= st.approval_since) continue;
+    const cut = r.body.indexOf('\n%%\n');
+    const file = r.body.slice(cut + 4);
+    if (filterHit(file, words)) continue;
+    const v = vote[r.code];
+    list.push({ code: r.code, created: r.created, downloads: r.downloads || 0, avg: v ? Number(v.avg) : 0, votes: v ? Number(v.n) : 0, f: hubFacts(file) });
+  }
+  if (sort === 'top') list.sort((a, b) => hubScore(b) - hubScore(a) || b.votes - a.votes || b.created - a.created);
+  else if (sort === 'played') list.sort((a, b) => b.downloads - a.downloads || b.created - a.created);
+  const pages = Math.max(1, Math.ceil(list.length / HUB_PAGE));
+  const pg = Math.min(Math.max(0, page | 0), pages - 1);
+  let out = `#total ${list.length}\n#page ${pg}\n`;
+  for (const r of list.slice(pg * HUB_PAGE, (pg + 1) * HUB_PAGE)) {
+    const f = r.f;
+    out += [r.code, f.name, f.requester, f.map, f.own, Math.round(r.avg * 10), r.votes, r.downloads,
+      Math.floor((now - r.created) / 86400000), f.units, f.win, f.summary].join('\t') + '\n';
+  }
+  return out;
 }
 const stripPlayer = (body) => body.split(/\r?\n/).filter((l) => !/^\s*player\s*=/.test(l)).join('\n');
 
@@ -555,6 +626,57 @@ function checkArenaEntry(body) {
   return { fights, buildId: im[1], playerId: pm[1].toLowerCase() };
 }
 
+/* ---- ghost pilots' emblem pictures (2026-12-16) ----
+ * The game's packed emblem (src/net/acr_emblem_wire.h): "EW", version 1,
+ * side (0 = 64, 1 = 128), smooth (0/1), colours - 1, the RGBA palette, then
+ * runs of palette indexes (c < 128: c + 1 copies of the next byte; c >= 128:
+ * c - 127 single bytes). Unpacked here in full so only a whole, well-formed
+ * picture is kept. -> { side, colours } or null. */
+function emblemWireOk(b) {
+  if (!b || b.length < 6 || b.length > MAX_EMBLEM_WIRE || b[0] !== 0x45 || b[1] !== 0x57 || b[2] !== 1 || b[3] > 1 || b[4] > 1) return null;
+  const side = b[3] ? 128 : 64, colours = b[5] + 1;
+  let i = 6 + colours * 4, px = 0;
+  if (i > b.length) return null;
+  while (px < side * side) {
+    if (i >= b.length) return null;
+    const c = b[i++];
+    if (c < 128) {
+      if (i >= b.length || b[i] >= colours) return null;
+      i++; px += c + 1;
+    } else {
+      const n = c - 127;
+      if (i + n > b.length) return null;
+      for (let k = 0; k < n; k++) if (b[i + k] >= colours) return null;
+      i += n; px += n;
+    }
+    if (px > side * side) return null;
+  }
+  return i === b.length ? { side, colours } : null;
+}
+function emblemCheck(b) {   // acr_emblem_wire_check: FNV-1a, never 0
+  let h = 2166136261;
+  for (const x of b) h = Math.imul(h ^ x, 16777619) >>> 0;
+  return h || 1;
+}
+/* An entry's emblem_picture line, taken out: -> { body, b64, check } or
+ * { error } (no line: b64 null). Only in the head (before [pilot]). */
+function takeEmblem(body) {
+  const pi = body.indexOf('\n[pilot]');
+  const head = pi < 0 ? body : body.slice(0, pi + 1), tail = pi < 0 ? '' : body.slice(pi + 1);
+  const re = /^emblem_picture[ \t]*=[ \t]*"?([^"\n]*)"?[ \t]*\n/m, listed = /^emblem_pic[ \t]*=.*\n/m;
+  const m = re.exec(head);
+  if (!m) return { body: head.replace(listed, '') + tail, b64: null, check: 0 };   // (only the relay names a picture)
+  const b64 = m[1].trim();
+  let bytes = null;
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(b64) && b64.length % 4 === 0 && b64.length <= Math.ceil(MAX_EMBLEM_WIRE / 3) * 4) {
+    try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch (e) { bytes = null; }
+  }
+  if (!bytes || !emblemWireOk(bytes)) return { error: 'bad emblem picture' };
+  const check = emblemCheck(bytes);
+  const line = 'emblem_pic = "' + check.toString(16).padStart(8, '0') + '"\n';
+  return { body: head.replace(listed, '').replace(re, line) + tail, b64, check };
+}
+
 /* The players (hashes) with an AI pilot entry. */
 async function enteredPlayers(db) {
   return new Set(((await db.prepare(
@@ -668,6 +790,8 @@ function adminRow(r, st, words, reports, banned, entered) {
     code: r.code, ac: names.ac_name || (r.kind === 'mission' ? names.name || 'MISSION' : ''), pilot: names.pilot_name || '', emblem: names.emblem || '',
     parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
     approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
+    listed: r.listed ? 1 : 0, downloads: r.downloads || 0,   // mission hub (2026-12-17)
+    picture: r.emblem || '',   // ghost pilots (2026-12-16): its emblem picture, base64 of the packed bytes
     renamed: (() => { try { const x = r.renamed ? JSON.parse(r.renamed) : null; return x ? { was_ac: x.was_ac, was_pilot: x.was_pilot } : null; } catch (e) { return null; } })(),
   };
 }
@@ -718,7 +842,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     const q = (url.searchParams.get('q') || '').trim().toUpperCase();
     const limit = cleanInt(url.searchParams.get('limit') || '50', 1, 200) || 50;
     const offset = cleanInt(url.searchParams.get('offset') || '0', 0, 100000) || 0;
-    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
+    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind, listed, downloads, emblem FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
     const rep = await reportCounts(db);
     const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
     const entered = await enteredPlayers(db);
@@ -732,7 +856,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   const bm = /^builds\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/.exec(route);
   if (bm) {
     const code = normaliseCode(bm[1]);
-    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind FROM builds WHERE code = ?').bind(code).first();
+    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind, listed, downloads, emblem FROM builds WHERE code = ?').bind(code).first();
     if (!row) return json({ error: 'no such build' }, 404);
     const action = bm[2] || '';
     if (!action && request.method === 'GET') {
@@ -753,7 +877,9 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
       await db.prepare('UPDATE builds SET body = ?, renamed = ? WHERE code = ?').bind(applyRename(row.body, JSON.stringify(r)), JSON.stringify(r), code).run();
       return json({ ok: 1, ac, pilot, filtered: filterHit(applyRename(row.body, JSON.stringify(r)), words) ? 1 : 0 });
     }
-    if (action === 'hide') await db.prepare("UPDATE builds SET hidden = 1, why = 'owner' WHERE code = ?").bind(code).run();
+    if (action === 'nopicture')   // its emblem picture only (ghost pilots, 2026-12-16): the entry stays
+      await db.prepare('UPDATE builds SET emblem = NULL, body = ? WHERE code = ?').bind(row.body.replace(/^emblem_pic\s*=.*\n/m, ''), code).run();
+    else if (action === 'hide') await db.prepare("UPDATE builds SET hidden = 1, why = 'owner' WHERE code = ?").bind(code).run();
     else if (action === 'show') await db.prepare('UPDATE builds SET hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
     else if (action === 'approve') await db.prepare('UPDATE builds SET approved = 1, hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
     else if (action === 'delete') await db.batch([
@@ -832,64 +958,6 @@ async function ownLobby(db, request, id) {
   return 'ok';
 }
 
-/* The war board (factions stage 3, docs/FACTIONS.md). Monthly seasons from
- * January 2027 (owner); before that a PRESEASON trial from December 2026.
- * Points this season: a cleared corp job gives its client 10 (20 when an
- * Independent flew it: WAR AID) and takes 5 from the side it hurt; each
- * point fades by half every 7 days. Both corps start the season on 100 and
- * drift a little each day by themselves (the same drift for everyone, from
- * the season and the day), so the war moves with few players too. The
- * losing corp pays a bonus on its jobs: 1.5 x how far its share is under
- * half, at most 40 %. */
-const WAR_FIRST_SEASON = Date.UTC(2027, 0, 1);
-const WAR_PRESEASON = Date.UTC(2026, 11, 1);
-const WAR_HALF_LIFE_MS = 7 * 24 * 3600 * 1000;
-function seasonOf(t) {
-  const d = new Date(t);
-  if (t < WAR_FIRST_SEASON) return { id: 'preseason', start: WAR_PRESEASON, end: WAR_FIRST_SEASON };
-  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-  const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
-  return { id: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`, start, end };
-}
-function drift(seasonId, day) {   // -10..10, the same everywhere
-  let h = 2166136261;
-  for (const c of seasonId + ':' + day) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
-  return (h % 21) - 10;
-}
-async function warPoints(db, season, now) {
-  const pts = { murakumo: 100, chrome: 100 };
-  const days = Math.floor((Math.min(now, season.end) - season.start) / (24 * 3600 * 1000));
-  for (let d = 0; d <= days; d++) { const x = drift(season.id, d); pts.murakumo += x; pts.chrome -= x; }
-  const banned = 'player_hash NOT IN (SELECT player_hash FROM bans WHERE player_hash IS NOT NULL)';
-  // (at <= now: a result sent in the same millisecond as this read counts)
-  const rows = (await db.prepare(`SELECT side, client, against, at FROM results WHERE cleared = 1 AND at >= ? AND at <= ? AND at < ?
-    AND (client = 'murakumo' OR client = 'chrome') AND ${banned}`).bind(season.start, now, season.end).all()).results || [];
-  for (const r of rows) {
-    const w = Math.pow(0.5, (Math.min(now, season.end) - r.at) / WAR_HALF_LIFE_MS);
-    pts[r.client] += (r.side === 'independent' ? 20 : 10) * w;
-    if (r.against === 'murakumo' || r.against === 'chrome') pts[r.against] -= 5 * w;
-  }
-  pts.murakumo = Math.max(1, pts.murakumo); pts.chrome = Math.max(1, pts.chrome);
-  return { pts, jobs: rows.length };
-}
-async function warBoard(db, now) {
-  const season = seasonOf(now);
-  const { pts, jobs } = await warPoints(db, season, now);
-  const sum = pts.murakumo + pts.chrome;
-  const share = { murakumo: Math.round(pts.murakumo * 100 / sum) };
-  share.chrome = 100 - share.murakumo;
-  const bonus = (k) => Math.max(0, Math.min(40, Math.round((50 - share[k]) * 1.5)));
-  const lines = [`season ${season.id}`, `starts ${new Date(season.start).toISOString().slice(0, 10)}`,
-    `ends ${new Date(season.end).toISOString().slice(0, 10)}`, `jobs ${jobs}`];
-  for (const k of ['murakumo', 'chrome']) lines.push(`side ${k} ${Math.round(pts[k])} ${share[k]} ${bonus(k)}`);
-  if (season.start >= WAR_FIRST_SEASON + 1) {   // last month's winner (from February 2027)
-    const last = seasonOf(season.start - 1);
-    const lp = (await warPoints(db, last, last.end)).pts;
-    lines.push(`last ${last.id} ${lp.murakumo >= lp.chrome ? 'murakumo' : 'chrome'}`);
-  }
-  return lines.join('\n') + '\n';
-}
-
 /* Mission results (factions stage 2). Sanity checks and limits first: the game
  * can be modified, so nothing here is trusted beyond what it can't hurt. */
 async function handleResults(request, db, p, ip, now) {
@@ -901,7 +969,7 @@ async function handleResults(request, db, p, ip, now) {
     if (!/^[0-9a-fA-F]{16}$/.test(f.player || '')) return fail(400, 'no player id');
     const mission = String(f.mission || '').toUpperCase();
     if (!RESULT_MISSION.test(mission)) return fail(400, 'mission not counted');
-    if (!RESULT_SIDES.includes(f.side)) return fail(400, 'bad side');
+    // (a `side`, `client` or `against` from games of 2026-12-12..16 is ignored: factions were removed)
     if (f.cleared !== '0' && f.cleared !== '1') return fail(400, 'bad result');
     const int = (v, lo, hi) => /^\d{1,7}$/.test(v || '') && Number(v) >= lo && Number(v) <= hi ? Number(v) : null;
     const time = int(f.time_ms, 0, 3600000), ap = int(f.ap_pct, 0, 100);
@@ -915,31 +983,24 @@ async function handleResults(request, db, p, ip, now) {
     if (a && a.n >= RESULTS_PER_MISSION_DAY) return fail(429, 'enough results today');
     const b = await db.prepare('SELECT COUNT(*) AS n FROM results WHERE ip = ? AND at > ?').bind(ip, day).first();
     if (b && b.n >= RESULTS_PER_IP_DAY) return fail(429, 'enough results today');
-    const client = RESULT_CLIENTS.includes(f.client) ? f.client : null;
-    const against = (f.against === 'murakumo' || f.against === 'chrome') && f.against !== client ? f.against : null;
     let pilot = cleanName(f.pilot) || 'RAVEN';
     if (filterHit('pilot = "' + pilot + '"', parseWords((await getSettings(db)).words))) pilot = 'RAVEN';
-    await db.prepare('INSERT INTO results (mission, player_hash, ip, side, cleared, time_ms, ap_pct, pilot, at, client, against) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-      .bind(mission, playerHash, ip, f.side, Number(f.cleared), time, ap, pilot, now, client, against).run();
+    await db.prepare('INSERT INTO results (mission, player_hash, ip, cleared, time_ms, ap_pct, pilot, at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind(mission, playerHash, ip, Number(f.cleared), time, ap, pilot, now).run();
     return text('ok=1\n');
   }
   if (p.length === 3 && request.method === 'GET') {
     const mission = String(p[2] || '').toUpperCase();
     if (!RESULT_MISSION.test(mission)) return fail(404, 'mission not counted');
     const banned = 'player_hash NOT IN (SELECT player_hash FROM bans WHERE player_hash IS NOT NULL)';
-    const sides = (await db.prepare(`SELECT side, COUNT(*) AS n, SUM(cleared) AS c FROM results WHERE mission = ? AND ${banned} GROUP BY side`)
-      .bind(mission).all()).results || [];
-    let attempts = 0, clears = 0;
-    const by = {};
-    for (const r of sides) { attempts += r.n; clears += r.c || 0; by[r.side] = r; }
-    const lines = ['attempts ' + attempts, 'clears ' + clears];
-    for (const k of RESULT_SIDES) lines.push(`side ${k} ${by[k] ? by[k].n : 0} ${by[k] ? by[k].c || 0 : 0}`);
+    const all = await db.prepare(`SELECT COUNT(*) AS n, SUM(cleared) AS c FROM results WHERE mission = ? AND ${banned}`).bind(mission).first();
+    const lines = ['attempts ' + (all ? all.n : 0), 'clears ' + (all ? all.c || 0 : 0)];
     const best = (await db.prepare(`SELECT player_hash, MIN(time_ms) AS t FROM results WHERE mission = ? AND cleared = 1 AND time_ms > 0
       AND ${banned} GROUP BY player_hash ORDER BY t ASC LIMIT 10`).bind(mission).all()).results || [];
     for (const r of best) {
-      const row = await db.prepare('SELECT side, pilot FROM results WHERE mission = ? AND player_hash = ? AND cleared = 1 AND time_ms = ? ORDER BY at DESC LIMIT 1')
+      const row = await db.prepare('SELECT pilot FROM results WHERE mission = ? AND player_hash = ? AND cleared = 1 AND time_ms = ? ORDER BY at DESC LIMIT 1')
         .bind(mission, r.player_hash, r.t).first();
-      lines.push(`best ${r.t} ${row ? row.side : 'independent'} ${row ? row.pilot : 'RAVEN'}`);
+      lines.push(`best ${r.t} - ${row ? row.pilot : 'RAVEN'}`);
     }
     return text(lines.join('\n') + '\n');
   }
@@ -997,13 +1058,22 @@ async function handle(request, env) {
 
   // ---- the Community Arena list (the game reads it when the entry is opened) ----
   if (p[1] === 'community' && p.length === 2 && request.method === 'GET') return text(await communityList(db));
+  // A ghost pilot's emblem picture (2026-12-16): only while its entry is in the arena list.
+  if (p[1] === 'emblems' && p.length === 3 && request.method === 'GET') {
+    const code = normaliseCode(p[2]);
+    const row = code && await db.prepare("SELECT code, body, created, approved, hidden, kind, emblem FROM builds WHERE code = ? AND kind = 'arena'").bind(code).first();
+    if (!row || !row.emblem) return fail(404, 'not found');
+    const st = await getSettings(db);
+    if (!inArena(row, st, parseWords(st.words))) return fail(404, 'not found');
+    return new Response('emblem=' + row.emblem + '\n', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8',
+      'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' } });
+  }
 
-  // ---- mission results and standings (factions, docs/FACTIONS.md) ----
+  // ---- mission results and standings ----
   if (p[1] === 'results') return handleResults(request, db, p, ip, now);
 
   // ---- RAVEN NET news: real players' recent clears and records (docs/RAVEN-NEWS.md) ----
   if (p[1] === 'news' && p.length === 2 && request.method === 'GET') return text(await newsFeed(db, now));
-  if (p[1] === 'war' && p.length === 2 && request.method === 'GET') return text(await warBoard(db, now));
 
   // ---- lobbies ----
   if (p[1] === 'lobbies') {
@@ -1092,7 +1162,11 @@ async function handle(request, env) {
 
   // ---- Community Arena entries (AI pilot training): one per player ----
   if (p[1] === 'arena' && p.length === 2 && request.method === 'POST') {
-    const body = (await request.text()).replace(/\r\n/g, '\n');
+    const raw = (await request.text()).replace(/\r\n/g, '\n');
+    if (!raw.length || raw.length > MAX_ARENA_UPLOAD) return fail(413, 'entry too big');
+    const em = takeEmblem(raw);   // its emblem picture apart (ghost pilots, 2026-12-16)
+    if (em.error) return fail(400, em.error);
+    const body = em.body;
     if (!body.length || body.length > MAX_ARENA_ENTRY) return fail(413, 'entry too big');
     const chk = checkArenaEntry(body);
     if (chk.error) return fail(chk.status, chk.error);
@@ -1105,15 +1179,15 @@ async function handle(request, env) {
     const old = await db.prepare("SELECT code, renamed FROM builds WHERE player_hash = ? AND kind = 'arena'").bind(playerHash).first();
     if (old) {
       // (an entry the owner took down stays down; a changed one needs approving again; the owner's names stay)
-      await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, build_id = ? WHERE code = ?')
-        .bind(applyRename(body, old.renamed), ip, now, now, chk.buildId, old.code).run();
+      await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, build_id = ?, emblem = ? WHERE code = ?')
+        .bind(applyRename(body, old.renamed), ip, now, now, chk.buildId, em.b64, old.code).run();
       return text('code=' + old.code + '\nreplaced=1\n');
     }
     for (let tries = 0; tries < 5; tries++) {
       const code = randomCode();
       if (await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first()) continue;
-      await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'arena')")
-        .bind(code, body, ip, now, now, playerHash, chk.buildId).run();
+      await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind, emblem) VALUES (?,?,?,?,?,?,?,'arena',?)")
+        .bind(code, body, ip, now, now, playerHash, chk.buildId, em.b64).run();
       return text('code=' + code + '\n');
     }
     return fail(500, 'relay error');
@@ -1132,6 +1206,7 @@ async function handle(request, env) {
       const pm = /^player\s*=\s*"?([0-9a-fA-F]{16})"?\s*$/m.exec(head);
       const fm = /^file\s*=\s*"?([0-9a-fA-F]{1,16})"?\s*$/m.exec(head);
       if (!pm || !fm) return fail(400, 'not a mission');
+      const listed = /^listed\s*=\s*"?1"?\s*$/m.test(head) ? 1 : 0;   // PUBLISH: in the mission hub too
       const n = await db.prepare('SELECT COUNT(*) AS n FROM builds WHERE ip = ? AND created > ?').bind(ip, now - 24 * 3600 * 1000).first();
       if (n && n.n >= MAX_BUILDS_PER_IP_DAY) return fail(429, 'too many uploads today');
       await db.prepare('DELETE FROM builds WHERE fetched < ?').bind(now - BUILD_KEEP_MS).run();
@@ -1143,18 +1218,22 @@ async function handle(request, env) {
       const old = await db.prepare("SELECT code FROM builds WHERE player_hash = ? AND build_id = ? AND kind = 'mission'").bind(playerHash, fileId).first();
       if (old) {
         // (one the owner took down stays down)
-        await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?')
-          .bind(body, ip, now, now, old.code).run();
-        return text('code=' + old.code + '\nreplaced=1\n');
+        await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, listed = ? WHERE code = ?')
+          .bind(body, ip, now, now, listed, old.code).run();
+        return text('code=' + old.code + '\nreplaced=1\n' + (listed ? 'listed=1\n' : ''));
       }
       for (let tries = 0; tries < 5; tries++) {
         const code = randomCode();
         if (await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first()) continue;
-        await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'mission')")
-          .bind(code, body, ip, now, now, playerHash, fileId).run();
-        return text('code=' + code + '\n');
+        await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind, listed) VALUES (?,?,?,?,?,?,?,'mission',?)")
+          .bind(code, body, ip, now, now, playerHash, fileId, listed).run();
+        return text('code=' + code + '\n' + (listed ? 'listed=1\n' : ''));
       }
       return fail(500, 'relay error');
+    }
+    if (p.length === 2 && request.method === 'GET') {
+      const sort = url.searchParams.get('sort') || 'new';
+      return text(await hubList(db, sort, Number(url.searchParams.get('page') || 0)));
     }
     if (p.length === 3 && request.method === 'GET') {
       const code = normaliseCode(p[2]);
@@ -1164,7 +1243,30 @@ async function handle(request, env) {
       const cut = row.body.indexOf('\n%%\n');
       if (row.hidden || filterHit(row.body.slice(cut + 4), parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
+      const got = await db.prepare('INSERT OR IGNORE INTO mission_gets (code, ip, at) VALUES (?,?,?)').bind(code, ip, now).run();
+      if (got && got.meta && got.meta.changes) await db.prepare('UPDATE builds SET downloads = COALESCE(downloads, 0) + 1 WHERE code = ?').bind(code).run();
       return text(stripPlayer(row.body.slice(0, cut)) + row.body.slice(cut));   // (the player id only from the header)
+    }
+    if (p.length === 4 && p[3] === 'rate' && request.method === 'POST') {
+      const code = normaliseCode(p[2]);
+      const row = code && await db.prepare('SELECT kind, hidden, listed, player_hash FROM builds WHERE code = ?').bind(code).first();
+      if (!row || row.kind !== 'mission' || row.hidden || !row.listed) return fail(404, 'no such mission');
+      const f = parseLines(await request.text());
+      const stars = Number(f.stars);
+      if (!/^[0-9a-fA-F]{16}$/.test(String(f.player || '')) || !Number.isInteger(stars) || stars < 1 || stars > 5) return fail(400, 'bad vote');
+      const playerHash = await sha256(String(f.player).toLowerCase());
+      if (playerHash === row.player_hash) return fail(403, 'own mission');
+      if (await isBanned(db, playerHash, ip, now)) return fail(403, 'votes blocked');
+      const day = await db.prepare('SELECT COUNT(*) AS n FROM mission_ratings WHERE ip = ? AND at > ?').bind(ip, now - 24 * 3600 * 1000).first();
+      if (day && day.n >= RATINGS_PER_IP_DAY) return fail(429, 'too many votes today');
+      const mine = await db.prepare('SELECT 1 AS x FROM mission_ratings WHERE code = ? AND player_hash = ?').bind(code, playerHash).first();
+      if (!mine) {
+        const home = await db.prepare('SELECT COUNT(*) AS n FROM mission_ratings WHERE code = ? AND ip = ?').bind(code, ip).first();
+        if (home && home.n >= HUB_VOTERS_PER_HOME) return fail(429, 'enough votes from this home');
+        await db.prepare('INSERT INTO mission_ratings (code, player_hash, ip, stars, at) VALUES (?,?,?,?,?)').bind(code, playerHash, ip, stars, now).run();
+      } else await db.prepare('UPDATE mission_ratings SET stars = ?, ip = ?, at = ? WHERE code = ? AND player_hash = ?').bind(stars, ip, now, code, playerHash).run();
+      const v = await db.prepare('SELECT AVG(stars) AS avg, COUNT(*) AS n FROM mission_ratings WHERE code = ?').bind(code).first();
+      return text(`ok=1\nstars=${Math.round(Number(v.avg) * 10)}\nvotes=${v.n}\n`);
     }
     if (p.length === 4 && p[3] === 'report' && request.method === 'POST') {
       const code = normaliseCode(p[2]);
@@ -1256,7 +1358,7 @@ export default {
     }
   },
 };
-export { handle as _handle, TRAIT_RULES as _TRAIT_RULES, PHRASES as _PHRASES };
+export { handle as _handle, TRAIT_RULES as _TRAIT_RULES, PHRASES as _PHRASES, emblemWireOk as _emblemWireOk, emblemCheck as _emblemCheck, takeEmblem as _takeEmblem };
 
 /* The owner's page (GET /admin): phone or PC, nothing to install. The key is
  * typed once and kept in that browser only; it is never part of this page.
@@ -1340,12 +1442,18 @@ function drawTabs(){var nav=$("tabs");nav.textContent="";TABS.forEach(function(t
   nav.appendChild(el("button",{cls:VIEW===t[0]?"on":"",onclick:function(){VIEW=t[0];SHOWN=50;drawTabs();show()}},[t[1],n?el("span",{cls:"n",text:String(n)}):null]))})}
 var STATUS={arena:["IN ARENA","c-arena"],hidden:["TAKEN DOWN","c-hidden"],waiting:["WAITING FOR OK","c-waiting"],filtered:["FILTERED","c-filtered"],shared:["CODE ONLY","c-shared"]};
 var WHY={owner:"by you",reports:"by player reports",ban:"uploader banned"};
-function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+encodeURIComponent(code)+"/"+a).then(function(){toast({hide:"Taken down",show:"Back in the arena",approve:"Approved",delete:"Deleted",ban:"Uploader banned"}[a]);refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+encodeURIComponent(code)+"/"+a).then(function(){toast({hide:"Taken down",show:"Back in the arena",approve:"Approved",delete:"Deleted",ban:"Uploader banned",nopicture:"Picture removed"}[a]);refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function picture(b64){try{var s=atob(b64),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);
+  var side=b[3]?128:64,nc=b[5]+1,p=6+nc*4,cv=el("canvas",{width:String(side),height:String(side),title:"Emblem picture",style:"width:96px;height:96px;image-rendering:pixelated;background:repeating-conic-gradient(#333 0 25%,#222 0 50%) 0 0/16px 16px;border-radius:6px;flex:none"});
+  var cx=cv.getContext("2d"),im=cx.createImageData(side,side),px=0;
+  function put(k){var o=px*4;for(var c=0;c<4;c++)im.data[o+c]=b[6+k*4+c];px++}
+  while(px<side*side&&p<b.length){var c=b[p++];if(c<128){var v=b[p++];for(var n=0;n<=c;n++)put(v)}else{for(var n2=0;n2<c-127;n2++)put(b[p++])}}
+  cx.putImageData(im,0,0);return cv}catch(e){return null}}
 function card(b){
   var st=STATUS[b.status]||["?",""];
   var meta=el("div",{cls:"meta"},[el("span",{},["Code ",el("b",{text:b.code})]),el("span",{text:"Uploaded "+ago(b.created)}),
     b.kind==="arena"?el("span",{text:"AI PILOT ("+b.fights+" fights)"}):null,
-    b.kind==="mission"?el("span",{text:"MISSION"}):null,
+    b.kind==="mission"?el("span",{text:b.listed?"MISSION (IN THE HUB, "+b.downloads+" downloads)":"MISSION"}):null,
     b.emblem?el("span",{text:"Emblem "+b.emblem}):null,
     b.reports?el("span",{cls:"warn",text:b.reports+" report"+(b.reports>1?"s":"")}):null,
     b.hidden?el("span",{text:"Taken down "+(WHY[b.why]||"")}):null,
@@ -1371,6 +1479,7 @@ function card(b){
   if(b.hidden)acts.appendChild(el("button",{cls:"btn green",text:b.why==="reports"?"KEEP IT (CLEAR REPORTS)":"PUT BACK",onclick:function(){act(b.code,"show")}}));
   else acts.appendChild(el("button",{cls:"btn",text:"TAKE DOWN",onclick:function(){act(b.code,"hide")}}));
   if(!b.hidden&&b.reports)acts.appendChild(el("button",{cls:"btn green",text:"IT'S FINE",onclick:function(){act(b.code,"show")}}));
+  if(b.picture)acts.appendChild(el("button",{cls:"btn red",text:"REMOVE PICTURE",onclick:function(){act(b.code,"nopicture","Remove the emblem picture of "+name+"?\n\nThe AI pilot entry stays, without a picture, until its player submits again.")}}));
   if(!b.banned)acts.appendChild(el("button",{cls:"btn red",text:"BAN UPLOADER",onclick:function(){act(b.code,"ban","Ban whoever uploaded "+name+"?\n\nAll their builds are taken down and their save can't upload again (their home is blocked for 30 days).")}}));
   acts.appendChild(el("button",{cls:"btn red",text:"DELETE",onclick:function(){act(b.code,"delete","Delete "+name+" for good?\n\nIts share code stops working. (TAKE DOWN can be undone; this can't.)")}}));
   var det=el("details",{},[el("summary",{text:"Details"})]);
@@ -1378,7 +1487,8 @@ function card(b){
     api("GET","builds/"+encodeURIComponent(b.code)).then(function(d){
       if(d.report_list.length)det.appendChild(el("div",{},[el("b",{text:"Reports"}),el("ul",{},d.report_list.map(function(r){return el("li",{text:ago(r.at)+": "+(r.why||"(no reason)")})}))]));
       det.appendChild(el("div",{text:"Parts: "+(b.parts||"?")}));det.appendChild(el("pre",{text:d.body}))})});
-  return el("div",{cls:"card"},[el("div",{cls:"top"},[el("div",{},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")})]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,form,det]);
+  var pic=b.picture?picture(b.picture):null;
+  return el("div",{cls:"card"},[el("div",{cls:"top"},[pic,el("div",{style:"flex:1"},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")}),pic?el("div",{cls:"pilot",text:"Their own emblem picture: shown to every player"}):null]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,form,det]);
 }
 function show(){
   var m=$("main");m.textContent="";
