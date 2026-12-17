@@ -168,3 +168,53 @@ uint32_t acr_emblem_wire_check(const uint8_t *data, int len) {
     for (int i = 0; i < len; ++i) { h ^= data[i]; h *= 16777619u; }
     return h ? h : 1;
 }
+
+/* ---- base64 (ghost pilots' emblem pictures, 2026-12-16) ---- */
+
+static const char k_b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+int acr_emblem_wire_b64_encode(const uint8_t *data, int len, char *out, int cap) {
+    if (!data || len < 0 || !out) return 0;
+    const int need = ((len + 2) / 3) * 4;
+    if (cap < need + 1) return 0;
+    int o = 0;
+    for (int i = 0; i < len; i += 3) {
+        const uint32_t v = (uint32_t)data[i] << 16 | (i + 1 < len ? (uint32_t)data[i + 1] << 8 : 0) | (i + 2 < len ? data[i + 2] : 0);
+        out[o++] = k_b64[v >> 18 & 63];
+        out[o++] = k_b64[v >> 12 & 63];
+        out[o++] = i + 1 < len ? k_b64[v >> 6 & 63] : '=';
+        out[o++] = i + 2 < len ? k_b64[v & 63] : '=';
+    }
+    out[o] = 0;
+    return o;
+}
+
+static int b64_val(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+int acr_emblem_wire_b64_decode(const char *in, int len, uint8_t *out, int cap) {
+    if (!in || !out || len <= 0 || len % 4) return 0;
+    int o = 0;
+    for (int i = 0; i < len; i += 4) {
+        int v[4], pad = 0;
+        for (int k = 0; k < 4; ++k) {
+            if (in[i + k] == '=' && i + 4 == len && k >= 2) { v[k] = 0; ++pad; continue; }
+            if (pad) return 0;   /* data after padding */
+            v[k] = b64_val(in[i + k]);
+            if (v[k] < 0) return 0;
+        }
+        const uint32_t x = (uint32_t)v[0] << 18 | (uint32_t)v[1] << 12 | (uint32_t)v[2] << 6 | (uint32_t)v[3];
+        const int n = 3 - pad;
+        if (o + n > cap) return 0;
+        out[o++] = (uint8_t)(x >> 16);
+        if (n > 1) out[o++] = (uint8_t)(x >> 8);
+        if (n > 2) out[o++] = (uint8_t)x;
+    }
+    return o;
+}

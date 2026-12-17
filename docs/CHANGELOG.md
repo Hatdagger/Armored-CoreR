@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-16: Ghost pilots: players' own emblem pictures, every Community Arena pilot labelled AI
+
+**Why.** The owner's "do more" night (2026-12-16); the coordinator's ask: let players upload their trained pilot
+with their build and emblem so others can fight it offline as a ghost with that player's name and habits,
+labelled as AI. The trained pilot, its build, the offline list and the habits were already the Community Arena
+(AI pilot training steps 1-4); the emblem went by name only, so a picture of a player's own showed for nobody else,
+and nothing on screen said the pilot was AI.
+
+**Now.** (docs/AI-PILOT.md "Ghost pilots")
+- GARAGE > AI PILOT > SUBMIT sends the garage's emblem; a picture of the player's own goes as the picture
+  (`emblem_picture`, base64 of the packed emblem, `src/net/acr_emblem_wire.h`). Disc emblems by name only.
+- Relay: the picture is checked whole and kept apart (`builds.emblem`); the list names it `emblem_pic = "<check>"`;
+  `GET /v1/emblems/<code>` serves it while the entry is listed. Owner's page: the picture on the card and REMOVE
+  PICTURE. Relay test 217 checks.
+- Game: COMMUNITY ARENA fetches each picture once and keeps it (`ghost-emblem-<check>.ew`): profile and the
+  ghost's shoulder, offline afterwards. PLAYERS' EMBLEMS HIDE hides them.
+- Labels: AI PILOT (list and profile), PLAYER'S AI GHOST / FLOWN BY HARD AI, "(AI)" after the pilot's name
+  (intro, results, REPORT), intro card GHOST MATCH.
+- Seen headless at 640x480 with a local relay: the profile with the fetched picture and labels, the GHOST MATCH
+  card, the ghost's close-up with its emblem and "PILOT ... (AI)". Not seen on screen: the SUBMIT page's EMBLEM line
+  (needs a 10-fight pilot).
+
+**Way back.** Revert this change. Entries already sent keep their `emblem_pic` line, which older games skip; the
+`emblem` column can stay (unused) or be dropped. Pictures kept on players' PCs (`ghost-emblem-*.ew`) are unused.
 ## 2026-12-16: Factions removed (allegiance, the war board, war pay)
 
 **Why.** Owner: "Let's drop the factions thing and parts unlocked progression (not counting the arena unlocks).

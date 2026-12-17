@@ -79,6 +79,12 @@ typedef struct acr_gen1_community_entry {
      * list's "#rank CODE RANK WINS LOSSES DRAWS" lines; rank 0 = not ranked
      * yet (NEW). */
     uint16_t rank, wins, losses, draws;
+    /* Ghost pilots (2026-12-16): the player's own emblem picture, when the
+     * entry came with one: the relay lists its check (acr_emblem_wire_check
+     * of the packed bytes, never 0) and serves the picture by the entry's
+     * code (GET /v1/emblems/<code>). 0: none (the emblem goes by name, as
+     * b.emblem). */
+    uint32_t emblem_pic;
 } acr_gen1_community_entry;
 
 /* A fight the ACR Ranker fought lately (live rankings, 2026-12-16;
@@ -148,6 +154,12 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
  *     stages = [27, 74]       (2026-12-05, optional: the stage ids the pilot has
  *                              fight data for; a challenge offers only these.
  *                              Missing or empty: any stage. Older games skip it.)
+ *     emblem_picture = "RVcB..."   (2026-12-16, optional, upload only: the
+ *                              player's own emblem picture, packed as
+ *                              src/net/acr_emblem_wire.h, base64. The relay
+ *                              keeps it apart and lists the entry with
+ *                              emblem_pic = "1a2b3c4d" (its check) in its
+ *                              place. Never a disc emblem: those go by name.)
  *     [pilot]
  *     format = 1
  *     react_ms = ...          (acr_gen1_pilot_write)
@@ -172,6 +184,11 @@ typedef struct acr_gen1_arena_entry {
     uint16_t phrase[ACR_GEN1_ARENA_PHRASES];
     uint8_t  nstage;                           /* 0: any stage */
     uint8_t  stage[ACR_GEN1_ARENA_STAGES];
+    /* Ghost pilots (2026-12-16): written as emblem_picture (base64 of the
+     * packed picture, NULL / "" none); read back from a list's
+     * emblem_pic = "<8 hex>" (0 none). */
+    const char *emblem_b64;
+    uint32_t emblem_pic;
 } acr_gen1_arena_entry;
 
 /* 1 when an entry with this stage list may be fought on stage `id`
