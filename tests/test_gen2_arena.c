@@ -61,7 +61,7 @@ int main(void) {
     rec[0x5F] = 15; rec[0x60] = 25; rec[0x61] = 35;
     put16(rec + 0xA2, 6000);
     rec[0xA4] = 2; rec[0xA5] = 5;
-    memcpy(rec + 0x170, "   The pilot is   @/\r\n   a test.\r\n", 34);
+    memcpy(rec + 0x170, "   The pilot is   @/\r\n   a test.\r\nNext  page.", 46);
     behaviour(0, 1, "RETURN REGION");
     behaviour(1, 4, "BACK RANGE");
     behaviour(2, 6, "BOOST CHARGE");
@@ -93,7 +93,8 @@ int main(void) {
     CHECK(r.shop[ACR_AC2_SLOT_ARM_R] == 3722 && r.shop[ACR_AC2_SLOT_ARM_L] == 3732);
     CHECK(r.optional_mask == 0x216F);
     CHECK(r.paint[0][0][0] == 15 && r.paint[0][0][2] == 35);
-    CHECK(!strcmp(r.about, "The pilot is\na test."));
+    /* leading spaces kept (beside the emblem), a bare line break ends a line, inner runs become one space */
+    CHECK(!strcmp(r.about, "   The pilot is\n   a test.\nNext page."));
     CHECK(r.behaviours == 4 && !strcmp(r.behaviour[2].name, "BOOST CHARGE") && r.behaviour[2].p[3] == 40);
     CHECK(r.rows[0] == 3 && r.rows[1] == 1 && r.rows[2] == 0 && r.row[0][2].weight == 100 && r.row[0][2].frames == 600);
     CHECK(r.has_emblem && r.emblem[5] == 3 && r.emblem_rgb[9] == 200 && r.emblem_alpha[3] == 255);

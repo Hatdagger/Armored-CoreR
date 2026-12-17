@@ -32,6 +32,25 @@
 #define NET_NAME 20
 #define NET_PAINT 48   /* the hangar paint: 4 part groups x 4 colours x RGB (0..63) */
 
+/* [Gen2] A player's Gen 2 garage AC for online Gen 2 versus (Phase B step
+ * B5, 2026-12-17): its AC2 parts by slot (acr_gen2_garage_ac's order and F
+ * ids) and optional parts; the other PC builds the same AC from its own AC2
+ * import (gen2_garage_net_build). check: gen2_garage_ac_check of the AC as
+ * the sending PC built it, so a PC whose AC2 import differs is caught before
+ * the fight. on 0: a Gen 1 AC. It travels at the end of the hub's build
+ * message ('B', main.c HUB_SEND_BUILD). */
+#define NET_GEN2_SLOTS 14
+typedef struct net_gen2 {
+    uint8_t  on;
+    uint16_t slot[NET_GEN2_SLOTS];
+    uint16_t options;
+    uint32_t check;
+    char     name[NET_NAME + 1];   /* its name in the Gen 2 garage (shown; not in the check) */
+} net_gen2;
+#define NET_GEN2_BYTES (1 + NET_GEN2_SLOTS * 2 + 2 + 4 + NET_NAME)
+int  net_gen2_put(uint8_t *b, const net_gen2 *g);   /* NET_GEN2_BYTES */
+void net_gen2_get(const uint8_t *b, net_gen2 *g);
+
 typedef struct net_addr { uint8_t ip[4]; uint16_t port; } net_addr;
 
 enum { NET_CONNECTING, NET_STARTED, NET_FAILED };
@@ -72,6 +91,7 @@ typedef struct net_match_info {
     uint32_t seed;
     int local;                    /* our player: 0 or 1 */
     int intro;                    /* the host's FIGHT INTRO: VS fights start with the intro (rules.intro_ms) */
+    net_gen2 gen2[2];             /* [Gen2] each player's Gen 2 AC for a VERSUS fight (on 0: Gen 1; main.c fills it in) */
 } net_match_info;
 
 /* Opens the socket. NULL with a message in err on failure. */
