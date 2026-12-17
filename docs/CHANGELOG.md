@@ -181,6 +181,20 @@ NETWORK screen's message no longer vanishes at once after a fight (the time away
 
 **Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
 `arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
+## 2026-12-17: Spectating in big online matches (knocked-out players watch the rest)
+
+**Why.** Owner's autonomous night, 2026-12-17: knocked-out players in big online matches should be able to watch the
+fight with the replay cameras, cycling between pilots, with the match kept in step.
+
+**Now.** See docs/SPECTATING.md. In a big match, 2.5 s after your AC goes down (round still on), the view becomes
+`SPECTATING <PILOT> AP <n> <CAMERA>`: d-pad left / right (Z / C) the pilot (only ACs still up, a teammate first),
+X the camera (CHASE / ORBIT / TV / FREE), Back (H) hides the words. It closes when the round ends. Camera only:
+`fight_cam.{h,c}` (`fcam_spectate_*`, `C.spec`) and one block in `main.c`; nothing in the battle, `acr_hostrun` or
+`net_party` changed. Not done: watch-only lobby seats (needs a new `net_party` version), the 2-player hub link.
+
+**Way back.** `ACR_NO_SPECTATE=1` gives the old view from your wreck. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
