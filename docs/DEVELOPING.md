@@ -50,6 +50,15 @@ ctest --test-dir build
 The window shell needs SDL3 and downloads it on the first build. To build only
 the core, tools and tests, add `-DACR_BUILD_GAME=OFF`.
 
+### Changelog notes
+
+Each pull request adds one note file to `docs/changelog.d/` and leaves
+`docs/CHANGELOG.md` alone, so PRs no longer conflict with each other every time
+main moves. `python3 tools/changelog/changelog.py new "Title"` writes the note
+(add `--gen2` for a Gen 2 PR). At release time `changelog.py assemble` moves the
+notes into `docs/CHANGELOG.md`. The rules are in
+[docs/changelog.d/README.md](changelog.d/README.md).
+
 ## Importing your disc
 
 Re-import after updating to this version: Project Phantasma's 17 missions (its maps, units

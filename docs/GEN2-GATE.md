@@ -27,6 +27,9 @@ pilots) works behind this gate:
   label `gen2`. The earlier Gen 2 PRs (#64, #65, #81, #83, #85-#87, #91, #95,
   #97, #98, #100, #101, #118) carry the label too.
 - **Merging:** Gen 2 PRs merge into main behind the flag; no long-running branch.
+- **Changelog:** a Gen 2 PR adds its own note, `docs/changelog.d/<time>-<words>.md` with a heading starting
+  `[Gen2]` (`python3 tools/changelog/changelog.py new "Title" --gen2`), and does not edit docs/CHANGELOG.md.
+  See docs/changelog.d/README.md.
 - **Gen 2 test app (Android):** `./gradlew assembleRelease -Pgen2` builds
   "ACR Gen 2": `ACR_GEN2` on, package `io.github.hatdagger.armoredcorer.gen2`,
   so it installs beside the normal app with its own import and saves. CI

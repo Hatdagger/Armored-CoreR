@@ -9,8 +9,9 @@
 #include <SDL3/SDL.h>
 #include <math.h>
 
-/* The changelog built into this build (CMake writes it from
- * docs/CHANGELOG.md): { date, title } per "## " heading, newest first. */
+/* The changelog built into this build (CMake writes it from the notes in
+ * docs/changelog.d/, then docs/CHANGELOG.md): { date, title } per "## "
+ * heading, newest first. */
 static const char *const k_changes[][2] = {
 #include "acr_changelog.inc"
 };
