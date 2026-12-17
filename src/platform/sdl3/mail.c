@@ -29,7 +29,7 @@ static char g_notice_from[48];  /* "" = RAVEN NET; a game's notice is not saved 
 static int g_notice_keep;       /* g_notice_from is saved with the notice */
 static const mail_game *g_game[MAIL_FOLDERS];   /* each game's mail in the save, NULL none (yet) */
 
-static const char *const k_folder_name[MAIL_FOLDERS] = { "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA" };
+static const char *const k_folder_name[MAIL_FOLDERS] = { "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]" };
 
 void mail_set_game(int folder, const mail_game *g) { if (folder >= 0 && folder < MAIL_FOLDERS) g_game[folder] = g; }
 static int folder_n(int f) { return f >= 0 && f < MAIL_FOLDERS && g_game[f] && g_game[f]->count ? g_game[f]->count() : 0; }
