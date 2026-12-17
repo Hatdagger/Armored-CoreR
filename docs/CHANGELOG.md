@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Accessibility: colour vision, text style, aim assist, menu buttons
+
+**Why.** Owner picked the coordinator's pitch #8 on 2026-12-17: colour-blind HUD options, text size, aim assist
+strength and button remapping in every menu.
+
+**Now.** See docs/ACCESSIBILITY.md.
+- SYSTEM > SETTINGS > ACCESSIBILITY: COLOR VISION (STANDARD / RED-GREEN / BLUE-YELLOW, every HUD and menu
+  colour through `acr_vision_map`), TEXT (STANDARD / BOLD / LARGE, same layout), AIM ASSIST (OFF / LOW / MEDIUM /
+  HIGH). All off as standard; `settings.toml` keys `color_vision`, `text_style`, `aim_assist`.
+- Aim assist is never on online, in split-screen versus, for modern controls or while AI pilot training records.
+  It writes part-way right-stick pushes before the input is recorded or sent (`acr_gen1_battle_aim_info`).
+- CONTROLS > MENUS tab: OK, BACK, tabs, INFO, EXTRA mapped on pad and keyboard (`controls.toml` `menu_pad_*`,
+  `menu_key_*`). Enter = OK and Esc = BACK always; main.c's `key_action` / `button_action` read the table.
+- Tests: `test_access` (new), `test_gen1_battle` (assist through the sim).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it; older builds
+ignore the new settings lines. Per-part notes in docs/ACCESSIBILITY.md.
 ## 2026-12-17: Daily and weekly challenges (MISSION > CHALLENGES)
 
 **Why.** Coordinator's list on the owner's 2026-12-16 "queue up a lot of improvements ... merge it all" (owner: "skip

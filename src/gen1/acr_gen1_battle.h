@@ -1068,6 +1068,14 @@ int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team);
 void acr_gen1_battle_enemy_tally(const acr_gen1_battle *b, int team, int *total, int *downed);
 /* Fighter i's target, -1 none (or a unit: see _target_any). */
 int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
+/* AIM ASSIST (SYSTEM > ACCESSIBILITY, 2026-12-17; docs/ACCESSIBILITY.md):
+ * fighter i's live target's angles off its sight (4096 a turn, + right / +
+ * up) and the current weapon's lock box (angles either side; 0 for a blade
+ * or a weapon with none). 0 with no target, or one past the sight's range.
+ * Reads only: the platform turns it into stick pushes before the input is
+ * recorded or sent. */
+int acr_gen1_battle_aim_info(const acr_gen1_battle *b, int i, int32_t *dyaw, int32_t *dpitch, int32_t *box_w,
+                             int32_t *box_h);
 /* The same, units included: a fighter, ACR_GEN1_UNIT(u), or -1. */
 int acr_gen1_battle_target_any(const acr_gen1_battle *b, int i);
 /* Where target t (fighter or unit) is: its middle in world units (y down),

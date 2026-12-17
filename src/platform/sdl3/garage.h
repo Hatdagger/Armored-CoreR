@@ -36,6 +36,7 @@ typedef enum garage_command {
     GC_VIDEO,       /* SYSTEM > SETTINGS > VIDEO */
     GC_AUDIO,       /* SYSTEM > SETTINGS > AUDIO */
     GC_GRAPHICS,    /* SYSTEM > SETTINGS > GRAPHICS (2026-12-07) */
+    GC_ACCESS,      /* SYSTEM > SETTINGS > ACCESSIBILITY (2026-12-17, docs/ACCESSIBILITY.md) */
     GC_AI,          /* SYSTEM > SETTINGS > AI PILOTS */
     GC_MAIL,        /* MISSION > MAIL: the inbox (mail.c) */
     GC_TRAINING,    /* MISSION > TRAINING: fly the new-player training (tutorial.h) */

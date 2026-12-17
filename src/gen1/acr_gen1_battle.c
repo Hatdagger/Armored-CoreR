@@ -306,6 +306,23 @@ static int in_box(const acr_gen1_battle *b, int i, int32_t range, uint16_t box_w
 
 static int32_t sight_range(const acr_gen1_weapon *w) { return w->lock_range ? w->lock_range : w->range; }
 
+int acr_gen1_battle_aim_info(const acr_gen1_battle *b, int i, int32_t *dyaw, int32_t *dpitch, int32_t *box_w,
+                             int32_t *box_h) {
+    const int t = acr_gen1_battle_target_any(b, i);
+    tview tv;
+    if (t < 0 || !view_of(b, t, &tv) || !tv.alive) return 0;
+    const acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_weapon *w = f->weapons && f->current < f->weapons ? &f->weapon[f->current] : NULL;
+    const int boxed = w && w->kind != ACR_GEN1_BLADE && w->box_w;
+    const uint32_t dist = sight_angles_to(b, i, t, dyaw, dpitch);
+    /* past the sight's reach (or the blade's few hundred units): no pull */
+    const int32_t reach = boxed ? sight_range(w) : 6000;
+    if ((int64_t)dist > (int64_t)reach) return 0;
+    *box_w = boxed ? w->box_w : 0;
+    *box_h = boxed ? w->box_h : 0;
+    return 1;
+}
+
 static void drop_locks(acr_gen1_fighter *f) {
     f->lock_wait = f->lock_lead = 0;
     f->locked = 0;
