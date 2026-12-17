@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
+
+**Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
+
+**Now.** acr-import reads AC2's effect pictures (disc file 1), effect models (file 2) and effect table (file 10)
+into `gen2/ac2/fx/`. With ACR_GEN2, a Gen 2 AC's guns, energy rifles and bazookas show AC2's own muzzle
+flashes, tracers / bolts / rocket bodies, and hits (explosions, energy rings, sparks). Missiles, boost flames,
+blades and a destroyed AC keep Gen 1's looks for now. docs/research/gen2-effects.md.
+
+**Way back.** Without an AC2 re-import (no `gen2/ac2/fx/fx.txt`) or without ACR_GEN2 nothing changes. To take
+it out: revert the PR (`fx_gen2.{h,c}`, the `g2` lines in fx.c, `acr_fx_ac2.{h,c}` and `export_fx` in
+acr_models_ac2.c).
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."

@@ -13,6 +13,11 @@
 
 #include "../../model/acr_png.h"
 #include "../../render/acr_render.h"
+#include "fx_gen2.h"   /* [Gen2] AC2's own weapon effects for Gen 2 ACs */
+
+#ifndef ACR_GEN2
+#define ACR_GEN2 0   /* release gate (CMake ACR_GEN2) */
+#endif
 
 /* ---- the pictures: fx-NN.png, NN their place in RTIM 61 ---- */
 
@@ -297,6 +302,9 @@ int fx_load(const char *import_dir) {
     if (!g_atlas_ok) atlas_load(import_dir);
     if (!g_dome_tris) dome_load(import_dir);
     shots_load(import_dir);
+#if ACR_GEN2
+    fx_gen2_load(import_dir);   /* [Gen2] AC2's effects, when AC2 is imported */
+#endif
     return found;
 }
 
@@ -340,7 +348,12 @@ static struct {
     uint8_t wave_rec;          /* its C record (6: MOONLIGHT, sparks and a smoke trail) */
     uint32_t serial;           /* the shot's serial when last seen */
     int16_t ribbon;            /* its last exhaust segment (-1: none) */
+    uint8_t g2;                /* [Gen2] a Gen 2 AC's shot: drawn with AC2's effects (fx_gen2.c) */
+    fx_gen2_weapon g2w;
 } g_seen[ACR_GEN1_MAX_SHOTS];
+
+/* [Gen2] Whether shot slot k is drawn by fx_gen2.c instead of the Gen 1 looks. */
+static int g2_shot(int k) { return ACR_GEN2 && g_seen[k].on && g_seen[k].g2; }
 static int g_seen_primed;      /* serials learnt since fx_reset */
 
 /* Missiles' exhaust ribbon (MoA missile update 0x8008907C -> 0x80088E4C ->
@@ -533,6 +546,9 @@ void fx_reset(void) {
     memset(g_seen, 0, sizeof g_seen);
     g_seen_primed = 0;
     domes_reset();
+#if ACR_GEN2
+    fx_gen2_reset();
+#endif
     memset(g_ghost, 0, sizeof g_ghost);
     memset(g_unit_down, 0, sizeof g_unit_down);
     g_ap_ok = 0;
@@ -903,6 +919,9 @@ static void shot_water(const acr_gen1_battle *b, const float at[3]);
 static void shot_ended(const acr_gen1_battle *b, int k) {
     const float *p = g_seen[k].p, *st = g_seen[k].step;
     const acr_gen1_shot_end *e = acr_gen1_battle_shot_end(b, g_seen[k].serial);
+    /* [Gen2] AC2's hit effect where it hit an AC, a unit or a wall; out of
+     * range it is just gone, as the Gen 1 looks do. */
+    const int g2 = g2_shot(k);
     float at[3] = { p[0], p[1], p[2] };                 /* where the fight ended it */
     if (e) { at[0] = (float)e->x / 64.0f; at[1] = -(float)e->y / 64.0f; at[2] = (float)e->z / 64.0f; }
     if (e && e->kind == ACR_GEN1_END_HIT) {
@@ -928,6 +947,11 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
         const float hx = q[0] - c[0], hz = q[2] - c[2];
         const float l = sqrtf(hx * hx + hz * hz);
         if (l > skin) { q[0] = c[0] + hx * skin / l; q[2] = c[2] + hz * skin / l; }
+        if (g2) {
+            const float back[3] = { -st[0], -st[1], -st[2] };
+            fx_gen2_spawn(fx_gen2_hit_of(&g_seen[k].g2w), q, back);
+            return;
+        }
         ghost_add(k, q);
         model_blast(k, q);
         if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
@@ -948,6 +972,11 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
     for (int i = 0; i < 3; ++i) q[i] = wall ? at[i] : p[i] + st[i] * 0.5f;
     if (wall) p = q;                                    /* on the wall, not short of it or past it */
     if (wall && g_splashes) shot_water(b, q);           /* GRAPHICS > WATER SPLASHES */
+    if (g2) {
+        const float back[3] = { -st[0], -st[1], -st[2] };
+        if (!out) fx_gen2_spawn(fx_gen2_hit_of(&g_seen[k].g2w), q, back);
+        return;
+    }
     ghost_add(k, out ? p : q);
     if (g_seen[k].fl && g_seen[k].fl->timed && out) { model_blast(k, p); return; }   /* the fuse ran out */
     if (g_seen[k].fl && g_seen[k].fl->family >= 0 && out) return;     /* out of range: just gone */
@@ -1409,6 +1438,9 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     g_now_ms += dt;
     domes_age(dt);
     ribbons_age(dt);
+#if ACR_GEN2
+    fx_gen2_age(dt);
+#endif
     for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
     wreck_smoke(dt);   /* our own missions' wrecks */
     for (int i = 0; i < FX_HEAT_PUFFS; ++i)   /* HEAT HAZE at the barrels: rises and fades */
@@ -1609,7 +1641,16 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             float m[3];
             const float back = s->missile ? 0.0f : 1.0f;
             for (int i = 0; i < 3; ++i) m[i] = p[i] - st[i] * back;
-            muzzle(m, g_seen[k].energy, s->missile);
+            /* [Gen2] A Gen 2 AC's gun, bolt or rocket (not its missiles,
+             * which keep Gen 1's looks for now): AC2's own muzzle effects,
+             * shot and hit (fx_gen2.c), none of Gen 1's. */
+            g_seen[k].g2 = (uint8_t)(ACR_GEN2 && w && w->gen2_row && !s->missile && !s->wave &&
+                                     s->owner < ACR_GEN1_MAX_FIGHTERS && o->gen2 &&
+                                     fx_gen2_weapon_of(w->gen2_row, &g_seen[k].g2w));
+            if (g_seen[k].g2) {
+                for (int i = 0; i < 2; ++i) fx_gen2_spawn(g_seen[k].g2w.muzzle[i], m, st);
+            } else
+                muzzle(m, g_seen[k].energy, s->missile);
             if (g_seen[k].energy && !s->missile && !s->wave && s->owner < acr_gen1_battle_fighters(b)) {
                 /* HEAT HAZE at the barrel: back down the shot's path by all
                  * it has flown (a fast bolt can be a few steps out already
@@ -1646,7 +1687,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             q->atlas_first = 295;
             q->atlas_count = 1;
         }
-        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
+        if (!s->missile && !g_seen[k].g2 && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
             !(g_seen[k].fl && g_seen[k].fl->timed)) missile_trail(k, dt, 1);   /* timed shells: their flare, no smoke */
         if (s->missile) {
             /* missiles: the heading's step for the hit test */
@@ -2578,6 +2619,7 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
     for (int t = 0; t < g_ntc; ++t) {
         for (int blend = 0; blend < (pass ? 2 : 1); ++blend) {
             for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
                 const acr_gen1_shot *s = &b->shot[k];
                 if (!s->active || !g_seen[k].on) continue;
                 float scale;
@@ -2691,6 +2733,7 @@ static void draw_halos(const acr_gen1_battle *b, const float right[3], const flo
     for (int i = 0; i < n; ++i)   /* flashes, fireballs, flares, explosions */
         halo(l[i].p, l[i].radius * 0.4f, right, up, l[i].rgb[0] * 0.4f, l[i].rgb[1] * 0.4f, l[i].rgb[2] * 0.4f);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {   /* shots in flight: energy shots and glowing blobs */
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *sh = &b->shot[k];
         if (!sh->active || sh->missile || !g_seen[k].on) continue;
         const fx_look *fl = g_seen[k].fl;
@@ -2814,6 +2857,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     for (int t = 0; t < g_ntc; ++t) {
         const uint32_t tex = g_tc[t].tex;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
             const acr_gen1_shot *s = &b->shot[k];
             const fx_look *l = s->active && !s->missile && g_seen[k].on ? g_seen[k].fl : NULL;
             if (!l || l->family < 0 || atlas_tex(l->sprite) != tex) continue;
@@ -2883,6 +2927,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     /* The shots themselves. */
     const float flick = 0.85f + 0.15f * sinf(g_now_ms * 0.09f);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active) continue;
         float p[3];
@@ -2921,6 +2966,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     }
     flush(SH_SHOTS, B_ADD);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active) continue;
         float p[3];
@@ -2929,6 +2975,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     }
     flush(SH_SHOTS, B_ADD);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active || s->missile || !(g_seen[k].on && g_seen[k].energy)) continue;
         if (g_seen[k].fl && g_seen[k].fl->family >= 0 && atlas_tex(g_seen[k].fl->sprite)) continue;   /* the disc's look has its own glow */
@@ -2981,6 +3028,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     {
         const rect all = { 0, 0, (float)g_tex_w[SH_GLOW], (float)g_tex_h[SH_GLOW] };
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
             const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
             if (!fl || !fl->light) continue;
             float p[3];
@@ -2997,6 +3045,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
      * white (0x8005B96C, fac896, 1600: the glow above). */
     if (g_atlas_ok && g_atlas[35].ok) {
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            if (g2_shot(k)) continue;   /* [Gen2] drawn by fx_gen2.c */
             const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
             if (!fl || !fl->timed) continue;
             float p[3];
@@ -3056,6 +3105,18 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         billboard(r.blade_tip, 46.0f * flick, 0, right, up, SH_GLOW, all, bw[0], bw[1], bw[2], (uint8_t)(230 * g));
     }
     flush(SH_GLOW, B_ADD);
+#if ACR_GEN2
+    /* [Gen2] Gen 2 ACs' shots in flight and AC2's flashes, bursts and sparks */
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        const acr_gen1_shot *s = &b->shot[k];
+        if (!s->active || !g2_shot(k)) continue;
+        float p[3];
+        shot_pos(s, p);
+        const float d[3] = { (float)s->vx, -(float)s->vy, (float)s->vz };
+        fx_gen2_shot(g_seen[k].g2w.shot, p, d, (float)s->age * FX_TICK_MS);
+    }
+    fx_gen2_draw(eye);
+#endif
     draw_halos(b, right, up);   /* GLOW: ON */
 }
 
