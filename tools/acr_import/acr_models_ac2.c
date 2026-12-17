@@ -22,6 +22,7 @@
 #include "acr_deflate.h"       /* [Gen2] compressed PNGs and garage sources */
 #include "acr_png.h"          /* acr_inflate_zlib */
 #include "acr_stages_ac2.h"   /* [Gen2] the arena stages */
+#include "acr_missions_ac2.h" /* [Gen2] the story missions */
 #include "acr_arena_ac2.h"    /* [Gen2] the arena's Ravens (roadmap step 3) */
 #include "acr_fx_ac2.h"       /* [Gen2] weapon and hit effects */
 
@@ -530,6 +531,9 @@ static uint8_t *src_read_uncached(ac2_src *a, uint32_t id, size_t *bytes) {
     *bytes = (size_t)n * 2048u;
     return d;
 }
+
+/* [Gen2] src_read for acr_missions_ac2.c */
+static uint8_t *missions_read(void *ctx, uint32_t id, size_t *bytes) { return src_read((ac2_src *)ctx, id, bytes); }
 
 /* ---- the parts ---- */
 
@@ -2766,6 +2770,11 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
             fprintf(stderr, "Armored Core 2 sounds left out: %s\n", why);
     }
     if (ok) export_fx(a, out_dir);       /* [Gen2] weapon and hit effects */
+    if (ok) {   /* [Gen2] the story missions: list, briefings, mission maps, their units and radio */
+        char why[256] = "";
+        if (!acr_ac2_missions_export(missions_read, a, out_dir, why, sizeof why))
+            fprintf(stderr, "Armored Core 2 missions left out: %s\n", why);
+    }
     return ok;
 }
 

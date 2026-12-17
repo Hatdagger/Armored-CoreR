@@ -58,6 +58,7 @@ enum {
     M_CHALLENGES,             /* MISSION > CHALLENGES: daily and weekly challenges (2026-12-17, docs/CHALLENGES.md) */
     M_ACCESS,                 /* SYSTEM > ACCESSIBILITY: colour vision, text, aim assist (2026-12-17, docs/ACCESSIBILITY.md) */
     M_REPLAYS,                /* DATA > REPLAYS: saved fight replays (2026-12-17, docs/REPLAYS.md) */
+    M_GEN2_MISSIONS,          /* [Gen2] MISSION > AC2 MISSIONS: AC2's story missions (gen2_missions.c), Gen 2 builds only */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -83,7 +84,8 @@ static const char *const k_menu[M_COUNT] = {
     "PILOT CAREER",
     "CHALLENGES",
     "ACCESSIBILITY",
-    "REPLAYS"
+    "REPLAYS",
+    "AC2 MISSIONS"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -122,6 +124,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_GEN2_TEST] = { "GEN 2 TEST: YOUR AC AGAINST", "AN AC2 AC, FLOWN BY THE AI." },
     [M_GEN2_ARENA] = { "ARMORED CORE 2'S ARENA: CLIMB", "ITS RANKS FROM 50 WITH YOUR AC." },
     [M_GEN2_GARAGE] = { "BUILD AN AC2 AC FROM AC2'S PARTS,", "BY AC2'S RULES. ITS OWN SAVE." },
+    [M_GEN2_MISSIONS] = { "ARMORED CORE 2'S STORY MISSIONS:", "BRIEFINGS AND MAPS (MORE TO COME)." },
     [M_UPDATES] = { "LOOK FOR A NEWER VERSION.", "" },
     [M_SAVELOC] = { "KEEP SAVES IN A FOLDER YOU PICK,", "E.G. ONE SYNCTHING SHARES." },
     [M_REIMPORT] = { "IMPORT A DISC AGAIN.", "SAVES ARE KEPT." },
@@ -194,7 +197,11 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 #else
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
 #endif
+#if ACR_GEN2   /* [Gen2] AC2 MISSIONS last, Gen 2 builds only */
+    { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, M_CHALLENGES, M_GEN2_MISSIONS, -1 },
+#else
     { M_MISSIONS, M_MAIL, M_TRAINING, M_CAREER, M_CHALLENGES, -1 },   /* new rows go last: older key scripts keep their rows */
+#endif
 };
 /* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
  * NETWORK becomes VERSUS and DISCONNECT is added. */
@@ -669,6 +676,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_EX: ui->arena_row = ARENA_ROW_EX; return GC_ARENA;
         case M_GEN2_ARENA: ui->arena_row = ARENA_ROW_AC2; return GC_ARENA;   /* [Gen2] */
         case M_GEN2_GARAGE: return GC_GEN2_GARAGE;   /* [Gen2] B2 */
+        case M_GEN2_MISSIONS: return GC_GEN2_MISSIONS;   /* [Gen2] AC2 story missions */
         case M_AR_AC1: return GC_AC1_WORKBENCH;   /* only reached when the workbench is on */
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
