@@ -18,12 +18,23 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
+# No second build for a pull request (2026-12-17 audit): a pull request from
+# a branch of this repository used to build every commit twice, once for the
+# push to the branch and once for the pull request. The push build is the one
+# kept: it runs for every branch as before (the Gen 2 branches too, with the
+# same artifacts), and its result shows on the pull request, because both are
+# about the same commit. The pull request's own run now starts and skips its
+# jobs (they show grey, "skipped", and use no build time). A pull request from
+# a fork has no push build here, so it still builds. This is the
+# `same-repo pull request` test on the three jobs that start a run
+# (community, checked, xbox); the others wait on community and skip with it.
 jobs:
   # The Community Arena list (docs/BUILDS.md): fetched once from the relay
   # with the owner's key (repository secret ACR_RELAY_ADMIN_KEY) and handed
   # to every build, so all of them ship the same list. Without the secret
   # (pull requests from forks, or before it's set) the repo's copy is used.
   community:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository   # same-repo pull request: the push build covers it
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -214,6 +225,7 @@ jobs:
   # are left out. Not needed by the release job: a failure shows red without
   # holding a build back.
   checked:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository   # same-repo pull request: the push build covers it
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -232,6 +244,7 @@ jobs:
   # Original Xbox: the engine core built with nxdk into a small test program
   # (default.xbe and an .iso for xemu or a softmodded console).
   xbox:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository   # same-repo pull request: the push build covers it
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
