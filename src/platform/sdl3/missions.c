@@ -1,4 +1,5 @@
 #include "missions.h"
+#include "career.h"
 #include "partner_gate.h"
 #include "ui_style.h"
 
@@ -941,6 +942,9 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay,
                                          acr_faction_cost(side, ammo_cost), acr_faction_cost(side, repair), 0);
     }
+    if (!m->training)   /* the pilot career (career.h): the training isn't a sortie */
+        career_mission(m->id, m->name, success, g_together, g_kills,
+                       ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 101, g_time_ms, m->dust, bonus);
     g_kills = 0;
     /* The online standings (factions stage 2): missions shipped with the
      * game only (results_add skips the rest), with the pilot's side. */

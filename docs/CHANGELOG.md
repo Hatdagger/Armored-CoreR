@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Pilot career page (MISSION > PILOT CAREER): lifetime record, sortie log, titles
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 3, a pilot career page with
+lifetime stats, a kill log, mission grades and titles such as "DESERT FOX".
+
+**Now.** See docs/CAREER.md.
+- Hub MISSION column, last row PILOT CAREER: RECORD, SORTIE LOG (newest 40) and TITLES (20, A wears one).
+- Missions, every arena and the Rogue Arena book each sortie into `career.txt` (progress folder, kept across NEW
+  GAME / LOAD). A new title sends a RAVEN NET notice. `career_grade()` is ready for mission grades.
+- `ACR_NO_CAREER=1` books nothing (key scripts).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
 
 **Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
