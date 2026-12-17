@@ -10,6 +10,7 @@
 #include "acr_gen2_move.h"
 #include "acr_gen2_acfile.h"
 #include "../../model/acr_png.h"
+#include "emblem.h"
 
 /* glb units -> Gen 1 model space (tools/acr_import/acr_models_ac2.h ACR_AC2_SCALE) */
 #define GEN2_UNIT 83.5f
@@ -25,6 +26,7 @@
 typedef struct gen2_prim {
     int node, verts, tex;          /* tex: index into tex[] or -1 */
     uint8_t r, g, b;
+    uint8_t emblem;                /* [Gen2] the arms' emblem square (material "emblem"): the pilot's emblem */
     float *pos, *nrm, *uv;         /* node-local, verts x 3/3/2 */
 } gen2_prim;
 
@@ -81,6 +83,11 @@ struct gen2_ac {
     uint8_t fold_stow[2];          /* 0: AC2 has no stow clip, it stays out once deployed */
     uint8_t fold_out[2];           /* it has been deployed */
     int back_ready;                /* bit 0 left, bit 1 right: gen2_ac_back_ready */
+    /* [Gen2] The emblem on the left shoulder (gen2_ac_set_emblem): an arena
+     * Raven's own emblem.png, or the Gen 2 garage's pick (emblem.txt in its
+     * folder). 0: the square isn't drawn (no emblem chosen). */
+    uint32_t emblem_tex;
+    char emblem_id[EMBLEM_ID_MAX];
 };
 
 static acr_vtx g_out[GEN2_MAX_VERTS];
@@ -201,15 +208,30 @@ gen2_ac *gen2_ac_load_dir(const char *folder) {
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/build.toml", folder);
     char *bt = SDL_LoadFile(path, NULL);
-    if (cached && !SDL_strcmp(cached_dir, folder) && bt && cached->build_toml && !SDL_strcmp(bt, cached->build_toml)) {
-        SDL_free(bt);
-        return cached;
+    if (!(cached && !SDL_strcmp(cached_dir, folder) && bt && cached->build_toml && !SDL_strcmp(bt, cached->build_toml))) {
+        if (cached) gen2_ac_free(cached);
+        cached = load_abs(folder);
+        SDL_strlcpy(cached_dir, folder, sizeof cached_dir);
     }
     SDL_free(bt);
-    if (cached) gen2_ac_free(cached);
-    cached = load_abs(folder);
-    SDL_strlcpy(cached_dir, folder, sizeof cached_dir);
+    if (cached) {   /* [Gen2] the garage's emblem pick (emblem.txt: an emblem.h id), read every time: it may change alone */
+        SDL_snprintf(path, sizeof path, "%s/emblem.txt", folder);
+        char *id = SDL_LoadFile(path, NULL);
+        char clean[EMBLEM_ID_MAX] = "";
+        if (id) {
+            SDL_strlcpy(clean, id, sizeof clean);
+            for (char *c = clean; *c; ++c) if (*c == '\r' || *c == '\n') { *c = 0; break; }
+            SDL_free(id);
+        }
+        gen2_ac_set_emblem(cached, clean);
+    }
     return cached;
+}
+
+void gen2_ac_set_emblem(gen2_ac *g, const char *id) {
+    if (!g || !id || !SDL_strcmp(g->emblem_id, id)) return;
+    SDL_strlcpy(g->emblem_id, id, sizeof g->emblem_id);
+    g->emblem_tex = emblem_texture(id);
 }
 
 static gen2_ac *load_abs(const char *base) {
@@ -233,6 +255,12 @@ static gen2_ac *load_abs(const char *base) {
     g->ai_toml = SDL_LoadFile(path, NULL);   /* [Gen2] step 3: only the arena's Ravens have one */
     SDL_snprintf(path, sizeof path, "%s/ac2-ai.bin", base);
     g->ai_bin = SDL_LoadFile(path, &g->ai_bin_len);   /* [Gen2] feel pass: AC2's own AI (an import from 2026-12-15 on) */
+    {   /* [Gen2] an arena Raven's own emblem (acr-import's 128 x 128 emblem.png) */
+        size_t n = 0;
+        SDL_snprintf(path, sizeof path, "%s/emblem.png", base);
+        uint8_t *png = SDL_LoadFile(path, &n);
+        if (png) { g->emblem_tex = png_texture(png, n); SDL_free(png); }
+    }
     g->nnodes = (int)d->nodes_count;
     g->rest = SDL_calloc((size_t)g->nnodes, 7 * sizeof(float));
     g->world = SDL_calloc((size_t)g->nnodes, 16 * sizeof(float));
@@ -296,6 +324,10 @@ static gen2_ac *load_abs(const char *base) {
                  * parts in demo_model.c): the file's grey factor (0.6, a
                  * viewer's tint, not the disc's) lit them 1.2x too bright. */
                 if (P->tex >= 0) P->r = P->g = P->b = 128;
+                if (pr->material->name && !SDL_strcmp(pr->material->name, "emblem")) {   /* [Gen2] */
+                    P->emblem = 1;
+                    P->r = P->g = P->b = 128;
+                }
             }
             for (cgltf_size a = 0; a < pr->attributes_count; ++a) {
                 cgltf_attribute *A = &pr->attributes[a];
@@ -559,8 +591,11 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
     g->blend_acc -= (float)frames_;
     pose(g, frames_);
     const float s = sinf(yaw), c = cosf(yaw), k = GEN2_UNIT * scale;
-    for (int p = 0; p < g->nprim; ++p) {
-        const gen2_prim *P = &g->prim[p];
+    /* [Gen2] the emblem square goes last: see-through, laid on the shoulder */
+    for (int pp = 0; pp < 2 * g->nprim; ++pp) {
+        const int pass = pp >= g->nprim;
+        const gen2_prim *P = &g->prim[pp - pass * g->nprim];
+        if (P->emblem != pass || (P->emblem && !g->emblem_tex)) continue;
         const float *M = g->world + 16 * P->node;
         for (int v = 0; v < P->verts; ++v) {
             const float *lp = P->pos + 3 * v;
@@ -585,6 +620,10 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
             o->u = P->uv ? P->uv[2 * v] : 0; o->v = P->uv ? P->uv[2 * v + 1] : 0;
         }
         /* PS2 modulate: vertex colour 128 = the texel as is, so x2 as the PS1 path */
+        if (P->emblem) {
+            acr_render_mesh(g_out, P->verts, g->emblem_tex, ACR_MESH_PS1_TEXEL | ACR_MESH_SEMI | ACR_MESH_OVERLAY);
+            continue;
+        }
         const uint32_t tex = P->tex >= 0 ? g->tex[P->tex] : 0;
         acr_render_mesh(g_out, P->verts, tex, tex ? ACR_MESH_PS1_TEXEL : 0);
     }
