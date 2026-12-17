@@ -33,6 +33,32 @@ new files are only read by Gen 2 builds).
 
 **Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
 AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
+## 2026-12-17: [Gen2] AC2 back units on their own sides, and AC2's own motion choice and blends
+
+**Why.** Gen 2 project (behind `ACR_GEN2`). Two checks the owner approved 2026-12-17: whether arena Ravens'
+right back unit was drawn on the wrong side, and whether the player AC's AC2 animations (blends, which motion a
+state plays, the idle loop) match the disc. The owner had said the animations felt wrong.
+
+**Now.**
+- Back units: AC2 loads the right unit (record slot 10, "...rn" codes) from back set 1 (B 600 + k + 1) and the left
+  (slot 11, "...ln") from set 2 (B 680 + k + 1), SLUS_200.14 0x1B1D78 / 0x1B1E64, on the core's mount markers 2 (-x)
+  and 0 (+x) (0x13E3D8, 0x13A200). acr-import had them the other way round, so each unit sat inboard toward the
+  spine with the other side's model. Now each hangs outboard of its mount. Applies to every Gen 2 AC (test AC,
+  opponents, arena Ravens, the Gen 2 garage AC; the garage AC is built again once). Needs RE-IMPORT DISC.
+- The drawn model follows AC2's state frame handlers (`gen2_ac.c` `gen2_ac_follow`): the turn pose was mirrored
+  (AC2 plays 33 while turn left is held, 34 otherwise); the air state picks the jump's rise (36), the fall (37), a
+  directional air motion (39-46) or an air turn (69 / 70) as 0x13C0D0 does (`acr_gen2_ac` now keeps this frame's
+  held direction, turn and booster, and the rise flag, unit +0xD00); four-legged, caterpillar and hover ACs glide
+  in their loop motions (180-frame blend) instead of playing two-legged walk starts.
+- Blend lengths from the disc: the per-legs-group table at 0x3C8C48 (debug names walk_core ... airdamage):
+  ground boost 90-300 frames by legs, its slide 74-150, landing 15, hard landing 11, jump rise 40, air 180, walk
+  start 8 then 15, idle loop 30 (was 120). Walk and landing give the core's twist, the pelvis and the centre their
+  own lengths, as AC2 writes them into those nodes. A new walk direction keeps the loop's phase.
+- Overboost motions loop, as AC2 plays them.
+
+**Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
+right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
+`blend_of_state` in `gen2_ac.c` from before this change.
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
@@ -933,6 +959,48 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+## 2026-12-17: [Gen2] Online VERSUS with Gen 2 ACs (Phase B step B5)
+
+**Why.** Gen 2 Phase B, step B5: the two players of an online match fight with their Armored Core 2 ACs, as split
+screen VERSUS (B4) does on one machine. Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged, apart from the hooks below doing nothing):
+- Linked with MULTIPLAYER (NETWORK), a VERSUS puts each player whose GEN 2 GARAGE > AC DATA > VERSUS AC says GEN 2
+  in that Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD, R3 (or F12) OVER BOOST, AC2's VS rates.
+  The other PC builds the same AC from its parts (hub build message 'B' carries a `net_gen2` at its end; built in
+  `gen2/net-ac-<n>/`) and compares a check of build.toml + gait.toml; if the two AC2 imports differ the fight is
+  called off with a message. AC2's VS stages (1170-1183) can be picked online now (`net_stage_check` looks in
+  `gen2/ac2/stages/`).
+- The AC2 bodies run inside the rollback match, so corrections and the desync check cover them: new
+  `acr_gen1_match_rules.ext` (hooks around every battle step, state in `acr_gen1_match.ext_state`, NULL = as before)
+  and `src/gen2/acr_gen2_vs.{h,c}` (main.c's offline pilot step, for fighters 0 and 1). `acr_gen2_link` is built
+  with `-ffp-contract=off` (`/fp:precise`) so an ARM handheld and an x64 PC compute the same floats.
+- OVER BOOST is pad bit 18 (`acr_gen1_input.overboost`, a press). Gen 2 builds use link protocol 9.
+- tests/test_gen2_vs.c: snapshots replay the AC2 bodies exactly; Gen 2 vs Gen 2 and Gen 2 vs Gen 1 over LAN, 40 ms
+  2% loss and 90 ms 5% loss end identical on both sides and to a plain run.
+
+**Way back.** Revert this change. Gen 1 matches never set `rules.ext`, so their hashes and replays are unchanged.
+
+## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
+
+**Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on
+AC2's VS stages; Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged):
+- Each split screen player has their own GEN 2 GARAGE (allowed from either of the two hubs; not online). Player 2's
+  save is `gen2-garage-p2.toml`, their built AC `gen2/garage-ac-p2/` (`gen2_garage_use_player`, from `p2_swap`).
+- GEN 2 GARAGE > AC DATA > **VERSUS AC: GEN 2 / GEN 1** (save key `versus_gen1`). With GEN 2, a split screen VERSUS
+  puts that player in their Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD in their pane, R3 OVER
+  BOOST, AC2's VS rates (x3.6 damage, x2.6 heat).
+- main.c: the B1 pilot state is one per fighter (`g_g2p[2]`, `gen2_pilot_*(who)`, `gen2_pilot_off`);
+  `g_r3_overboost` is a bit per player; `GEN2_ON()` is off in a split screen versus. `gen2_ac_load_dir` keeps four
+  ACs (one per folder) instead of one, so both players' Gen 2 ACs are drawn.
+- acr-import exports AC2DATA.BIN 170-183 (AC2's VS mode stages) beside the arenas; the VERSUS stage list (local and
+  online) adds them as stage ids 1170-1183 (`stage_list.c`, `STAGE_LIST_VERSUS_N` 39 in Gen 2 builds,
+  `NET_MENU_STAGES` follows it; stage previews keep 40).
+
+**Way back.** Revert this change: `g_g2p` back to one struct, the garage's player switch and VERSUS AC row, the
+importer's VS stage range and the stage list's Gen 2 rows.
 
 ## 2026-12-17: Garage and shop quality-of-life pass
 
