@@ -49,6 +49,22 @@ void rf_template(acr_gen1_battle *t, int fighters, const demo_ac *const ac[]) {
     fr_sanitize(t);
 }
 
+void rf_template_units(acr_gen1_battle *t, const acr_gen1_unit *unit, int units) {
+    if (units < 0) units = 0;
+    if (units > ACR_GEN1_MAX_UNITS) units = ACR_GEN1_MAX_UNITS;
+    memset(t->unit, 0, sizeof t->unit);
+    if (unit) memcpy(t->unit, unit, (size_t)units * sizeof t->unit[0]);
+    t->units = units;
+    fr_sanitize(t);
+}
+
+uint32_t rf_units_check(const acr_gen1_battle *t) {
+    const uint8_t *b = (const uint8_t *)t->unit;
+    uint32_t h = 2166136261u ^ (uint32_t)t->units;
+    for (size_t i = 0; i < sizeof t->unit; ++i) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
 /* ---- writing ---- */
 
 typedef struct wbuf { uint8_t *d; size_t n, cap; int bad; } wbuf;
@@ -90,7 +106,7 @@ int rf_write(const char *path, const rf_info *in, const acr_gen1_ac_def *const d
              const acr_gen1_ac_def *const base[], const uint8_t *stream, size_t stream_n) {
     wbuf o = { 0 };
     char a[64], b[64];
-    put_line(&o, MAGIC " %d", RF_VERSION);
+    put_line(&o, MAGIC " %d", in->units_map >= 0 ? 2 : 1);
     put_line(&o, "layout %08x", (unsigned)rf_layout());
     clean(in->title, a, sizeof a);
     put_line(&o, "title %s", a);
@@ -105,6 +121,14 @@ int rf_write(const char *path, const rf_info *in, const acr_gen1_ac_def *const d
     put_line(&o, "steps %d", in->steps);
     put_line(&o, "step_ms %d", in->step_ms);
     put_line(&o, "result %d", in->result);
+    if (in->units_map >= 0) {
+        put_line(&o, "units_map %d", in->units_map);
+        put_line(&o, "units %d", in->units);
+        put_line(&o, "units_check %08x", (unsigned)in->units_check);
+        clean(in->mission, a, sizeof a);
+        if (a[0]) put_line(&o, "mission %s", a);
+        put_line(&o, "variant %d", in->variant);
+    }
     for (int k = 0; k < in->fighters; ++k) {
         const rf_fighter *f = &in->f[k];
         clean(f->name, a, sizeof a);
@@ -156,6 +180,7 @@ static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c 
 static size_t parse_head(const char *t, size_t n, rf_info *info) {
     SDL_zerop(info);
     info->version = -1;
+    info->units_map = -1;
     size_t pos = 0;
     int line_no = 0;
     while (pos < n) {
@@ -199,6 +224,11 @@ static size_t parse_head(const char *t, size_t n, rf_info *info) {
         else if (!SDL_strcmp(line, "steps")) info->steps = SDL_atoi(v);
         else if (!SDL_strcmp(line, "step_ms")) info->step_ms = SDL_atoi(v);
         else if (!SDL_strcmp(line, "result")) info->result = SDL_atoi(v);
+        else if (!SDL_strcmp(line, "units_map")) info->units_map = SDL_atoi(v);
+        else if (!SDL_strcmp(line, "units")) info->units = SDL_atoi(v);
+        else if (!SDL_strcmp(line, "units_check")) info->units_check = (uint32_t)SDL_strtoul(v, NULL, 16);
+        else if (!SDL_strcmp(line, "mission")) SDL_strlcpy(info->mission, v, sizeof info->mission);
+        else if (!SDL_strcmp(line, "variant")) info->variant = SDL_atoi(v);
         else if (!SDL_strcmp(line, "ac")) SDL_strlcpy(info->f[k].name, rest, sizeof info->f[k].name);
         else if (!SDL_strcmp(line, "pilot")) SDL_strlcpy(info->f[k].pilot, rest, sizeof info->f[k].pilot);
         else if (!SDL_strcmp(line, "onstage")) info->f[k].on_stage = SDL_atoi(rest) != 0;
@@ -245,7 +275,7 @@ int rf_read(const char *path, rf_info *info, void **blob, const uint8_t **defs_a
     uint8_t *d = SDL_LoadFile(path, &n);
     if (!d) return 0;
     size_t pos = parse_head((const char *)d, n, info);
-    if (!pos || info->version != RF_VERSION || info->layout != rf_layout() || info->fighters < 1) { SDL_free(d); return 0; }
+    if (!pos || info->version < 1 || info->version > RF_VERSION || info->layout != rf_layout() || info->fighters < 1) { SDL_free(d); return 0; }
     const size_t defs_start = pos;
     uint32_t count;
     if (!get_u32(d, n, &pos, &count) || count != (uint32_t)info->fighters) { SDL_free(d); return 0; }
