@@ -30,6 +30,11 @@
 
 #include "acr_gen1_match.h"
 
+/* A difference in steps taken from a packet, kept small: the other side can
+ * write any step number, and the averages below scale it by 256 (an int
+ * overflow, found by the 2026-12-17 audit's damaged-packet run). */
+static inline int32_t adv_clamp(int64_t d) { return (int32_t)(d < -100000 ? -100000 : d > 100000 ? 100000 : d); }
+
 #define ACR_RB_RING        32    /* snapshots kept (more than the window) */
 #define ACR_RB_WINDOW      12    /* steps we may run past the last confirmed remote controls */
 #define ACR_RB_MAX_DELAY   8
@@ -42,7 +47,8 @@
 #define ACR_RB_PACKET_MAX  (28 + ACR_RB_PADS_MAX * ACR_RB_PAD_BYTES)   /* 252 */
 
 /* A pad, 7 bytes on the wire and in replays (little-endian):
- *   bytes 0-2  the buttons (18 bits, acr_rb_pack)
+ *   bytes 0-2  the buttons (19 bits, acr_rb_pack; bit 18, [Gen2] an AC2
+ *              pilot's OVER BOOST press, since 2026-12-17: 0 from older builds)
  *   bytes 3-6  the shaped sticks as signed bytes: left x, left y, right x,
  *              right y (acr_gen1_input.stick_*; 0 for a Classic pad)
  * Rollback version 3 (2026-11-30); version 2 was the buttons alone. */

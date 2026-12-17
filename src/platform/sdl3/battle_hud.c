@@ -367,6 +367,32 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         text_r(M, x0 + w, y + 7, st, 0, c[0], c[1], c[2]);
     }
 
+    /* A boss AC (ours, 2026-12-17): its name and phase over a bar of its
+     * AP under the compass, notched where its phases change, and a red
+     * warning under it while it winds up a special move. Big letters for
+     * the name and the warning: read on a 4:3 CRT at 480p. */
+    if (s->boss_on) {
+        const int pm = s->boss_permille < 0 ? 0 : s->boss_permille > 1000 ? 1000 : s->boss_permille;
+        const float x0 = 81, w = 160, y = 42;
+        const uint8_t r = 240, g = s->boss_phase >= 3 ? 60 : s->boss_phase == 2 ? 140 : 190,
+                      bl = s->boss_phase >= 3 ? 40 : 50;
+        text(M, x0, 33, s->boss_name ? s->boss_name : "BOSS", 1, 240, 236, 220);
+        SDL_snprintf(line, sizeof line, "PHASE %d", s->boss_phase < 1 ? 1 : s->boss_phase > 3 ? 3 : s->boss_phase);
+        text_r(M, x0 + w, 35, line, 0, r, g, bl);
+        box(M, x0 - 1, y - 1, w + 2, 7, 0, 0, 0, 170, ACR_HUD_ALPHA);
+        box(M, x0, y, w * (float)pm / 1000.0f, 5, r, g, bl, 255, ACR_HUD_ALPHA);
+        box(M, x0 + w / 3.0f, y - 1, 1, 7, 255, 255, 255, 200, ACR_HUD_ALPHA);        /* the phase marks */
+        box(M, x0 + w * 2.0f / 3.0f, y - 1, 1, 7, 255, 255, 255, 200, ACR_HUD_ALPHA);
+        static const char *const k_warn[] = { NULL, "!! MISSILE STORM !!", "!! CHARGE !!", "!! SUPPRESSING FIRE !!",
+                                              "!! AIRBORNE !!", NULL, "!! SNIPER LOCK !!", "!! CIRCLING !!",
+                                              "!! REINFORCEMENTS !!", NULL };
+        const char *wt = s->boss_warn > 0 && s->boss_warn < (int)(sizeof k_warn / sizeof k_warn[0]) ? k_warn[s->boss_warn] : NULL;
+        if (wt && (SDL_GetTicks() / 180) % 2 == 0) {
+            const float tw = (float)SDL_strlen(wt) * 6.0f;
+            text(M, 160.0f - tw / 2.0f, 51, wt, 1, 255, 70, 50);
+        }
+    }
+
     /* REC and the line under it (top right), only while a replay is being
      * recorded (arena and VS fights). The game has it at y 20, where the
      * round clock now sits (above the radar, the user's layout), so it
@@ -572,6 +598,50 @@ void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8
     if (g_ready) spr(M, g_layer[2], 0, 1 + 64 * word, k_w[word], 62, 160.0f - (float)k_w[word] * 0.5f, y, r, g, b, 255,
                      ACR_HUD_ALPHA);
     else acr_hud_text(g_ox[1] + (160.0f - 4.0f * (float)SDL_strlen(k_text[word])) * g_s, (y + 27) * g_s, k_text[word], r, g, b);
+}
+
+static uint8_t g_banner_shade = 150;
+void battle_hud_end_banner_shade(int alpha) { g_banner_shade = (uint8_t)SDL_clamp(alpha, 0, 255); }
+
+void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b) {
+    static int off = -1;
+    if (off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); off = e && *e && *e != '0'; }
+    if (off || t_ms < 0) return;
+    const float open = SDL_min(1.0f, (float)t_ms / 220.0f), bh = h * (1.0f - (1.0f - open) * (1.0f - open));
+    const float top = y + (h - bh) * 0.5f;
+    acr_hud_rect(0, top, hud_w, bh, 0, 0, 0, g_banner_shade, 1);
+    /* the lines: top from the left, bottom from the right */
+    const float run = SDL_clamp((float)(t_ms - 100) / 350.0f, 0.0f, 1.0f), rw = hud_w * (1.0f - (1.0f - run) * (1.0f - run));
+    if (rw > 0) {
+        acr_hud_rect(0, top - 3, rw, 2, r, g, b, 255, 1);
+        acr_hud_rect(hud_w - rw, top + bh + 1, rw, 2, r, g, b, 255, 1);
+        /* a bright head on each while it runs */
+        if (run < 1.0f) {
+            acr_hud_rect(rw - 12, top - 4, 12, 4, 255, 255, 255, 255, 1);
+            acr_hud_rect(hud_w - rw, top + bh, 12, 4, 255, 255, 255, 255, 1);
+        }
+    }
+    if (t_ms >= 200 && t_ms < 420) acr_hud_rect(0, top, hud_w, bh, 255, 255, 255, (uint8_t)(110 - (t_ms - 200) / 2), 1);
+    if (text && t_ms >= 200) {
+        const float in = SDL_min(1.0f, (float)(t_ms - 200) / 450.0f), e = 1.0f - (1.0f - in) * (1.0f - in);
+        const int n = (int)SDL_strlen(text);
+        const float size = SDL_min(20.0f, (hud_w - 40.0f) / (float)(n > 0 ? n : 1));
+        const float step = size * (2.4f - 1.4f * e);   /* wide apart, closing in */
+        float x = hud_w * 0.5f - step * (float)(n - 1) * 0.5f - size * 0.5f;
+        const float ty = y + h * 0.5f - size * 0.5f;
+        char c[2] = { 0, 0 };
+        for (int i = 0; i < n; ++i, x += step) {
+            c[0] = text[i];
+            if (c[0] != ' ') acr_hud_text_size(x, ty, c, size, r, g, b, (uint8_t)(255.0f * e));
+        }
+        /* small ticks left and right of the words once they have settled */
+        if (in >= 1.0f) {
+            const float half = size * (float)n * 0.5f + 14.0f, cx = hud_w * 0.5f, cy = y + h * 0.5f;
+            const float p = 4.0f + 3.0f * SDL_sinf((float)t_ms * 0.006f);
+            acr_hud_rect(cx - half - p - 10, cy - 1, 10, 2, r, g, b, 255, 1);
+            acr_hud_rect(cx + half + p, cy - 1, 10, 2, r, g, b, 255, 1);
+        }
+    }
 }
 
 /* ---- lock-on markers (VS 0x80057B8C guns, 0x80057E8C missiles, 0x800580EC cursor) ---- */

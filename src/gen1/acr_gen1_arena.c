@@ -446,6 +446,11 @@ size_t acr_gen1_arena_write(const acr_gen1_arena *s, char *buf, size_t size) {
     put_kv(&o, "stage", s->stage);
     put(&o, "# Master of Arena's game finished (its Final Mission won)\n");
     put_kv(&o, "moa_cleared", s->moa_cleared);
+    {   /* the arena season (head lines: older builds skip them) */
+        char t[2048];
+        const size_t n = acr_gen1_season_write(&s->season, t, sizeof t);
+        if (n && n < sizeof t) put(&o, t);
+    }
     for (int a = 0; a < ACR_GEN1_ARENA_COUNT; ++a) {
         const acr_gen1_arena_ladder *l = &s->a[a];
         if (!l->places) continue;
@@ -520,6 +525,7 @@ int acr_gen1_arena_read(acr_gen1_arena *out, const char *text) {
     s.timer = (uint8_t)(t >= 0 && t < ACR_GEN1_ARENA_TIMERS ? t : 0);
     s.stage = (uint8_t)get_num(text, head_end, "stage", 0);
     s.moa_cleared = (uint8_t)(get_num(text, head_end, "moa_cleared", 0) != 0);
+    acr_gen1_season_read(&s.season, text, head_end);
     for (const char *b = first; b; ) {
         const char *next = strstr(b + 7, "[arena]");
         const char *be = next ? next : end;

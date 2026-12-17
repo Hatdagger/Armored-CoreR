@@ -177,8 +177,13 @@ a model), F 3735-3738 the shields = B 566-569. Blade record words (from
 the arms' last mesh on +x (the left hand). Shields (step 2, part 3) are drawn
 there the same way; what they do is in gen2-archive.md "Shields" (2026-12-10).
 
-Back units: F 3620-3651 = B 601-632 (the left-side model) and F 3660-3691 =
-B 681-712 (the same unit for the right side). Weapon rows 64-81 and 82-87
+Back units: F 3620-3651 = B 601-632 (the right-side model, reaching to -x)
+and F 3660-3691 = B 681-712 (the same unit for the left side, reaching to +x).
+Corrected 2026-12-17 from the code: AC2's loader (0x1B1D78 / 0x1B1E64) loads the
+record's slot 10 (back right, "...rn") from B 600 + k + 1 and slot 11 (back left,
+"...ln") from B 680 + k + 1, and hangs them on the core's mount markers 2 and 0
+(markers carry their number in the vertex colour's red: 0 at +x, 2 at -x;
+0x13E3D8 finds them, 0x13A200 places the units). So each unit hangs outboard. Weapon rows 64-81 and 82-87
 (the EWX/ZWX ones); 3638-3644 are magazines and radars, 3651 the stealth unit.
 They are stored at 0, barrels forward. On the AC they go on the core's two
 back mount markers (core mesh 0's markers off the centre line, +x the left),
@@ -186,7 +191,7 @@ as stored. (The motion set's nodes 10 / 11 are children of nodes 7 / 8, the
 forearms, 60 degrees at rest: not the back mounts. Corrected 2026-12-10.)
 
 How AC2 folds a cannon (2026-12-10): each back unit has its own motion bank,
-B 641 + k for the left unit B 601 + k and B 721 + k for the right B 681 + k
+B 641 + k for the right unit B 601 + k and B 721 + k for the left B 681 + k
 (u32 count, then 16-byte rows from +0x10: row 0 empty, row r = motion r - 1,
 u32 number, u32 offset). Motion 0 is the rest pose; the weapon row's byte
 0x12 (1) is the deploy clip and 0x13 (2) the stow clip, played on the back

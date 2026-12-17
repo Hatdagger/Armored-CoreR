@@ -19,9 +19,10 @@ const int stage_list_versus[STAGE_LIST_VERSUS_N] = {
     27, 39, 25, 36, 22, 26, 29, 32, 20, 24, 28,
     75, 78, 79, 82, 84, 85, 81,
     21, 76, 77,   /* versus only (owner, 2026-12-03) */
+    181, 182, 183, /* our own big-match arenas (docs/maps/BIG-ARENAS.md, 2026-12-17) */
 #if defined(ACR_GEN2) && ACR_GEN2
-    /* [Gen2] B4: Armored Core 2's VS mode: its six mission maps, then its
-     * eight arenas (AC2DATA.BIN 170-183; docs/research/gen2-stages.md) */
+    /* [Gen2] B4: Armored Core 2's VS mode: its eight arenas, then its six
+     * mission maps (AC2DATA.BIN 176-183, 170-175; docs/research/gen2-stages.md) */
     1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183,
     1170, 1171, 1172, 1173, 1174, 1175,
 #endif
@@ -37,7 +38,11 @@ static const struct { int id; const char *name; } k_names[] = {
     { 75, "DARK CAVERN" }, { 76, "FLOODED CITY" }, { 77, "CASTLE TOWERS" }, { 78, "RIVER PLAINS" },
     { 79, "FLOATING ISLANDS" }, { 81, "SUNDOWN DESERT" }, { 82, "ABANDONED FACTORY" },
     { 84, "CHROME TEST LAB" }, { 85, "SNOW TOWN" },
+    /* our own big-match arenas (kitbash maps, docs/maps/BIG-ARENAS.md) */
+    { 181, "ATOLL TWELVE" }, { 182, "CROSSFIRE QUAY" }, { 183, "FROST CROWN" },
 };
+
+int stage_list_own_arena(int id) { return id >= 181 && id <= 183; }
 
 const char *stage_list_name(int id) {
     if (STAGE_LIST_AC2(id)) {   /* [Gen2] Armored Core 2's (acr_stages_ac2.c names them so too) */

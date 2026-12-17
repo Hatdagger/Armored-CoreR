@@ -77,6 +77,9 @@ typedef struct acr_gen1_input {
      * Sent in the pad and stored in replays; 0 for a Classic pad. Nothing
      * in the sim reads them yet (Dual Analog, docs/DUAL-ANALOG.md, step 2). */
     int8_t  stick_lx, stick_ly, stick_rx, stick_ry;
+    /* [Gen2] An AC2 pilot's OVER BOOST button, pressed this step (the Gen 1
+     * rules never read it; online it is pad bit 18, acr_rollback.h). */
+    uint8_t overboost;
 } acr_gen1_input;
 
 /* Modern controls' boosts (stand-ins, to tune in play):
@@ -227,6 +230,9 @@ typedef struct acr_gen1_ac_def {
     /* Rogue Arena's UNLIMITED ENERGY (acr_gen1_boon.h): the bar is full
      * after every tick, whatever it spent. 0 = the game's rule. */
     uint8_t  full_energy;
+    /* Rogue Arena's LOW GRAVITY fight condition (acr_gen1_rogue_mod.h):
+     * gravity and the top fall speed as % of the game's. 0 = the game's rule. */
+    uint8_t  gravity_pct;
     /* Test: the old stand-in landing (no pause below a 2,000 fall, rising
      * to landing_steps at 5,000) instead of the game's soft / hard landing
      * (ACR_GEN1_LAND_HARD_VY). 0 = the game's rule. */
