@@ -6,7 +6,7 @@ shop, save file), `src/platform/sdl3/gen2_garage.c` (GARAGE > GEN 2 GARAGE), `to
 
 ## The parts list
 - acr-import writes `gen2/ac2/shop.toml`: all 202 AC2 shop parts (F 3400-3765; the back units' second set
-  3660-3691 is the first set's right-side copy and isn't listed). Per part: F id, category, name, type, price,
+  3660-3691 is the first set's left-side copy and isn't listed). Per part: F id, category, name, type, price,
   maker, the record's 32 u16 words from +114 (gen2-archive.md, "Parts record stat fields") and, for weapons, the
   file 10 row's attack, ammo, ammo price / energy a shot and reload. Counts per category match the Prima guide.
 - `gen2/ac2/src/` gets the disc files an AC is built from (file 10, the B block 300-899, the F block): about

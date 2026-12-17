@@ -109,6 +109,7 @@ typedef struct battle_hud_state {
          * enemy_up) colours them by height. */
         float radar_range;
         int radar_scan;
+        int pane;                            /* split screen: whose pane (0, 1): each keeps its own sweep */
     } gen2;
 } battle_hud_state;
 

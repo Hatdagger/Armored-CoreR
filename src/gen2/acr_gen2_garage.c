@@ -454,6 +454,7 @@ int acr_gen2_garage_write(const acr_gen2_garage *g, char *out, int size) {
     put(&o, "# Armored-CoreR's Gen 2 garage (Armored Core 2 parts; Gen 2 project). Kept apart from the\n"
             "# Gen 1 saves. Parts are AC2 shop packages (F block ids, gen2/ac2/shop.toml).\n"
             "gen2_garage = 1\ncredits = %ld\nall_parts = %d\n", (long)g->credits, g->all_parts ? 1 : 0);
+    put(&o, "versus_gen1 = %d\n", g->versus_gen1 ? 1 : 0);   /* [Gen2] B4: VERSUS AC */
     put_ac(&o, "", &g->ac);
     put(&o, "owned = [");
     for (int i = 0; i < g->own_count; ++i) put(&o, "%s%u, %u", i ? ", " : "", (unsigned)g->own_f[i], (unsigned)g->own_n[i]);
@@ -505,6 +506,7 @@ int acr_gen2_garage_parse(const char *text, acr_gen2_garage *g) {
     const char *q;
     if ((q = find_key(text, "credits")) && number_list(q, v, 1) == 1) r.credits = (int32_t)v[0];
     if ((q = find_key(text, "all_parts")) && number_list(q, v, 1) == 1) r.all_parts = v[0] != 0;
+    if ((q = find_key(text, "versus_gen1")) && number_list(q, v, 1) == 1) r.versus_gen1 = v[0] != 0;
     if ((q = find_key(text, "owned"))) {
         const int n = number_list(q, v, 2 * ACR_GEN2_OWN_MAX);
         for (int i = 0; i + 1 < n; i += 2)

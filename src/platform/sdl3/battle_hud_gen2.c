@@ -316,13 +316,13 @@ static const col k_other = { 208, 143, 24, 128 };     /* 0x3C2950: the other wea
  * (0x3C2A08), colours from 0x3C3500. */
 #define G2_UNIT 20.875f   /* Gen 1 world units in an AC2 unit (acr_gen2_link.h) */
 #define BLIPS (BATTLE_HUD_MAX_OTHERS + 1)
-static struct {
+static struct g2_blips {
     int on, n;
     uint64_t at;
     float range;
     int16_t x[BLIPS], y[BLIPS];
     col c[BLIPS];
-} g_blip;
+} g_blips[2];
 
 static col blip_colour(float up) {
     static const col k_level = { 255, 64, 64, 128 }, k_above = { 64, 64, 255, 128 }, k_below = { 255, 255, 64, 128 };
@@ -334,6 +334,8 @@ static col blip_colour(float up) {
 }
 
 static void blips(const battle_hud_state *s) {
+    struct g2_blips *const b_ = &g_blips[s->gen2.pane & 1];
+#define g_blip (*b_)
     if (s->gen2.radar_range <= 0.0f) { g_blip.on = 0; return; }
     const uint64_t now = SDL_GetTicks();
     const int scan = s->gen2.radar_scan > 0 ? s->gen2.radar_scan : 30;
@@ -364,6 +366,7 @@ static void blips(const battle_hud_state *s) {
     for (int i = 0; i < g_blip.n; ++i)   /* 8 x 8, its middle at (568, 72) + the offset */
         spr(R, SH_A, 132, 148, 8, 8, 564.0f + g_blip.x[i], 68.0f + g_blip.y[i], 8, 8, g_blip.c[i]);
 }
+#undef g_blip
 
 static void radar(const battle_hud_state *s, int maker, col c) {
     const int sc = s->gen2.scope < 0 || s->gen2.scope > 3 ? 1 : s->gen2.scope;

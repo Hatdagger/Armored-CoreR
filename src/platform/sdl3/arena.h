@@ -56,6 +56,8 @@ int arena_late_prizes(void);
 int arena_season_check(void);
 /* The season emblems won, newest first ("z:..." ids, emblem.c draws them). */
 int arena_season_emblems(char out[][40], int max);
+/* The season titles won, newest first ("DEC 2026 ACR ARENA CLASS A"), for the pilot career's TITLES page. */
+int arena_season_titles(char out[][64], int max);
 /* One line for a news ticker: "ARENA SEASON DEC 2026: 14 DAYS LEFT. YOU: ACR ARENA #12". */
 void arena_season_headline(char *out, size_t size);
 int arena_read_text(const char *text);

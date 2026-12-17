@@ -310,7 +310,7 @@ static void test_options(void) {
 static void test_garage_and_shop(void) {
     acr_gen2_garage g;
     acr_gen2_garage_new(&g);
-    CHECK(g.all_parts == 1 && g.credits == 0);
+    CHECK(g.all_parts == 1 && g.credits == 0 && g.versus_gen1 == 0);
     CHECK(acr_gen2_owned(&g, 3420) == 1 && acr_gen2_spare(&g, 3420) == 0);
     CHECK(acr_gen2_buy(&shop, &g, 3422) == ACR_GEN2_SHOP_NO_CREDITS);
     g.credits = 100000;
@@ -339,12 +339,14 @@ static void test_garage_and_shop(void) {
     snprintf(g.ac.emblem, sizeof g.ac.emblem, "g:12");          /* [Gen2] AC2's preset emblem 12 */
     snprintf(g.stored[1].emblem, sizeof g.stored[1].emblem, "u:user-003\"x");   /* a stray quote is dropped */
     g.credits = -1234;
+    g.versus_gen1 = 1;   /* [Gen2] B4 */
     static char text[16384];
     const int n = acr_gen2_garage_write(&g, text, sizeof text);
     CHECK(n > 0);
     acr_gen2_garage r;
     CHECK(acr_gen2_garage_parse(text, &r));
     CHECK(r.credits == -1234 && r.all_parts == 0 && !strcmp(r.ac.name, "MY AC"));
+    CHECK(r.versus_gen1 == 1);
     CHECK(!memcmp(r.ac.slot, g.ac.slot, sizeof r.ac.slot) && r.ac.options == 0x24);
     CHECK(acr_gen2_owned(&r, 3620) == 2 && acr_gen2_owned(&r, 3420) == 1 && r.own_count == g.own_count);
     CHECK(!r.stored_used[0] && r.stored_used[1] && r.stored[1].slot[ACR_GEN2_SLOT_CORE] == 3420);
