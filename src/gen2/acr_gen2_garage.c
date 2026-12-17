@@ -349,6 +349,15 @@ int acr_gen2_sell(const acr_gen2_shop *s, acr_gen2_garage *g, uint16_t f) {
     return ACR_GEN2_SHOP_OK;
 }
 
+int32_t acr_gen2_garage_earn(acr_gen2_garage *g, int64_t amount) {
+    if (amount <= 0) return 0;
+    const int64_t before = g->credits;
+    int64_t c = before + amount;
+    if (c > ACR_GEN2_CREDITS_MAX) c = before > ACR_GEN2_CREDITS_MAX ? before : ACR_GEN2_CREDITS_MAX;
+    g->credits = (int32_t)c;
+    return (int32_t)(c - before);
+}
+
 /* ---- the save file ---- */
 
 typedef struct out_buf { char *p; int size, len, over; } out_buf;
@@ -383,6 +392,14 @@ static void put_ac(out_buf *o, const char *prefix, const acr_gen2_garage_ac *ac)
     for (int i = 0; i < ACR_GEN2_SLOTS; ++i) put(o, "%s%u", i ? ", " : "", (unsigned)ac->slot[i]);
     put(o, "]   # head core arms legs booster fcs generator radiator inside extension back_l back_r arm_r arm_l\n");
     put(o, "%soptions = %u\n", prefix, (unsigned)ac->options);
+    if (ac->emblem[0]) {   /* [Gen2] emblem ids are letters, digits, ':', '-' and '_' */
+        char clean[ACR_GEN2_EMBLEM_MAX];
+        size_t n = 0;
+        for (const char *q = ac->emblem; *q && n + 1 < sizeof clean; ++q)
+            if ((*q >= 'a' && *q <= 'z') || (*q >= '0' && *q <= '9') || *q == ':' || *q == '-' || *q == '_') clean[n++] = *q;
+        clean[n] = 0;
+        put(o, "%semblem = \"%s\"\n", prefix, clean);
+    }
 }
 
 int acr_gen2_garage_write(const acr_gen2_garage *g, char *out, int size) {
@@ -428,6 +445,8 @@ static int parse_ac(const char *text, const char *prefix, acr_gen2_garage_ac *ac
     if ((q = find_key(text, key)) && number_list(q, v, 1) == 1) ac->options = (uint16_t)v[0];
     snprintf(key, sizeof key, "%sname", prefix);
     if ((q = find_key(text, key))) quoted(q, ac->name, sizeof ac->name);
+    snprintf(key, sizeof key, "%semblem", prefix);
+    if ((q = find_key(text, key))) quoted(q, ac->emblem, sizeof ac->emblem);
     return 1;
 }
 
