@@ -45,8 +45,11 @@
  * `lock = [area, ...]` locks doors at the start. */
 #define ACR_GEN1_CUSTOM_TRIGGERS  8
 #define ACR_GEN1_CUSTOM_SAY       96
+/* WHEN "lesson", n (2026-12-17, training): the lesson overlay reached
+ * lesson flag n (1..ACR_GEN1_CUSTOM_LESSONS): spec flag "lesson<n>". */
 enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED,
-       ACR_GEN1_TRIG_KEY };
+       ACR_GEN1_TRIG_KEY, ACR_GEN1_TRIG_LESSON };
+#define ACR_GEN1_CUSTOM_LESSONS 8
 enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL, ACR_GEN1_TRIG_OPEN };
 #define ACR_GEN1_CUSTOM_KEYS      4
 #define ACR_GEN1_CUSTOM_LOCKS     16
@@ -77,7 +80,7 @@ typedef struct acr_gen1_custom {
     char     id[ACR_GEN1_MISSION_ID];       /* "C1" */
     char     name[40];
     char     requester[40];
-    char     against[40];      /* `against`: whose interests the job hurts (docs/FACTIONS.md); "" = the client's rival */
+    char     against[40];      /* `against`: whose interests the job hurts (story only; the war that used it was removed 2026-12-16) */
     int32_t  reward;
     int16_t  map;                           /* mission map 0-19 */
     char     layout[12];                    /* "MOA-08": the spec its units and drop come from; "none" (PP maps): no own units */
@@ -214,6 +217,12 @@ typedef struct acr_gen1_custom {
     /* `ai = "disc"`: the units play their disc's own kinds (as before
      * 2026-12-09), not our enemy AI; `unit` lines then stand still. */
     uint8_t  disc_ai;
+    /* `training = true` (2026-12-17, docs/TRAINING.md): the new-player
+     * training mission. Not listed in MISSIONS (MISSION > TRAINING on the
+     * hub flies it), no report or pay, and the platform's lesson overlay
+     * (tutorial.h) runs over it, raising flags "lesson1".. that `lesson`
+     * triggers wait on. */
+    uint8_t  training;
     uint8_t  pages;
     char     page[ACR_GEN1_MISSION_PAGES][ACR_GEN1_MISSION_TEXT];
 } acr_gen1_custom;

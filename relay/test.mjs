@@ -217,6 +217,17 @@ ok(withRanks.includes(`#rank ${inList[0]} 1 5 0 1\n`) && withRanks.includes(`#ra
 ok(!withRanks.includes('ZZZZ-ZZZZ'), 'builds not in the list: no rank line');
 ok((await listCodes()).join() === inList.join(), 'the builds are unchanged');
 ok((await adm('GET', 'ranks')).j.ranks.length === 3, 'owner reads the ranks back');
+// Live rankings (2026-12-16): the ranker's fights as BOUT lines; newest first, a pair once, builds in the list only.
+let bj = (await adm('POST', 'ranks', { body: `${inList[0]} 1 1 0 0\n${inList[1]} 2 0 1 0\nBOUT ${inList[0]} ${inList[1]} 3 1 0\nBOUT ${inList[0]} ZZZZ-ZZZZ 3 0 0\nBOUT bad\n` })).j;
+ok(bj.ok === 1 && bj.bouts === 2, 'bouts stored (bad lines skipped)');
+let bl = (await call('GET', '/v1/community')).text;
+ok(bl.includes(`#bout ${inList[0]} ${inList[1]} 3 1 0\n`) && !bl.includes('ZZZZ-ZZZZ'), 'bout lines for builds in the list');
+ok(bl.indexOf('#bout') > bl.indexOf('#rank ') && bl.indexOf('#bout') < bl.indexOf('code='), 'bouts after the ranks, before the builds');
+bj = (await adm('POST', 'ranks', { body: `${inList[0]} 2 1 1 0\n${inList[1]} 1 1 1 0\nBOUT ${inList[1]} ${inList[0]} 3 2 0\n` })).j;
+bl = (await call('GET', '/v1/community')).text;
+ok(bl.includes(`#bout ${inList[1]} ${inList[0]} 3 2 0\n`) && !bl.includes(`#bout ${inList[0]} ${inList[1]} 3 1 0`), 'a pair fought again: its newest fight only');
+await adm('POST', 'ranks', { body: `${inList[0]} 1 1 1 0\n` });
+ok((await call('GET', '/v1/community')).text.includes('#bout '), 'an upload with no fights keeps the bouts');
 await adm('POST', 'ranks', { body: '' });
 ok(!(await call('GET', '/v1/community')).text.includes('#rank'), 'an empty upload clears them');
 
@@ -280,6 +291,12 @@ ok(kv(r.text).code === ac1 && kv(r.text).replaced === '1', 'one per player: repl
 pubList = (await call('GET', '/v1/community')).text;
 ok(pubList.includes('fights = 14') && pubList.includes('dist = 3500') && !pubList.includes('fights = 12'), 'the new entry is served');
 ok((await listCodes()).filter((c) => c === ac1).length === 1, 'listed once');
+// Live rankings: which builds in the arena are a player's (their entry only, once they have one).
+const mineOf = async (pl) => (await call('POST', '/v1/arena/mine', { body: `player=${pl}\n` })).text;
+ok((await mineOf('abcdefabcdefabcd')) === `code=${ac1}\n`, "mine: the player's entry");
+ok((await mineOf('3434343434343434')) === '', 'mine: a build that left the arena is not listed');
+ok((await mineOf('5555555555555555')).startsWith('code='), 'mine: an older shared build still in the arena');
+ok((await call('POST', '/v1/arena/mine', { body: 'player=xyz\n' })).status === 400, 'mine: a bad player id');
 // Another player: their own entry. A player's shared upload doesn't replace their entry.
 r = await arena(withPlayer(entryText, '9999aaaa9999aaaa'));
 ok(r.status === 200 && kv(r.text).code !== ac1, 'another player: another entry');
@@ -432,16 +449,15 @@ await adm('POST', `builds/${mc}/hide`);
 ok((await call('GET', '/v1/missions/' + mc)).status === 404, 'owner takes a mission down');
 
 // ---- mission results and standings (factions, docs/FACTIONS.md) ----
-const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', side: 'chrome', cleared: 1,
+const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', cleared: 1,
   time_ms: 95000, ap_pct: 60, pilot: 'Hatdagger' }, o)).map(([k, v]) => `${k}=${v}`).join('\n');
 ok((await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' })).text === 'ok=1\n', 'a result');
-ok((await call('POST', '/v1/results', { body: res({ player: 'aaaaaaaaaaaaaaaa', side: 'murakumo', time_ms: 80000, pilot: 'Fast' }), ip: '7.7.7.2' })).status === 200, 'a faster one');
-ok((await call('POST', '/v1/results', { body: res({ player: 'bbbbbbbbbbbbbbbb', side: 'independent', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '7.7.7.3' })).status === 200, 'a failure');
+ok((await call('POST', '/v1/results', { body: res({ player: 'aaaaaaaaaaaaaaaa', time_ms: 80000, pilot: 'Fast' }), ip: '7.7.7.2' })).status === 200, 'a faster one');
+ok((await call('POST', '/v1/results', { body: res({ player: 'bbbbbbbbbbbbbbbb', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '7.7.7.3' })).status === 200, 'a failure');
 ok((await call('POST', '/v1/results', { body: res({ time_ms: 90000 }), ip: '7.7.7.1' })).status === 200, 'own better time');
 ok((await call('POST', '/v1/results', { body: res({ mission: 'U-1234abcd' }) })).status === 400, 'player missions never count');
 ok((await call('POST', '/v1/results', { body: res({ mission: 'MOA-03' }) })).status === 400, 'disc missions never count');
-ok((await call('POST', '/v1/results', { body: res({ side: 'wednesday' }) })).status === 400, 'only the three sides');
-ok((await call('POST', '/v1/results', { body: res({ side: 'nest' }) })).status === 400, 'the Nest is neutral, no side');
+ok((await call('POST', '/v1/results', { body: res({ player: 'ffffffffffffffff', side: 'chrome', client: 'chrome', against: 'murakumo' }), ip: '7.7.7.4' })).status === 200, 'a 2026-12-12..16 game\'s side words are ignored');
 ok((await call('POST', '/v1/results', { body: res({ time_ms: 200 }) })).status === 400, 'too fast to be real');
 ok((await call('POST', '/v1/results', { body: res({ ap_pct: 0 }) })).status === 400, 'a clear with no AP left');
 ok((await call('POST', '/v1/results', { body: res({ time_ms: 5000 }) })).status === 400, 'a clear in 5 s is not real');
@@ -450,24 +466,19 @@ for (let i = 0; i < 3; i++) await call('POST', '/v1/results', { body: res({}), i
 ok((await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' })).status === 429, 'five a mission a day');
 r = await call('GET', '/v1/results/c12');
 const st = r.text.trim().split('\n');
-ok(st[0] === 'attempts 7' && st[1] === 'clears 6', 'attempts and clears');
-ok(st.includes('side chrome 5 5') && st.includes('side independent 1 0') && st.includes('side murakumo 1 1') && !st.some((l) => l.startsWith('side nest')), 'per side');
+ok(st[0] === 'attempts 8' && st[1] === 'clears 7', 'attempts and clears');
+ok(!st.some((l) => l.startsWith('side ')), 'no sides (factions removed)');
 const best = st.filter((l) => l.startsWith('best '));
-ok(best.length === 2 && best[0] === 'best 80000 murakumo FAST' && best[1] === 'best 90000 chrome HATDAGGER', 'each player\'s best, fastest first');
+ok(best.length === 3 && best[0] === 'best 80000 - FAST' && best[1] === 'best 90000 - HATDAGGER', 'each player\'s best, fastest first');
 ok((await call('GET', '/v1/results/U-1')).status === 404, 'no standings for player missions');
 
-// ---- the war board (factions stage 3) ----
-r = await call('GET', '/v1/war');
-let war = Object.fromEntries(r.text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
-ok(r.status === 200 && war.season && war['side murakumo'] && war['side chrome'], 'a war board');
-ok(Number(war['side murakumo'][2]) + Number(war['side chrome'][2]) === 100, 'shares add up');
-const before = Number(war['side chrome'][1]);
-for (let i = 0; i < 4; i++)
-  await call('POST', '/v1/results', { body: res({ player: `c${i}c${i}c${i}c${i}c${i}c${i}c${i}c${i}`, mission: 'C20', client: 'chrome', against: 'murakumo' }), ip: '8.8.8.' + i });
-await call('POST', '/v1/results', { body: res({ player: 'dddddddddddddddd', mission: 'C20', side: 'independent', client: 'chrome', against: 'murakumo' }), ip: '8.8.9.1' });
-war = Object.fromEntries((await call('GET', '/v1/war')).text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
-ok(Number(war['side chrome'][1]) - before >= 59, 'chrome jobs count, an Independent\'s double');
-ok(Number(war['side chrome'][2]) > 50 && Number(war['side murakumo'][3]) > 0 && war['side chrome'][3] === '0', 'the loser pays a bonus');
-ok((await call('POST', '/v1/results', { body: res({ player: 'eeeeeeeeeeeeeeee', client: 'wednesday' }), ip: '8.8.9.9' })).status === 200, 'an unknown client is just no client');
+// ---- RAVEN NET news (docs/RAVEN-NEWS.md) ----
+r = await call('GET', '/v1/news');
+const nw = r.text.trim().split('\n');
+ok(r.status === 200 && nw[0] === 'ravens 4' && nw[1].startsWith('flights '), 'news: ravens this week');
+ok(nw.filter((l) => l.startsWith('clear ')).length >= 2 && nw.some((l) => / C12 80000 FAST$/.test(l)), 'news: recent clears with time and pilot');
+ok(nw.includes('best C12 80000 FAST'), 'news: each mission\'s record');
+
+ok((await call('GET', '/v1/war')).status === 404, 'no war board (factions removed)');
 
 console.log(`relay: all ${checks} checks pass`);

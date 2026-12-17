@@ -6,6 +6,7 @@
 
 #include "acr_gen1_community.h"
 #include "acr_gen1_compile.h"
+#include "acr_gen1_rank_news.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -332,12 +333,98 @@ static void test_arena_entry(const char *fixture) {
     }
 }
 
+/* Live rankings (2026-12-16, docs/RANKINGS.md): the "#bout" lines and the
+ * COMMUNITY ARENA notice made from two lists. */
+static void test_news(void) {
+    static char text[65536];
+    static acr_gen1_community s;
+    static acr_gen1_rank_snap snap, back;
+    static char buf[8192];
+    acr_gen1_rank_mine mine;
+    acr_gen1_rank_news n;
+    memset(&mine, 0, sizeof mine);
+
+    /* first list: A #1, B #2, C #3 (mine) */
+    strcpy(text, "#ranked 2026-12-16T10:00:00.000Z\n#rank AAAA-AAAA 1 2 0 0\n#rank BBBB-BBBB 2 1 1 0\n#rank CCCC-CCCC 3 0 2 0\n");
+    entry(text, sizeof text, "AAAA-AAAA", 1, "ALPHA", k_good, "");
+    entry(text, sizeof text, "BBBB-BBBB", 2, "BRAVO", k_good, "");
+    entry(text, sizeof text, "CCCC-CCCC", 3, "CHARLIE", k_good, "");
+    EXPECT(acr_gen1_community_read(&s, text, &g_cat) == 3 && s.nbout == 0);
+    EXPECT(acr_gen1_rank_mine_add(&mine, "cccc-cccc") && !acr_gen1_rank_mine_add(&mine, "CCCCCCCC") && mine.n == 1);
+
+    /* never looked: RANKINGS ARE LIVE, your place, no NEW MAIL pop-up */
+    memset(&snap, 0, sizeof snap);
+    EXPECT(acr_gen1_rank_news_make(&snap, &s, &mine, &n) == 1);
+    EXPECT(!strcmp(n.subject, "RANKINGS ARE LIVE") && !n.about_you);
+    EXPECT(strstr(n.body, "YOUR CHARLIE STANDS AT #3 (0-2-0)") && strstr(n.body, " #1 ALPHA (PILOT 1)"));
+    acr_gen1_rank_snap_take(&snap, &s);
+    EXPECT(snap.n == 3 && acr_gen1_rank_snap_rank(&snap, "BBBB-BBBB") == 2);
+
+    /* the file round trip */
+    acr_gen1_rank_snap_write(&snap, buf, sizeof buf);
+    acr_gen1_rank_snap_read(&back, buf);
+    EXPECT(back.n == 3 && !strcmp(back.at, snap.at) && acr_gen1_rank_snap_rank(&back, "CCCC-CCCC") == 3);
+    acr_gen1_rank_mine_write(&mine, buf, sizeof buf);
+    acr_gen1_rank_mine m2;
+    acr_gen1_rank_mine_read(&m2, buf);
+    EXPECT(m2.n == 1 && acr_gen1_rank_mine_has(&m2, "CCCC-CCCC"));
+
+    /* the same ranks again (the ranker ran with nothing new): no notice */
+    EXPECT(acr_gen1_rank_news_make(&snap, &s, &mine, &n) == 0);
+
+    /* D arrives and takes #1; C wins its new fight and A drops. Bouts name
+     * builds in the list only (ZZZZ-ZZZZ is not). */
+    strcpy(text, "#ranked 2026-12-16T12:00:00.000Z\n#rank DDDD-DDDD 1 3 0 0\n#rank AAAA-AAAA 2 2 1 0\n"
+                 "#rank CCCC-CCCC 3 1 2 0\n#rank BBBB-BBBB 4 1 2 0\n"
+                 "#bout DDDD-DDDD AAAA-AAAA 3 1 0\n#bout cccc-cccc DDDD-DDDD 0 3 0\n#bout ZZZZ-ZZZZ AAAA-AAAA 3 0 0\n"
+                 "#bout BBBB-BBBB CCCC-CCCC 2 2 1\n");
+    entry(text, sizeof text, "DDDD-DDDD", 4, "DELTA", k_good, "");
+    entry(text, sizeof text, "AAAA-AAAA", 1, "ALPHA", k_good, "");
+    entry(text, sizeof text, "BBBB-BBBB", 2, "BRAVO", k_good, "");
+    entry(text, sizeof text, "CCCC-CCCC", 3, "CHARLIE", k_good, "");
+    EXPECT(acr_gen1_community_read(&s, text, &g_cat) == 4);
+    EXPECT(s.nbout == 3 && !strcmp(s.bout[1].a, "CCCC-CCCC") && s.bout[1].wins_b == 3 && s.bout[2].draws == 1);
+    EXPECT(acr_gen1_rank_news_make(&snap, &s, &mine, &n) == 1);
+    EXPECT(!strcmp(n.subject, "RANKINGS UPDATE") && !n.about_you);   /* C held #3 */
+    EXPECT(strstr(n.body, "YOUR CHARLIE HOLDS #3 (1-2-0)"));
+    EXPECT(strstr(n.body, " #1 DELTA (PILOT 4)  NEW") && strstr(n.body, " #2 ALPHA (PILOT 1)  DOWN"));
+    EXPECT(strstr(n.body, "NEW: DELTA PLACED #1") && strstr(n.body, "BRAVO DOWN 2 TO #4"));
+    EXPECT(strstr(n.body, "DELTA BEAT ALPHA 3-1") && strstr(n.body, "DELTA BEAT CHARLIE 3-0") &&
+           strstr(n.body, "BRAVO AND CHARLIE DREW 2-2"));
+    acr_gen1_rank_snap_take(&snap, &s);
+
+    /* B passes C: B took your #3 spot, and the NEW MAIL pop-up */
+    strcpy(text, "#ranked 2026-12-16T14:00:00.000Z\n#rank DDDD-DDDD 1 3 0 0\n#rank AAAA-AAAA 2 2 1 0\n"
+                 "#rank BBBB-BBBB 3 2 2 0\n#rank CCCC-CCCC 5 1 3 0\n");
+    entry(text, sizeof text, "DDDD-DDDD", 4, "DELTA", k_good, "");
+    entry(text, sizeof text, "AAAA-AAAA", 1, "ALPHA", k_good, "");
+    entry(text, sizeof text, "BBBB-BBBB", 2, "BRAVO", k_good, "");
+    entry(text, sizeof text, "CCCC-CCCC", 3, "CHARLIE", k_good, "");
+    acr_gen1_community_read(&s, text, &g_cat);
+    EXPECT(acr_gen1_rank_news_make(&snap, &s, &mine, &n) == 1);
+    EXPECT(!strcmp(n.subject, "RANKINGS: YOU LOST #3") && n.about_you);
+    EXPECT(strstr(n.body, "PILOT 2 IN BRAVO TOOK YOUR #3 SPOT. YOUR CHARLIE IS NOW #5 (1-3-0)."));
+    acr_gen1_rank_snap_take(&snap, &s);
+
+    /* and back up */
+    strcpy(text, "#ranked 2026-12-16T16:00:00.000Z\n#rank CCCC-CCCC 1 4 0 0\n");
+    entry(text, sizeof text, "CCCC-CCCC", 3, "CHARLIE", k_good, "");
+    acr_gen1_community_read(&s, text, &g_cat);
+    EXPECT(acr_gen1_rank_news_make(&snap, &s, &mine, &n) == 1);
+    EXPECT(!strcmp(n.subject, "RANKINGS: YOU'RE UP TO #1") && n.about_you && strstr(n.body, "CLIMBED FROM #5 TO #1"));
+
+    /* no ranks in the list: nothing */
+    acr_gen1_community_read(&s, "", &g_cat);
+    EXPECT(acr_gen1_rank_news_make(&snap, &s, &mine, &n) == 0);
+}
+
 int main(int argc, char **argv) {
     make_catalog();
     test_read();
     test_cap();
     test_record();
     test_arena_entry(argc > 1 ? argv[1] : NULL);
+    test_news();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 community: all passed\n");
     return 0;

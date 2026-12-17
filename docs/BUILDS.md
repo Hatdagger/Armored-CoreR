@@ -16,6 +16,8 @@ A BUILDS window opens inside the ASSEMBLY screen:
   (asks NO / YES; the parts stay in the garage).
 - **Y**: SORT this list (by name A-Z, newest first, oldest first). Only the folder you're looking at is sorted.
 - **B**: back out of a folder, or close. **X** closes from anywhere in the list.
+- **Start** (**T** on the keyboard) on a build row: LOAD at once, no menu (quick swap, 2026-12-17). The window
+  opens on the build the AC came from (inside its folder), so swapping back is X, Start.
 
 The right side shows the build under the cursor: names and its main parts. `>` marks the build the AC in the garage
 came from. Up to 40 builds.

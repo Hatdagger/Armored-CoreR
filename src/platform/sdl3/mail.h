@@ -50,10 +50,19 @@ typedef struct mail_community {
  * ACR_COMM_MAIL_NOW=1 looks again on the same day (testing). */
 void mail_community_check(const mail_community *c);
 
+/* Live rankings (2026-12-16, docs/RANKINGS.md): a rankings notice into the
+ * COMMUNITY ARENA thread (text: capitals, '\n' lines). notice 1: the NEW MAIL
+ * pop-up (one of your ACs moved); 0: MAIL only glows. */
+void mail_community_news(const char *subject, const char *body, int notice);
+
 /* A RAVEN NET notice from the game itself (AI pilot training's "AI PILOT
  * READY", 2026-12-03): into the system thread, no NEW MAIL notice (MAIL
  * glows while it is unread, as the update mails). */
 void mail_system(const char *subject, const char *body);
+
+/* RAVEN NEWS (raven_news.c): the daily digest, rivals' taunts and
+ * challenges, into their own thread; notice: the NEW MAIL box, "FROM <from>". */
+void mail_news(const char *from, const char *subject, const char *body, int notice);
 
 int  mail_unread(void);          /* how many unread */
 int  mail_notice_pending(void);  /* the NEW MAIL notice is waiting to be acknowledged */

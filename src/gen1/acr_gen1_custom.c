@@ -130,6 +130,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     c->fog_start = (int32_t)a; c->fog_end = (int32_t)z;
                 }
                 else if (!strcmp(key, "dust")) c->dust = !strncmp(p, "true", 4);
+                else if (!strcmp(key, "training")) c->training = !strncmp(p, "true", 4);
                 else if (!strcmp(key, "music")) {
                     const long v = strtol(p, NULL, 10);
                     if (v < 0 || v > 63) { say_err(err, err_size, "music must be an XA song, 0-63", c->id); return 0; }
@@ -224,16 +225,17 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                             q = z;
                         } else ++q;
                     }
-                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed", "key" };
+                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed", "key", "lesson" };
                     static const char *const k_do[] = { "spawn", "say", "win", "fail", "open" };
                     int w = -1, d = -1;
-                    for (int i = 0; i < 6; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
+                    for (int i = 0; i < 7; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
                     for (int i = 0; i < 5; ++i) if (!strcmp(tok[1], k_do[i])) d = i;
                     const int t = c->trigs;
                     if (w < 0 || d < 0 || (w == ACR_GEN1_TRIG_AREA && nn[0] < 4) || (w == ACR_GEN1_TRIG_AFTER && (nn[0] < 2 || nums[0][1] < 1 || nums[0][1] > t))
                         || (d == ACR_GEN1_TRIG_SAY && !text[0]) || ((d == ACR_GEN1_TRIG_SPAWN || d == ACR_GEN1_TRIG_OPEN) && !nn[1])
-                        || (w == ACR_GEN1_TRIG_KEY && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_CUSTOM_KEYS))) {
-                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed|key\", a, b, c, d, \"spawn|say|win|fail|open\", ...]", c->id);
+                        || (w == ACR_GEN1_TRIG_KEY && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_CUSTOM_KEYS))
+                        || (w == ACR_GEN1_TRIG_LESSON && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_CUSTOM_LESSONS))) {
+                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed|key|lesson\", a, b, c, d, \"spawn|say|win|fail|open\", ...]", c->id);
                         return 0;
                     }
                     c->trig[t].when = (uint8_t)w;
@@ -644,6 +646,9 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         case ACR_GEN1_TRIG_KEY:
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"flag\":\"key%d\"}", (int)v[0] - 1);
             break;
+        case ACR_GEN1_TRIG_LESSON:   /* raised by the training overlay (acr_gen1_mspec_set_flag) */
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"flag\":\"lesson%d\"}", (int)v[0]);
+            break;
         default: {   /* destroyed */
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
             int first = 1;
@@ -792,6 +797,7 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     memcpy(m->need, c->need, sizeof m->need);
     m->step = c->step;
     m->uplink = c->uplink_on;
+    m->training = c->training;
     m->kill_pay = c->kill_pay;
     m->start_on = c->start_on;
     for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];

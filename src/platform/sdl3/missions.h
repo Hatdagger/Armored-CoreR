@@ -73,6 +73,13 @@ int missions_launch(const char *id);
  * 1 when it can fly. missions_fly_id: the prepared sortie's mission. */
 int missions_launch_variant(const char *id, int variant);
 const char *missions_fly_id(void);
+/* The prepared sortie is the new-player training (`training = true`,
+ * docs/TRAINING.md): tutorial.h runs over it. */
+int missions_training(void);
+/* The training has been cleared on this save. */
+int missions_training_done(void);
+/* The training mission's id ("T1"). */
+#define MISSIONS_TRAINING_ID "T1"
 int32_t missions_extra_ms(void);
 /* The radio line for an event of the sortie (0 the start, 1 the challenger
  * comes), NULL none. */
@@ -137,7 +144,7 @@ int missions_take_save(void);
 
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
-/* The record was changed from outside (the allegiance pick): main.c saves it (missions_take_save). */
+/* The record was changed from outside: main.c saves it (missions_take_save). */
 void missions_record_changed(void);
 /* How long the mission being booked took, in ms (0 unknown): before missions_fight_over, for its online result. */
 void missions_set_time(int ms);
@@ -159,5 +166,10 @@ int missions_take_home_now(void);
 int missions_music(void);
 int missions_take_home_open(void);
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
+
+/* RAVEN NEWS (raven_news.h): our own folder's missions (not the player's
+ * files), with whether the clients offer them now; returns how many. */
+struct raven_news_mission;
+int missions_news_list(struct raven_news_mission *out, int max);
 
 #endif

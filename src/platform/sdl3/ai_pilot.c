@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
+#include "arena.h"
 #include "emblem.h"
 #include "mail.h"
 #include "net_relay.h"
