@@ -122,6 +122,9 @@ void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8
  * band alone, behind the disc's WIN / LOSE) closes in from wide-spaced
  * letters. `t_ms` since the fight ended. ACR_NO_FLAIR=1: nothing drawn. */
 void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b);
+/* How dark the banner's band is (150 as standard): lighter while the end
+ * camera shows the ACs behind it (end_cam.h). */
+void battle_hud_end_banner_shade(int alpha);
 /* The round's start, big and green in the middle: READY (ready = 1), else GO. */
 void battle_hud_start_word(float hud_w, int frame, int ready);
 

@@ -503,7 +503,7 @@ static void code_poll(void) {
     } else {
         char path[1300];
         SDL_snprintf(path, sizeof path, "%s/%s", g_user_dir, name);
-        if (!g_user_dir[0] || !SDL_SaveFile(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
+        if (!g_user_dir[0] || !acr_save_file(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
         else {
             SDL_Log("missions: shared %s saved as %s", g_get_code, path);
             hub_got_mark();
@@ -800,6 +800,24 @@ int missions_launch_variant(const char *id, int variant) {
 }
 
 const char *missions_fly_id(void) { return M.fly.id; }
+/* Saved replays (replay_file.h): a mission's replay sets the mission up as
+ * flown (its file, map rules, fog) without a sortie; done puts back what was. */
+static acr_gen1_mission_info g_replay_was;
+static int g_replay_use;
+int missions_replay_use(const char *id, int variant) {
+    for (int i = 0; id && id[0] && i < M.list.count; ++i)
+        if (!SDL_strcasecmp(M.list.m[i].id, id)) {
+            if (!g_replay_use) g_replay_was = M.fly;
+            g_replay_use = 1;
+            acr_gen1_mission_variant(&M.list.m[i], variant > 0 ? variant : 1, &M.fly);
+            return 1;
+        }
+    return 0;
+}
+void missions_replay_done(void) {
+    if (g_replay_use) M.fly = g_replay_was;
+    g_replay_use = 0;
+}
 int missions_training(void) { return M.fly.custom && M.fly.training; }
 int missions_training_done(void) {
     for (int i = 0; i < M.list.count; ++i)

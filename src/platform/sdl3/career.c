@@ -1,8 +1,10 @@
 /* MISSION > PILOT CAREER (career.h, docs/CAREER.md). */
 #include "career.h"
+#include "arena.h"
 #include "mail.h"
 #include "pref_path.h"
 #include "ui_style.h"
+#include "ui_motion.h"
 #include "../../gen1/acr_gen1_career.h"
 #include "../../render/acr_render.h"
 
@@ -34,13 +36,9 @@ static void save(void) {
     char *buf = (char *)SDL_malloc(BUF);
     if (!buf) return;
     const size_t n = acr_career_write(&g_c, buf, BUF);
-    char path[1200], tmp[1210];
+    char path[1200];
     path_of(path, sizeof path);
-    SDL_snprintf(tmp, sizeof tmp, "%s.new", path);
-    if (SDL_SaveFile(tmp, buf, n)) {
-        SDL_RemovePath(path);
-        if (!SDL_RenamePath(tmp, path)) SDL_SaveFile(path, buf, n);
-    }
+    acr_save_file(path, buf, n);
     SDL_free(buf);
 }
 
@@ -158,9 +156,55 @@ void career_grade(const char *id, char grade) {
     save();
 }
 
+/* ---- arena season titles (docs/SEASONS.md) ----
+ * Listed after the career's own titles on the TITLES page; the one worn is
+ * kept by its text in career-season-title.txt beside career.txt. */
+#define SEASON_TITLES 24
+static char g_st[SEASON_TITLES][64];
+static int g_nst;
+static char g_st_worn[64];
+static int g_st_loaded;
+
+static void st_path(char *out, size_t size) {
+    char p[1200];
+    path_of(p, sizeof p);
+    char *dot = SDL_strrchr(p, '.');
+    if (dot) *dot = 0;
+    SDL_snprintf(out, size, "%s-season-title.txt", p);
+}
+static void st_refresh(void) {
+    g_nst = arena_season_titles(g_st, SEASON_TITLES);
+    if (!g_st_loaded) {
+        g_st_loaded = 1;
+        char path[1300];
+        st_path(path, sizeof path);
+        char *t = (char *)SDL_LoadFile(path, NULL);
+        if (t) {
+            SDL_strlcpy(g_st_worn, t, sizeof g_st_worn);
+            for (char *c = g_st_worn; *c; ++c) if (*c == '\n' || *c == '\r') { *c = 0; break; }
+            SDL_free(t);
+        }
+    }
+}
+static void st_wear(const char *title) {
+    SDL_strlcpy(g_st_worn, title ? title : "", sizeof g_st_worn);
+    char path[1300];
+    st_path(path, sizeof path);
+    if (g_st_worn[0]) SDL_SaveFile(path, g_st_worn, SDL_strlen(g_st_worn));
+    else SDL_RemovePath(path);
+}
+/* The season title worn, if it is still one of the titles won; else NULL. */
+static const char *st_worn(void) {
+    st_refresh();
+    if (!g_st_worn[0]) return NULL;
+    for (int i = 0; i < g_nst; ++i) if (!SDL_strcmp(g_st[i], g_st_worn)) return g_st[i];
+    return NULL;
+}
+
 const char *career_title(void) {
     load();
-    return acr_career_title_name(acr_career_shown_title(&g_c));
+    const char *s = st_worn();
+    return s ? s : acr_career_title_name(acr_career_shown_title(&g_c));
 }
 
 /* ---- the page ---- */
@@ -183,7 +227,8 @@ int career_input(career_ui *ui, garage_action a) {
     if (a == GA_CANCEL) return 1;
     if (a == GA_LEFT || a == GA_PREV_TAB) { ui->tab = (ui->tab + TABS - 1) % TABS; ui->cur = ui->top = 0; return 0; }
     if (a == GA_RIGHT || a == GA_NEXT_TAB) { ui->tab = (ui->tab + 1) % TABS; ui->cur = ui->top = 0; return 0; }
-    const int n = ui->tab == TAB_LOG ? g_c.n : ui->tab == TAB_TITLES ? acr_career_titles() : 0;
+    if (ui->tab == TAB_TITLES) st_refresh();
+    const int n = ui->tab == TAB_LOG ? g_c.n : ui->tab == TAB_TITLES ? acr_career_titles() + g_nst : 0;
     const int rows = ui->tab == TAB_LOG ? LOG_ROWS : TITLE_ROWS;
     if (n && (a == GA_UP || a == GA_DOWN)) {
         ui->cur = (ui->cur + (a == GA_UP ? n - 1 : 1)) % n;
@@ -192,9 +237,14 @@ int career_input(career_ui *ui, garage_action a) {
     }
     if (a == GA_OK && ui->tab == TAB_TITLES) {
         const int t = ui->cur;
-        if (!(acr_career_earned(&g_c) >> t & 1u)) tell(ui, "NOT EARNED YET.");
-        else if (g_c.worn == t) { g_c.worn = -1; save(); tell(ui, "TITLE: THE LATEST ONE YOU EARN."); }
-        else { g_c.worn = t; save(); tell(ui, "TITLE WORN."); }
+        if (t >= acr_career_titles()) {   /* an arena season title */
+            const char *st = g_st[t - acr_career_titles()];
+            if (st_worn() == st) { st_wear(NULL); tell(ui, "SEASON TITLE TAKEN OFF."); }
+            else { st_wear(st); tell(ui, "SEASON TITLE WORN."); }
+        }
+        else if (!(acr_career_earned(&g_c) >> t & 1u)) tell(ui, "NOT EARNED YET.");
+        else if (g_c.worn == t && !st_worn()) { g_c.worn = -1; save(); tell(ui, "TITLE: THE LATEST ONE YOU EARN."); }
+        else { g_c.worn = t; save(); st_wear(NULL); tell(ui, "TITLE WORN."); }
     }
     return 0;
 }
@@ -210,13 +260,23 @@ static void clock_text(uint32_t ms, char *out, size_t size) {
     SDL_snprintf(out, size, "%u:%02u", s / 60, s % 60);
 }
 
+/* Screen motion (ui_motion.h): g_mo is the milliseconds since the page opened. */
+static int g_mo;
+#define UP(x) ((unsigned)ui_motion_count((long)(x), g_mo, 150, 700))   /* the numbers count up */
+
 static void draw_record(float lx, float w) {
     const acr_career *c = &g_c;
     char v[48];
     const int t = acr_career_shown_title(c);
     const char *name = acr_career_title_name(t);
     const float big = 22;
-    text(lx + w * 0.5f - (float)SDL_strlen(name) * big * 0.5f, 98, name, big, 255, 214, 90);
+    const float nx = lx + w * 0.5f - (float)SDL_strlen(name) * big * 0.5f;
+    ui_motion_text(nx, 98, name, big, 255, 214, 90, g_mo, 40);   /* the title is spelled out */
+    if (ui_motion_on() && g_mo >= 600) {   /* and a glint crosses it now and then */
+        const float nw = (float)SDL_strlen(name) * big, u = (float)((g_mo - 600) % 3600) / 500.0f;
+        if (u < 1.0f) acr_hud_rect(nx + nw * u - 8, 98 + big + 3, 16, 2, 255, 240, 190, (uint8_t)(230.0f * (1.0f - u)), 1);
+        acr_hud_rect(nx, 98 + big + 4, nw * ui_motion_ease((float)(g_mo - 300) / 400.0f), 1, 0xc8, 0x9a, 0x4a, 255, 1);
+    }
     const uint32_t s_all = c->sorties[0] + c->sorties[1] + c->sorties[2];
     const uint32_t w_all = c->wins[0] + c->wins[1] + c->wins[2];
     if (c->first_date)
@@ -228,32 +288,35 @@ static void draw_record(float lx, float w) {
     char cell[14][2][24];
     int k = 0;
 #define CELL(label, ...) do { SDL_strlcpy(cell[k][0], label, 24); SDL_snprintf(cell[k][1], 24, __VA_ARGS__); ++k; } while (0)
-    CELL("MISSIONS WON", "%u/%u", c->wins[ACR_CAREER_MISSION], c->sorties[ACR_CAREER_MISSION]);
-    CELL("ARENA WON", "%u/%u", c->wins[ACR_CAREER_ARENA], c->sorties[ACR_CAREER_ARENA]);
-    CELL("ROGUE WON", "%u/%u", c->wins[ACR_CAREER_ROGUE], c->sorties[ACR_CAREER_ROGUE]);
-    CELL("WIN RATE", s_all ? "%u%%" : "-", s_all ? w_all * 100 / s_all : 0);
-    CELL("ENEMIES DOWNED", "%u", c->kills);
-    CELL("ACS DOWNED", "%u", c->ac_kills);
-    CELL("BEST SORTIE", "%u KILLS", c->best_kills);
-    CELL("BEST STREAK", "%u WINS", c->best_streak);
+    CELL("MISSIONS WON", "%u/%u", UP(c->wins[ACR_CAREER_MISSION]), UP(c->sorties[ACR_CAREER_MISSION]));
+    CELL("ARENA WON", "%u/%u", UP(c->wins[ACR_CAREER_ARENA]), UP(c->sorties[ACR_CAREER_ARENA]));
+    CELL("ROGUE WON", "%u/%u", UP(c->wins[ACR_CAREER_ROGUE]), UP(c->sorties[ACR_CAREER_ROGUE]));
+    CELL("WIN RATE", s_all ? "%u%%" : "-", s_all ? UP(w_all * 100 / s_all) : 0);
+    CELL("ENEMIES DOWNED", "%u", UP(c->kills));
+    CELL("ACS DOWNED", "%u", UP(c->ac_kills));
+    CELL("BEST SORTIE", "%u KILLS", UP(c->best_kills));
+    CELL("BEST STREAK", "%u WINS", UP(c->best_streak));
     if (c->fastest_ms) { clock_text(c->fastest_ms, v, sizeof v); CELL("FASTEST WIN", "%s", v); }
     else CELL("FASTEST WIN", "-");
     CELL("MISSION TIME", "%uH %02uM", (unsigned)(c->flown_ms / 3600000u), (unsigned)(c->flown_ms / 60000u % 60u));
-    CELL("FLAWLESS WINS", "%u", c->flawless);
-    CELL("CO-OP WINS", "%u", c->coop_wins);
+    CELL("FLAWLESS WINS", "%u", UP(c->flawless));
+    CELL("CO-OP WINS", "%u", UP(c->coop_wins));
     {
         const uint32_t e = acr_career_earned(c);
         int got = 0;
         for (int i = 0; i < acr_career_titles(); ++i) got += (e >> i & 1u) != 0;
         CELL("TITLES", "%d/%d", got, acr_career_titles());
     }
-    CELL("S GRADES", "%u", c->s_grades);
+    CELL("S GRADES", "%u", UP(c->s_grades));
 #undef CELL
     const float colw = (w - 60) * 0.5f;
     for (int i = 0; i < k; ++i) {
         const float x = lx + 20 + (float)(i % 2) * (colw + 20), y = 164 + (float)(i / 2) * 30;
-        text(x, y, cell[i][0], 11, UI_DIM);
+        const float in = ui_motion_row(g_mo, i / 2);   /* row by row */
+        if (in <= 0.0f) continue;
+        acr_hud_text_size(x - (1.0f - in) * 14.0f, y, cell[i][0], 11, UI_DIM, (uint8_t)(255.0f * in));
         text_right(x + colw, y, cell[i][1], 12, UI_WHITE);
+        acr_hud_rect(x, y + 17, colw * in, 1, 0x5a, 0x57, 0x50, 140, 1);   /* a faint rule draws itself under each */
     }
 }
 
@@ -275,6 +338,8 @@ static void draw_log(career_ui *ui, float lx, float w) {
         const float y = 112 + (float)r * 22;
         const int sel = i == ui->cur;
         if (sel) ui_select(lx + 8, y - 5, w - 16, 21);
+        if (g_mo < 40 * r) continue;   /* the log prints line by line */
+        if (g_mo < 40 * r + 120) acr_hud_rect(lx + 14, y - 3, w - 28, 17, 0xff, 0xec, 0xc8, (uint8_t)(70 - (g_mo - 40 * r) / 2), 1);
         const uint8_t cr = sel ? 0xff : 0xe4, cg = sel ? 0xec : 0xe0, cb = sel ? 0xc8 : 0xd4;
         if (e->date) { SDL_snprintf(v, sizeof v, "%02u-%02u", e->date / 100 % 100, e->date % 100); text(x, y, v, fs, UI_DIM); }
         if (e->kind == ACR_CAREER_MISSION) SDL_snprintf(v, sizeof v, "%s %s", e->where, e->what);
@@ -301,14 +366,29 @@ static void draw_log(career_ui *ui, float lx, float w) {
 static void draw_titles(career_ui *ui, float lx, float w) {
     const float x = lx + 20;
     const uint32_t e = acr_career_earned(&g_c);
-    const int shown = acr_career_shown_title(&g_c), n = acr_career_titles();
+    st_refresh();
+    const char *sworn = st_worn();
+    const int base = acr_career_titles(), n = base + g_nst;
+    const int shown = sworn ? -1 : acr_career_shown_title(&g_c);
     char v[48];
     for (int r = 0; r < TITLE_ROWS && ui->top + r < n; ++r) {
         const int t = ui->top + r;
         const float y = 92 + (float)r * 26;
-        const int sel = t == ui->cur, got = (e >> t & 1u) != 0;
+        const int sel = t == ui->cur, got = t < base && (e >> t & 1u) != 0;
         if (sel) ui_select(lx + 8, y - 6, w - 16, 24);
-        if (t == shown) text(x, y, "*", 12, 255, 214, 90);
+        if (g_mo < 40 * r) continue;
+        if (g_mo < 40 * r + 120) acr_hud_rect(lx + 14, y - 4, w - 28, 20, 0xff, 0xec, 0xc8, (uint8_t)(70 - (g_mo - 40 * r) / 2), 1);
+        if (t >= base) {   /* an arena season title: always earned */
+            const char *st = g_st[t - base];
+            if (st == sworn) text(x, y, "*", 12, 255, 214, 90);
+            if (sel) text(x + 18, y, st, 12, UI_HILITE);
+            else text(x + 18, y, st, 12, UI_WHITE);
+            text_right(lx + w - 24, y, st == sworn ? "WORN" : "SEASON", 11, UI_GOOD);
+            continue;
+        }
+        if (t == shown && ui_motion_on())   /* the worn title's mark breathes */
+            acr_hud_text_size(x, y, "*", 12, 255, 214, 90, (uint8_t)(175 + 80 * SDL_sinf((float)(SDL_GetTicks() % 60000u) * 0.006f)));
+        else if (t == shown) text(x, y, "*", 12, 255, 214, 90);
         if (sel) text(x + 18, y, acr_career_title_name(t), 12, UI_HILITE);
         else if (got) text(x + 18, y, acr_career_title_name(t), 12, UI_WHITE);
         else text(x + 18, y, acr_career_title_name(t), 12, UI_DIM);
@@ -318,12 +398,20 @@ static void draw_titles(career_ui *ui, float lx, float w) {
             acr_career_title_progress(&g_c, t, &have, &need);
             const float bw = 110, bx = lx + w - 24 - bw - 92;
             acr_hud_rect(bx, y + 2, bw, 8, 0x5a, 0x57, 0x50, 255, 0);
-            if (need) acr_hud_rect(bx + 1, y + 3, (bw - 2) * (float)have / (float)need, 6, 0xc8, 0x9a, 0x4a, 255, 1);
-            SDL_snprintf(v, sizeof v, "%u/%u", have, need);
+            const float fill = ui_motion_ease((float)(g_mo - 40 * r - 100) / 500.0f);   /* the bars fill, the counts run up */
+            if (need) acr_hud_rect(bx + 1, y + 3, (bw - 2) * (float)have / (float)need * fill, 6, 0xc8, 0x9a, 0x4a, 255, 1);
+            if (need && have && fill < 1.0f)
+                acr_hud_rect(bx + 1 + (bw - 2) * (float)have / (float)need * fill - 1, y + 2, 2, 8, 0xff, 0xec, 0xc8, 255, 1);
+            SDL_snprintf(v, sizeof v, "%u/%u", (unsigned)((float)have * fill + 0.5f), need);
             text_right(lx + w - 24, y, v, 11, UI_DIM);
         }
     }
     acr_hud_rect(lx + 20, 384, w - 40, 1, 0x5a, 0x57, 0x50, 255, 1);
+    if (ui->cur >= base) {
+        text(x, 394, "WON IN AN ARENA SEASON (ARENA > Y: SEASON).", 11, UI_WHITE);
+        text(x, 414, g_st[ui->cur - base] == sworn ? "A: STOP WEARING" : "A: WEAR THIS TITLE", 10, UI_WHITE);
+        return;
+    }
     text(x, 394, acr_career_title_about(ui->cur), 11, UI_WHITE);
     text(x, 414, (e >> ui->cur & 1u) ? (g_c.worn == ui->cur ? "A: STOP WEARING (SHOW THE LATEST)" : "A: WEAR THIS TITLE")
                                      : "NOT EARNED YET.", 10, UI_DIM);
@@ -342,6 +430,9 @@ void career_draw(career_ui *ui, float hud_w) {
         else text(cx, 59, k_tab[t], 12, 0xc8, 0xc4, 0xb8);
     }
     ui_popup(lx + 12, 82, w - 24, UI_BOTTOM - 98);   /* a dark pane: the small grey labels stay readable at 480p */
+    static ui_motion s_mo;
+    g_mo = ui_motion_ms(&s_mo, ui->tab);   /* each page opens afresh */
+    ui_motion_sweep(lx + 13, 83, w - 26, UI_BOTTOM - 100, g_mo);
     if (ui->tab == TAB_RECORD) draw_record(lx, w);
     else if (ui->tab == TAB_LOG) draw_log(ui, lx, w);
     else draw_titles(ui, lx, w);

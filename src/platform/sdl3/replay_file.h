@@ -16,8 +16,14 @@
  * A replay made on a different version of the game (the battle laid out
  * differently) is listed but not played.
  *
- * Not yet: fights with mission units (missions, Rogue Arena's MT rounds),
- * online fights (not recorded), Gen 2 ACs. */
+ * Fights with mission units (our own missions, Master of Arena's missions,
+ * a menu fight on a mission map) are version 2: the head also names the
+ * mission and its map, and the watching PC sets that mission up from its
+ * own import and mission files (the units, their animations, the enemy-AC
+ * records), then plays the steps on it. Still no disc data in the file.
+ *
+ * Not yet: online fights (not recorded), Gen 2 ACs, a mission's units
+ * borrowed from another map (P4 Alternate's drones). */
 #ifndef REPLAY_FILE_H
 #define REPLAY_FILE_H
 
@@ -27,7 +33,7 @@
 #include "../../gen1/acr_gen1_battle.h"
 #include "demo_data.h"
 
-#define RF_VERSION 1
+#define RF_VERSION 2      /* 1: no mission units (still written for those, so older builds play them) */
 #define RF_MAX_FIGHTERS ACR_GEN1_MAX_FIGHTERS
 
 typedef struct rf_fighter {
@@ -51,6 +57,12 @@ typedef struct rf_info {
     int follow;                    /* the AC the viewer starts on (the player's) */
     int steps, step_ms;            /* length kept, a step's ms */
     int result;                    /* 1 fighter 0's side won, 2 lost, 0 draw / none */
+    /* Version 2: a fight with mission units. */
+    int units_map;                 /* the map whose units joined (-1: none) */
+    int units;                     /* units the mission set up */
+    uint32_t units_check;          /* rf_units_check of them: the watching PC's set-up must give the same */
+    char mission[24];              /* the mission flown ("C2", "M04"); "" a menu fight on the map */
+    int variant;                   /* its variant (1..3) */
     rf_fighter f[RF_MAX_FIGHTERS];
 } rf_info;
 
@@ -63,6 +75,14 @@ void rf_sanitize_def(acr_gen1_ac_def *d);
  * `fighters` ACs, each at full AP with its weapons, from its loaded parts;
  * sanitized. */
 void rf_template(acr_gen1_battle *t, int fighters, const demo_ac *const ac[]);
+
+/* A mission's replay: the units as the mission set them up (before the
+ * fight changed anything) go into the template, so their figures (places,
+ * AP, attack: from the disc's placements) cancel out of the file like the
+ * ACs' parts do. `t` is rf_template's; sanitized again. The check is of
+ * those units without their pointers. */
+void rf_template_units(acr_gen1_battle *t, const acr_gen1_unit *unit, int units);
+uint32_t rf_units_check(const acr_gen1_battle *t);
 
 /* Writes a replay: the info, each AC's figures (defs[k], as flown) against
  * base[k] (what its parts alone give), and the step stream. 1 on success. */
