@@ -74,6 +74,15 @@ const acr_gen2_shop_part *acr_gen2_shop_find(const acr_gen2_shop *s, uint16_t f)
 int acr_gen2_legs_own_booster(const acr_gen2_shop_part *legs);   /* caterpillar or hover */
 int acr_gen2_weapon_arms(const acr_gen2_shop_part *arms);         /* the arms are a weapon */
 int acr_gen2_two_slot(const acr_gen2_shop_part *back);            /* fills both shoulders */
+/* The radar an AC carries, for AC2's radar screen (docs/research/gen2-hud.md
+ * "Radar"): a head with a radar (w14 bit 0x100) gives its range (the float
+ * in w15-16, AC2 units) and scanning interval (w19, frames: the blips are
+ * redrawn that often); a back radar unit (type RADAR) its range, the
+ * longer one counting. Its interval isn't read yet: ACR_GEN2_BACK_RADAR_SCAN
+ * frames (a guess). 0 and range 0: no radar (no blips). */
+#define ACR_GEN2_BACK_RADAR_SCAN 30
+int acr_gen2_radar(const acr_gen2_shop_part *head, const acr_gen2_shop_part *back_l, const acr_gen2_shop_part *back_r,
+                   float *range, int *scan);
 int acr_gen2_option_slots(const acr_gen2_shop_part *opt);         /* slots it takes */
 int acr_gen2_core_slots(const acr_gen2_shop_part *core);          /* slots it has */
 

@@ -62,6 +62,12 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w);
  * While the AC doesn't pass AC2's check, the last AC that did stays there. */
 const char *gen2_garage_active_dir(void);
 
+/* A shop part's maker (shop.toml: 0 Zio, 1 Emeraude, 2 the third), -1 if
+ * the part or the shop isn't there. The battle HUD's design goes by the
+ * head's (battle_hud_gen2.c). */
+int gen2_garage_part_maker(int f);
+/* The shop's record of a part (NULL: not there), e.g. for its radar. */
+const acr_gen2_shop_part *gen2_garage_part(int f);
 /* [Gen2] B4, split screen: each player has their own Gen 2 garage. Player
  * 2's save is gen2-garage-p2.toml and their AC is built in gen2/garage-ac-p2/.
  * gen2_garage_use_player picks whose the screen and gen2_garage_active_dir

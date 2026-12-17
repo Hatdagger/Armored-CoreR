@@ -1133,6 +1133,9 @@ typedef struct gen2_pilot_s {
     int ext;                   /* [Gen2] the extension button pressed (acr_gen2_ext.h) */
     int on;                    /* this fight's fighter is a pilot (set as the fight starts) */
     int index;                 /* the roster entry flown (-1: none) */
+    int head_maker;            /* its head's maker (shop.toml): AC2's HUD design, 0 Zio */
+    float radar_range;         /* its radar (acr_gen2_radar): AC2 units, 0 none */
+    int radar_scan;            /* frames between the radar's sweeps */
     int garage;                /* B4: the split screen player whose GEN 2 GARAGE AC it flies, + 1 (0: GEN 2 PILOT's pick) */
     const char *net_dir;       /* B5, online versus: the AC built from that player's parts (gen2_garage_net_build) */
 } gen2_pilot_s;
@@ -1214,6 +1217,23 @@ static void gen2_pilot_ready(int who) {
     if (m) {
         gen2_ac_gait(m, &gait);
         g->file_ok = acr_gen2_acfile_parse(gen2_ac_build_text(m), &g->file);
+    }
+    /* The head's maker picks AC2's HUD design (battle_hud_gen2.c): build.toml's
+     * "shop_head = <F id>" looked up in the shop. */
+    g->head_maker = 0;
+    {
+        const char *bt = m ? gen2_ac_build_text(m) : NULL;
+        int f[3] = { 0, 0, 0 };   /* shop_head, shop_back_l, shop_back_r */
+        static const char *const k_key[3] = { "shop_head", "shop_back_l", "shop_back_r" };
+        for (int i = 0; i < 3 && bt; ++i) {
+            const char *hp = SDL_strstr(bt, k_key[i]);
+            if (hp && (hp = SDL_strchr(hp, '=')) != NULL) f[i] = (int)SDL_strtol(hp + 1, NULL, 10);
+        }
+        const int mk = gen2_garage_part_maker(f[0]);
+        if (mk > 0) g->head_maker = mk;
+        /* Its radar (the head's, or a back radar unit's): AC2's radar screen. */
+        acr_gen2_radar(gen2_garage_part(f[0]), gen2_garage_part(f[1]), gen2_garage_part(f[2]), &g->radar_range,
+                       &g->radar_scan);
     }
     acr_gen2_link_init(&g->link, &acr_gen2_tuning_ac2, g->file_ok ? &g->file.build : &acr_gen2_test_build, &gait);
     if (g->file_ok)
@@ -1315,6 +1335,7 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     gen2_ac *pilot_ = who >= 0 && who < 2 && g_g2p[who].on ? gen2_pilot_model(who) : NULL;
     if (pilot_) {   /* [Gen2] B1: you, as your AC2 AC (B4: either split screen player) */
         gen2_ac_follow(pilot_, g_g2p[who].live ? &g_g2p[who].link.ac : NULL);
+        gen2_ac_shield(pilot_, g_g2p[who].live && g_g2p[who].link.ac.shield_up);   /* the left arm's guard pose */
         gen2_ac_draw(pilot_, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
         gen2_fx_rig(who, pilot_, yaw);
         demo_model_shadow_next(0, 0, 0);
@@ -1322,6 +1343,7 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     }
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
+        gen2_ac_shield(g_gen2, g_gen2_link_live && g_gen2_link.ac.shield_up);
         gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
         gen2_fx_rig(who, g_gen2, yaw);
         demo_model_shadow_next(0, 0, 0);
@@ -11605,6 +11627,11 @@ int main(int argc, char **argv) {
                 /* A cannon out of its stance is stowed: no sight, no markers
                  * (owner, 2026-12-01; the sim drops its locks too). */
                 const int fcs_on = !w->stance || acr_gen1_stance_ok(me);
+                /* [Gen2] Your AC2 AC: AC2's own sight, markers and cursor
+                 * (battle_hud_gen2.c) once the import has their pictures. */
+                const int g2s = view >= 0 && view < 2 && g_g2p[view].on && g_g2p[view].link_ok && battle_hud_gen2_sight_ok();
+                const int g2_kind = w->kind == ACR_GEN1_MISSILE ? 1
+                                  : ac_data[view].weapon_slot[me->current] == 1 || ac_data[view].weapon_slot[me->current] == 2 ? 2 : 0;
                 if (fcs_on && w->box_w && (!me->modern || me->hard_lock)) {   /* modern: only with hard lock */
                     /* The game's sight (VS 0x800576E0): the inner lock box as
                      * an octagon, half-sizes sin(angle) and corners cut by 512,
@@ -11621,9 +11648,11 @@ int main(int argc, char **argv) {
                         pt = (float)me->sight_pitch * (6.2831853f / 4096.0f);
                         box_scale = (float)(battle.modern.box_pct ? battle.modern.box_pct : ACR_GEN1_MODERN_BOX_PCT) / 100.0f;
                     }
-                    const float D = (float)ACR_GEN1_SIGHT_DEPTH, cut = (float)ACR_GEN1_SIGHT_CORNER;
-                    const float sw = sinf((float)(w->inner_w ? w->inner_w : w->box_w) * box_scale * (6.2831853f / 4096.0f)) * D,
-                                sh = sinf((float)(w->inner_h ? w->inner_h : w->box_h) * box_scale * (6.2831853f / 4096.0f)) * D;
+                    /* AC2's (0x159788): half-sizes tan(angle) x 1,000 and corners cut by 25 at 1,000 out. */
+                    const float D = (float)ACR_GEN1_SIGHT_DEPTH, cut = g2s ? D * 0.025f : (float)ACR_GEN1_SIGHT_CORNER;
+                    const float aw = (float)(w->inner_w ? w->inner_w : w->box_w) * box_scale * (6.2831853f / 4096.0f),
+                                ah = (float)(w->inner_h ? w->inner_h : w->box_h) * box_scale * (6.2831853f / 4096.0f);
+                    const float sw = (g2s ? tanf(aw) : sinf(aw)) * D, sh = (g2s ? tanf(ah) : sinf(ah)) * D;
                     const vec3 fw = v3(sinf(syaw) * cosf(pt), sinf(pt), cosf(syaw) * cosf(pt)),
                                up = v3(-sinf(syaw) * sinf(pt), cosf(pt), -cosf(syaw) * sinf(pt)),
                                rt = v3(cosf(syaw), 0, -sinf(syaw));
@@ -11649,8 +11678,9 @@ int main(int argc, char **argv) {
                          * (battle_hud_sight). DISPLAY > LOCK SIGHT: MEDIUM and LARGE
                          * fill a band inside the line; the outline itself, and so the
                          * lock area on screen, is the same at every size. */
-                        battle_hud_sight(hx, hy, hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f),
-                                         me->locked);
+                        const float sgw = hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f);
+                        if (g2s) battle_hud_gen2_sight(hx, hy, sgw, me->locked);
+                        else battle_hud_sight(hx, hy, sgw, me->locked);
                     }
                     if (w->kind == ACR_GEN1_MISSILE && acr_gen1_battle_seek(&battle, view) >= 0) {
                         /* The missile lock cursor (player block +0x20 / +0x22): the
@@ -11660,8 +11690,12 @@ int main(int argc, char **argv) {
                          * hidden) until it heads out for the next (2026-12-01). */
                         const float cy = tanf(me->cursor_yaw * (6.2831853f / 4096.0f)),
                                     cp = tanf(me->cursor_pitch * (6.2831853f / 4096.0f));
-                        battle_hud_missile_cursor(g_vw, g_hud_frame, bx + cy * proj[0] * g_vw * 0.5f,
-                                                  by - cp * proj[5] * g_vh * 0.5f);
+                        if (g2s)
+                            battle_hud_gen2_missile_cursor(g_vw, g_hud_frame, bx + cy * proj[0] * g_vw * 0.5f, by - cp * proj[5] * g_vh * 0.5f,
+                                                           hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f));
+                        else
+                            battle_hud_missile_cursor(g_vw, g_hud_frame, bx + cy * proj[0] * g_vw * 0.5f,
+                                                      by - cp * proj[5] * g_vh * 0.5f);
                     }
                     (void)bw; (void)bh;
                 }
@@ -11682,7 +11716,8 @@ int main(int argc, char **argv) {
                         for (int e = 0; e < 2 && seen; ++e)
                             seen = to_hud(proj, viewm, v3(px + (float)gd.dash[k][e][0], py + 186.0f - (float)gd.dash[k][e][1],
                                                           pz + (float)gd.dash[k][e][2]), g_vw, &gx[e], &gy[e]);
-                        if (seen) acr_hud_line_add(gx[0], gy[0], gx[1], gy[1], 80, 10, 10, gw);
+                        if (seen && g2s) battle_hud_gen2_guide(gx[0], gy[0], gx[1], gy[1], gw);
+                        else if (seen) acr_hud_line_add(gx[0], gy[0], gx[1], gy[1], 80, 10, 10, gw);
                     }
                 }
                 /* The lock-on marker on the target (VS 0x80057B8C guns and
@@ -11702,9 +11737,13 @@ int main(int argc, char **argv) {
                     const float ddx = mk[0] - px, ddy = mk[1] - py, ddz = mk[2] - pz;
                     const int missile = w->kind == ACR_GEN1_MISSILE;
                     const int on_main = missile ? acr_gen1_battle_locks_on(&battle, view, tany) : 0;
-                    battle_hud_lock_marker(g_vw, g_hud_frame, mk_x[vslot], mk_y[vslot], missile,
-                                           missile ? on_main > 0 : me->locked,
-                                           (int)sqrtf(ddx * ddx + ddy * ddy + ddz * ddz), on_main);
+                    const float dd = sqrtf(ddx * ddx + ddy * ddy + ddz * ddz);
+                    if (g2s)
+                        battle_hud_gen2_lock_marker(g_vw, g_hud_frame, mk_x[vslot], mk_y[vslot], g2_kind, missile ? on_main > 0 : me->locked,
+                                                    (int)(dd / ACR_GEN2_WORLD_PER_UNIT), on_main);
+                    else
+                        battle_hud_lock_marker(g_vw, g_hud_frame, mk_x[vslot], mk_y[vslot], missile, missile ? on_main > 0 : me->locked,
+                                               (int)dd, on_main);
                 } else {
                     mk_on[vslot] = 0;
                 }
@@ -11727,7 +11766,9 @@ int main(int argc, char **argv) {
                             continue;
                         const float ex = wp[0] - px, ey = wp[1] - py, ez = wp[2] - pz;
                         const int on_t = acr_gen1_battle_locks_on(&battle, view, t);
-                        battle_hud_lock_marker(g_vw, g_hud_frame, sx, sy, 1, on_t > 0, (int)sqrtf(ex * ex + ey * ey + ez * ez), on_t);
+                        const float de = sqrtf(ex * ex + ey * ey + ez * ez);
+                        if (g2s) battle_hud_gen2_lock_marker(g_vw, g_hud_frame, sx, sy, 1, on_t > 0, (int)(de / ACR_GEN2_WORLD_PER_UNIT), on_t);
+                        else battle_hud_lock_marker(g_vw, g_hud_frame, sx, sy, 1, on_t > 0, (int)de, on_t);
                     }
                 }
             }
@@ -11780,6 +11821,7 @@ int main(int argc, char **argv) {
                     const acr_gen1_weapon *wk = &me->weapon[k];
                     if (wk->kind == ACR_GEN1_BLADE && me->weapons > 1) continue;   /* the blade has its own button */
                     if (k == me->current) hs.current = hs.weapons;
+                    hs.gen2.slot[hs.weapons] = ac_data[view].weapon_slot[k];   /* [Gen2] AC2's HUD rows */
                     hs.weapon[hs.weapons].name = ac_data[view].weapon_type[k][0] ? ac_data[view].weapon_type[k] : wk->name;
                     hs.weapon[hs.weapons].ammo = me->ammo[k];
                     hs.weapon[hs.weapons].ammo_max = wk->ammo;
@@ -11929,6 +11971,13 @@ int main(int argc, char **argv) {
                     hs.gen2.overheat = me->gen2_overheat;
                     hs.gen2.kmh_x10 = (int)(acr_gen2_link_kmh(l_) * 10.0f + 0.5f);
                     hs.gen2.ob = l_->ac.state == ACR_GEN2_ST_OVERBOOST ? 2 : l_->ac.ob_charge > 0 ? 1 : 0;
+                    hs.gen2.maker = g_g2p[view].head_maker;
+                    hs.gen2.locked = me->locked != 0;
+                    hs.gen2.alt = (float)(-ac.sy / 64) / ACR_GEN2_WORLD_PER_UNIT;   /* engine y grows down */
+                    hs.gen2.scope = 1;
+                    hs.gen2.radar_range = g_g2p[view].radar_range;
+                    hs.gen2.radar_scan = g_g2p[view].radar_scan;
+                    hs.gen2.pane = view;
                     hs.gen2.ext_type = acr_gen2_ext_type(l_);   /* [Gen2] its extension */
                     hs.gen2.ext_state = acr_gen2_ext_state(l_);
                     hs.gen2.ext_on = l_->ac.ext_on;
