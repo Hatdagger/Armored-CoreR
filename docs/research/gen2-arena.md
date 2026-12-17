@@ -38,7 +38,7 @@ name; it starts at rank 22.
 
 For every rank, `gen2/ac2/arena/RR-<pilot>/` (RR = rank):
 
-- `ac.glb`, `ac.obj`, `build.toml`, `gait.toml`: the AC assembled from its parts, as the step 2 opponents are, with its
+- `ac.glb`, `build.toml`, `gait.toml`: the AC assembled from its parts, as the step 2 opponents are, with its
   laser blade and back units fitted (back units by their set-1 package, F 3620 + k, as step 2 names them; the record's
   slot 10, game numbers 1000 + k with "...rn" codes, is the right unit, slot 11 the left). Inside, extension and a
   shield count for weight and drain only. No booster (caterpillar legs) and no right-arm gun (weapon arms, back weapons

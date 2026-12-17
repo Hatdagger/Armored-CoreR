@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Armored Core 2 import a third the size, read once, and tested end to end
+
+**Why.** Owner approved (2026-12-17, queued tasks 17 and 19): tests so AC2 imports can't silently break, and a
+faster, smaller AC2 import (the garage's disc copies alone were 110 MB).
+
+**Now.** An AC2 import is 127 MB in 1,731 files instead of 358 MB in 3,464, with the same models, textures and
+animations: AC2 PNGs are really compressed (new `tools/acr_import/acr_deflate.c`), the garage's disc copies are
+compressed (`gen2/ac2/src/*/NNNNN.z`), the `ac.obj` / `ac.mtl` / loose PNG copies nothing read are gone (assembled
+ACs and `parts/` keep `.glb` only), and animation arrays a clip repeats are stored once. The import keeps recently
+read disc files in memory (64 MB at most), so it reads about 470 MB from the disc instead of 1 GB. New tests:
+`gen2_deflate` (CI) and `gen2_import_disc`, the whole import on real AC2 disc files (every part, AC, arena Raven,
+stage and shop entry, and a garage AC built with each shop part), skipped where the disc files aren't there, as in
+CI. Gen 1 imports are unchanged. docs/research/gen2-import.md.
+
+**Way back.** Revert the PR. Imports made with it still load in older builds except the Gen 2 garage, which needs
+RE-IMPORT DISC to get plain `.bin` copies back.
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."

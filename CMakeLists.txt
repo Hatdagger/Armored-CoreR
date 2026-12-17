@@ -127,9 +127,12 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_missions_moa.c
     tools/acr_import/acr_moa_region.c
     tools/acr_import/acr_kitbash.c
+    tools/acr_import/acr_deflate.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_kitbash_data.c)
 target_include_directories(acr_import_lib PUBLIC tools/acr_import)
 target_link_libraries(acr_import_lib PUBLIC acr_gen1)
+# [Gen2] acr_inflate_zlib reads the garage's compressed disc copies (gen2/ac2/src)
+target_link_libraries(acr_import_lib PUBLIC acr_model)
 if(NOT MSVC)
     target_link_libraries(acr_import_lib PUBLIC m)
 endif()
@@ -405,6 +408,16 @@ add_test(NAME moa_region COMMAND test_moa_region)
 add_executable(test_ac2_model tests/test_ac2_model.c)
 target_link_libraries(test_ac2_model PRIVATE acr_import_lib)
 add_test(NAME ac2_model COMMAND test_ac2_model)
+# [Gen2] the AC2 import's zlib/PNG compressor, read back by the game's inflate
+add_executable(test_gen2_deflate tests/test_gen2_deflate.c)
+target_link_libraries(test_gen2_deflate PRIVATE acr_import_lib acr_model)
+add_test(NAME gen2_deflate COMMAND test_gen2_deflate)
+# [Gen2] the whole AC2 import on real disc files (never in this repo): skipped
+# unless ACR_AC2_SPLIT names AC2's split files (docs/research/gen2-import.md)
+add_executable(test_gen2_import_disc tests/test_gen2_import_disc.c)
+target_link_libraries(test_gen2_import_disc PRIVATE acr_import_lib acr_model)
+add_test(NAME gen2_import_disc COMMAND test_gen2_import_disc "" ${CMAKE_CURRENT_BINARY_DIR}/gen2_import_disc_work)
+set_tests_properties(gen2_import_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
 
 if(ACR_BUILD_GAME)
     include(FetchContent)
