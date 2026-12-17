@@ -308,7 +308,7 @@ look, circle blade (or shield), cross boost, triangle change weapon, square fire
 
   `0x1345E0` keeps the extension on exactly while `0x134630` says so: on unless the target has FIN-B00 ammo and
   other missile ammo, the AC's own extension ammo (+0xAC8) is under twice the FIN ammo, and the target does not
-  hold the FIN-B00. ACR has no AC2 extensions yet; the AI's L3 presses are dropped.
+  hold the FIN-B00. Since 2026-12-17 ACR has AC2's extensions (gen2-extensions.md) and the AI's L3 presses work them.
 - **Build bits** (+0x7A0 as a word, `0x145F30` at the AC set-up): by leg kind from table `0x3C8E48` (two legs bit
   16; four legs 16, 17; caterpillar 17, 18, 22; hover 22, 25); 17 and 18 for pilot kind 4 and up; 19 blade arms;
   20 / 21 a part's +0x8D bits; 24 a global option (gp-0x4110 bit 0x800, not known); 26 pilot kind 2 and up. Bit 17

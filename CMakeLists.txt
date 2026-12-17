@@ -197,7 +197,7 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c src/gen2/acr_gen2_ext.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
 # [Gen2] Online versus runs these floats on both PCs (acr_gen2_vs.h): no
 # fused multiply-adds, so an ARM handheld and an x64 PC get the same bits.

@@ -841,6 +841,22 @@ test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
 **Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
 garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
+
+**Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.
+Owner, 2026-12-16: do as much meaningful Gen 2 work as possible.
+
+**Now.** All behind `ACR_GEN2`; details in docs/research/gen2-extensions.md.
+- The 8 AC2 extensions behave as in SLUS_200.14: back and dive boosters (energy, kick, thrust frames), relation
+  missiles (a missile from each launch point with the AC's own volley, then a reload), anti-missile / anti-laser
+  pods (range, angle, chance, misses; REX pays energy a shot).
+- Player (GEN 2 PILOT): L3, Y with DUAL ANALOG, Z on the keyboard. HUD: type, rounds and state bottom right.
+- AC2's arena AI presses its extension (the #443 plans).
+- acr-import: `extension_def` / `extension_weapon` lines in build.toml, the pods on the AC model. Needs RE-IMPORT
+  DISC for AC2.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Older build.toml files without the new lines
+load as before (the extension only weighs and drains).
 ## 2026-12-17: [Gen2] AC2 emblems on the player's Gen 2 AC (and the arena Ravens')
 
 **Why.** Owner approved the Gen 2 task list on 2026-12-17, item 16: AC2's emblem picker (Gen 2 project).
