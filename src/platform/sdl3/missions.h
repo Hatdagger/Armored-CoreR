@@ -99,6 +99,9 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
 /* Enemies downed by the player's side in the fight that just ended (before
  * missions_fight_over): our mission files' kill_pay is paid on them. */
 void missions_set_kills(int kills);
+/* Mission grades (docs/missions/GRADES.md), before missions_fight_over: how
+ * long the sortie took (s) and its enemies that showed up / were downed. */
+void missions_set_tally(int secs, int enemies, int downed);
 /* The mission being flown is dropped in from the sky (`intro = "drop"`). */
 int missions_drop_intro(void);
 /* The mission being flown opens with the battle intro (`intro = "battle"`, mission_intro.h). */

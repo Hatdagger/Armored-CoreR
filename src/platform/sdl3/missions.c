@@ -34,7 +34,8 @@ enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_GET,     /* ... and fetching it from the relay */
        MS_STAND,   /* a mission's online standings (clear rate, fastest clears) */
        MS_HUB,     /* MY MISSIONS > X: the MISSION HUB, published missions to browse and get (2026-12-17) */
-       MS_RATE };  /* ... rating (or reporting) one */
+       MS_RATE,    /* ... rating (or reporting) one */
+       MS_GRADE }; /* the mission grade, before the report (docs/missions/GRADES.md) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
 enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
@@ -92,6 +93,11 @@ static struct missions_state {
     int chain_offered;                      /* the Enter Factory that started it was on the story's list */
     int chain_row;                          /* the Enter Factory row that started it (the list's cursor after) */
     int ending_ms;
+    /* The sortie's grade (our mission files; docs/missions/GRADES.md). */
+    acr_gen1_grade_out gr;
+    acr_gen1_hidden gr_hid[3];
+    int gr_hids, gr_new_best, gr_ms, gr_secs, gr_enemies, gr_downed, gr_ap;
+    unsigned gr_found_before;
 } g_ms[2], *g_mp = &g_ms[0];
 /* Split screen's two hubs (multiplayer step 5): each player has their own
  * copy of this screen (cursor, open briefing, pictures, rolled variants);
@@ -109,6 +115,8 @@ static char g_get_code[10];
 static int g_get_ok;
 static char g_get_msg[120];
 static void upper(const char *in, char *out, size_t cap);
+static void brief_grades(const acr_gen1_mission_info *m, float x, float y, float w);
+#define GRADE_SHOW_MS 2600   /* the grade screen's rows come in one by one, the letter last */
 static int g_code_back;   /* where B goes from the code keyboard, and the fetch's end (MS_LIST or MS_HUB) */
 static void hub_got_mark(void);
 void missions_use_player(int who) {
@@ -730,6 +738,20 @@ static int g_kills;
 void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
 static int g_time_ms;   /* how long the mission took (0 unknown), for its online result */
 void missions_set_time(int ms) { g_time_ms = ms > 0 ? ms : 0; }
+/* Mission grades: how long the sortie took and its enemies (main.c, before missions_fight_over). */
+static int g_tally_secs, g_tally_enemies, g_tally_downed;
+void missions_set_tally(int secs, int enemies, int downed) {
+    g_tally_secs = secs > 0 ? secs : 0;
+    g_tally_enemies = enemies > 0 ? enemies : 0;
+    g_tally_downed = downed > 0 ? downed : 0;
+}
+
+/* A mission's hidden objectives: its file's, else the two picked from its id. */
+static int hidden_of(const acr_gen1_mission_info *m, acr_gen1_hidden h[3]) {
+    if (m->hiddens) { memcpy(h, m->hidden, sizeof m->hidden); return m->hiddens; }
+    return acr_gen1_hidden_default(m->id, h);
+}
+static int graded(const acr_gen1_mission_info *m) { return m->custom && !m->training; }
 static results_standings g_stand;
 static int32_t pay_of(const acr_gen1_mission_info *m) { return m->reward; }
 int missions_drop_intro(void) { return M.fly.drop_intro; }
@@ -900,10 +922,25 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
          * on a success as the game's own additions are. */
         const int32_t kill_pay = m->kill_pay > 0 ? m->kill_pay * g_kills : 0;
         if (kill_pay) SDL_Log("missions: %s: %d kill(s) x %d C = %d C special addition", m->id, g_kills, (int)m->kill_pay, (int)kill_pay);
-        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay,
+        /* The grade (docs/missions/GRADES.md): its pay is a special addition too. */
+        int32_t grade_pay = 0;
+        SDL_zero(M.gr);
+        if (graded(m)) {
+            acr_gen1_grade_in gi = { success, ap_left, ap_max, g_tally_secs, g_tally_enemies, g_tally_downed, g_kills, ammo_cost, pay_of(m) };
+            acr_gen1_mission_grade(m, &gi, &M.gr);
+            M.gr_hids = hidden_of(m, M.gr_hid);
+            M.gr_ap = ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0;
+            M.gr_secs = g_tally_secs; M.gr_enemies = g_tally_enemies; M.gr_downed = g_tally_downed;
+            if (success) grade_pay = M.gr.pay_grade + M.gr.pay_hidden;
+            SDL_Log("missions: %s graded %s (score %d: AP %d time %d [%ds, par %d] enemies %d [%d/%d] ammo %d hidden %d [%d of %d]), +%d C",
+                    m->id, acr_gen1_grade_letter(M.gr.grade), M.gr.score, M.gr.part[0], M.gr.part[1], g_tally_secs, (int)M.gr.par,
+                    M.gr.part[2], g_tally_downed, g_tally_enemies, M.gr.part[3], M.gr.part[4], M.gr.met_count, M.gr_hids, (int)grade_pay);
+        }
+        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay + grade_pay,
                                          ammo_cost, repair, 0);
     }
     g_kills = 0;
+    g_tally_secs = g_tally_enemies = g_tally_downed = 0;
     /* The online standings: missions shipped with the game only
      * (results_add skips the rest). */
     if ((m->own || m->custom) && !m->user && !m->training)
@@ -920,6 +957,11 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
      * menu's T+0 is still 18). */
     const char *booked = M.chained ? "MOA-18" : m->id;
     acr_gen1_mission_book(&g_record, booked, success);
+    M.gr_new_best = 0;
+    if (graded(m) && !M.chained) {
+        acr_gen1_mission_best(&g_record, m->id, &M.gr_found_before);
+        M.gr_new_best = acr_gen1_mission_grade_book(&g_record, m->id, success ? M.gr.grade : 0, M.gr.met);
+    }
     M.rolled[M.fight_row] = 0;          /* flown: the next offer rolls again */
     roll_variants();
     const int back_to = M.chained ? M.chain_row : M.fight_row;
@@ -947,6 +989,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         M.report_pic = success ? (SDL_rand(2) ? 1 : 0) : 2;
         M.report_ms = 0;
         M.screen = MS_REPORT;
+        if (graded(m)) { M.gr_ms = 0; M.screen = MS_GRADE; }   /* the grade first, then the report */
     }
     if (M.screen != MS_ENDING) missions_mail_check();
     if (M.screen == MS_LIST) g_home_now = 1;   /* no report to show: straight back to the main menu */
@@ -1339,6 +1382,12 @@ static missions_command input(garage_action a) {
     case MS_ENDING:
         if (a == GA_OK && M.ending_ms >= ENDING_MIN_MS) { ending_done(); g_home_open = 1; return MC_LEAVE; }
         return MC_NONE;
+    case MS_GRADE:
+        if (a != GA_OK && a != GA_CANCEL) return MC_NONE;
+        if (M.gr_ms < GRADE_SHOW_MS) { M.gr_ms = GRADE_SHOW_MS; return MC_NONE; }   /* show it all */
+        M.report_ms = 0;
+        M.screen = MS_REPORT;
+        return MC_NONE;
     case MS_REPORT:
         if (a != GA_OK && a != GA_CANCEL) return MC_NONE;
         if (M.report_ms < 46 * 1000 / 30) { M.report_ms = 46 * 1000 / 30; M.snd = -3; return MC_NONE; }   /* show it all */
@@ -1426,6 +1475,13 @@ static const char *status_of(const acr_gen1_mission_info *m, uint8_t c[3]) {
     else if (m->playable) {
         t = f & ACR_GEN1_MISSION_DONE_BIT ? "COMPLETED" : f & ACR_GEN1_MISSION_FAILED_BIT ? "FAILED" : "OPEN";
         k = f & ACR_GEN1_MISSION_DONE_BIT ? good : f & ACR_GEN1_MISSION_FAILED_BIT ? bad : white;
+        /* our mission files: the best grade in place of COMPLETED (docs/missions/GRADES.md) */
+        const int g = graded(m) ? acr_gen1_mission_best(&g_record, m->id, NULL) : 0;
+        if (g && (f & ACR_GEN1_MISSION_DONE_BIT)) {
+            static const char *const k_rank[] = { "", "RANK D", "RANK C", "RANK B", "RANK A", "RANK S" };
+            t = k_rank[g];
+            if (g == ACR_GEN1_GRADE_S) { static const uint8_t gold[3] = { 255, 214, 90 }; k = gold; }
+        }
     }
     memcpy(c, k, 3);
     return t;
@@ -1807,6 +1863,7 @@ static void draw_brief(float hud_w) {
         }
         else if (m->custom) {
             acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
+            if (graded(m) && m->playable && !acr_gen1_mission_locked(&g_record, m, NULL)) brief_grades(m, x, y + 40, w);
             /* SIGNAL LOST: which mission locates it (its `needs`) */
             const char *need_ = NULL;
             if (m->playable && acr_gen1_mission_locked(&g_record, m, &need_)) {
@@ -1912,6 +1969,120 @@ static void draw_report(float hud_w, int elapsed_ms) {
     (void)hud_w;
 }
 
+/* ---- mission grades (docs/missions/GRADES.md) ---- */
+
+
+static void grade_colour(int g, uint8_t c[3]) {
+    static const uint8_t k[6][3] = { { 150, 150, 150 }, { 200, 120, 110 }, { 200, 200, 200 },
+                                     { 120, 200, 235 }, { 140, 235, 140 }, { 255, 214, 90 } };
+    memcpy(c, k[g >= 0 && g <= 5 ? g : 0], 3);
+}
+
+/* The briefing's best grade and hidden objectives (found ones named, the
+ * rest "???"), from y down; 8-unit text inside 640 x 480. */
+static void brief_grades(const acr_gen1_mission_info *m, float x, float y, float w) {
+    unsigned found = 0;
+    const int best = acr_gen1_mission_best(&g_record, m->id, &found);
+    acr_gen1_hidden h[3];
+    const int n = hidden_of(m, h);
+    int got = 0;
+    for (int k = 0; k < n; ++k) got += (found >> k) & 1;
+    char line[96];
+    uint8_t c[3];
+    grade_colour(best, c);
+    acr_hud_text(x, y, "BEST RANK", WHITE);
+    acr_hud_text_size(x + 88, y - 4, acr_gen1_grade_letter(best), 16, c[0], c[1], c[2], 255);
+    SDL_snprintf(line, sizeof line, "HIDDEN OBJECTIVES %d / %d", got, n);
+    acr_hud_text(x + 136, y, line, WHITE);
+    const int32_t par = acr_gen1_grade_par(m->par_s, 0, m->time_ms);
+    for (int k = 0; k < n; ++k) {
+        const float ly = y + 20 + 16.0f * (float)k;
+        if ((found >> k) & 1) {
+            char t[48];
+            acr_gen1_hidden_text(&h[k], par, pay_of(m), t, sizeof t);
+            SDL_snprintf(line, sizeof line, "+ %s: %s", acr_gen1_hidden_name(&h[k]), t);
+            if (h[k].kind == ACR_GEN1_HID_TIME && !h[k].value) SDL_snprintf(line, sizeof line, "+ %s: CLEAR WITHIN PAR", acr_gen1_hidden_name(&h[k]));
+            acr_hud_text(x + 8, ly, line, GOOD);
+        } else acr_hud_text(x + 8, ly, "? ??????  (MEET IT IN A SORTIE TO REVEAL IT)", 190, 200, 205);
+    }
+    (void)w;
+}
+
+static void draw_grade(float hud_w, int elapsed_ms) {
+    M.gr_ms += elapsed_ms;
+    const acr_gen1_mission_info *m = &M.fly;
+    char title[64], nm[48];
+    upper(m->name, nm, sizeof nm);
+    SDL_snprintf(title, sizeof title, "MISSION GRADE  -  %s", nm);
+    header(hud_w, title);
+    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f)), y0 = 56;
+    panel(x - 16, y0, w + 32, 380);
+    const int success = M.rep.success;
+    char line[96], v[48];
+    /* left: the five parts, one after another */
+    static const char *const k_part[5] = { "AP LEFT", "TIME", "ENEMIES DOWN", "AMMUNITION", "HIDDEN OBJECTIVES" };
+    static const int k_max[5] = { 35, 25, 15, 10, 15 };
+    for (int i = 0; i < 5; ++i) {
+        if (M.gr_ms < 250 * i) break;
+        const float y = y0 + 20 + 24.0f * (float)i;
+        acr_hud_text(x, y, k_part[i], WHITE);
+        switch (i) {
+        case 0: SDL_snprintf(v, sizeof v, "%d%%", M.gr_ap); break;
+        case 1: SDL_snprintf(v, sizeof v, "%d:%02d / PAR %d:%02d", M.gr_secs / 60, M.gr_secs % 60, (int)M.gr.par / 60, (int)M.gr.par % 60); break;
+        case 2: SDL_snprintf(v, sizeof v, "%d / %d", M.gr_downed, M.gr_enemies); break;
+        case 3: num(-M.rep.ammo, v, sizeof v); SDL_strlcat(v, " C", sizeof v); break;
+        default: SDL_snprintf(v, sizeof v, "%d / %d", M.gr.met_count, M.gr_hids); break;
+        }
+        acr_hud_text(x + 160, y, v, WHITE);
+        SDL_snprintf(line, sizeof line, "%d / %d", M.gr.part[i], k_max[i]);
+        text_right(x + 400, y, line, HILITE);
+    }
+    /* the hidden objectives: met ones named, the rest kept hidden unless found before */
+    const float hy = y0 + 152;
+    if (M.gr_ms >= 1300) {
+        acr_hud_text(x, hy, "BONUS OBJECTIVES", HILITE);
+        for (int k = 0; k < M.gr_hids; ++k) {
+            const float ly = hy + 20 + 18.0f * (float)k;
+            const int met = (M.gr.met >> k) & 1, known = met || ((M.gr_found_before >> k) & 1);
+            char t[48];
+            acr_gen1_hidden_text(&M.gr_hid[k], M.gr.par, pay_of(m), t, sizeof t);
+            if (known) SDL_snprintf(line, sizeof line, "%s %s: %s", met ? "+" : "-", acr_gen1_hidden_name(&M.gr_hid[k]), t);
+            else SDL_strlcpy(line, "- ??????", sizeof line);
+            if (met && !((M.gr_found_before >> k) & 1)) SDL_strlcat(line, "  NEW!", sizeof line);
+            if (met) acr_hud_text(x + 8, ly, line, GOOD);
+            else acr_hud_text(x + 8, ly, line, 190, 200, 205);
+        }
+    }
+    /* the pay it earned */
+    const float py = y0 + 250;
+    if (M.gr_ms >= 1700) {
+        if (success) {
+            num(M.gr.pay_grade, v, sizeof v);
+            SDL_snprintf(line, sizeof line, "RANK BONUS          + %s C", v);
+            acr_hud_text(x, py, line, WHITE);
+            num(M.gr.pay_hidden, v, sizeof v);
+            SDL_snprintf(line, sizeof line, "OBJECTIVE BONUS     + %s C", v);
+            acr_hud_text(x, py + 18, line, WHITE);
+            acr_hud_text(x, py + 42, "PAID AS THE REPORT'S SPECIAL ADDITION.", 190, 200, 205);
+        } else acr_hud_text(x, py, "MISSION FAILED: NO GRADE, NO BONUS.", BAD);
+    }
+    /* right: the letter */
+    const float lx = x + w - 150, ly = y0 + 40;
+    acr_hud_text(lx + 22, ly - 14, "RANK", WHITE);
+    if (M.gr_ms >= 2100) {
+        uint8_t c[3];
+        const int g = success ? M.gr.grade : 0;
+        grade_colour(g, c);
+        const int t = M.gr_ms - 2100;
+        const float sz = t < 300 ? 150.0f - (float)t * 0.2f : 90.0f;   /* stamps down */
+        const char *L = acr_gen1_grade_letter(g);
+        acr_hud_text_size(lx + 45 - sz * 0.5f, ly + 60 - sz * 0.5f, L, sz, c[0], c[1], c[2], 255);
+        SDL_snprintf(line, sizeof line, "SCORE %d", success ? M.gr.score : 0);
+        acr_hud_text(lx + 10, ly + 130, line, WHITE);
+        if (success && M.gr_new_best && M.gr_ms >= 2400) acr_hud_text(lx + 10, ly + 150, "NEW BEST!", 255, 214, 90);
+    }
+}
+
 /* A stand-in for the disc's ending screen (0x800ABE38: two pictures fade in
  * at frames 10 and 300 and it lasts 600 frames; which pictures is not read
  * yet), then the end (0x800571D0). */
@@ -1936,7 +2107,9 @@ void missions_draw(float hud_w, int elapsed_ms) {
     case MS_STAND: draw_standings(hud_w); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
+    case MS_GRADE: draw_grade(hud_w, elapsed_ms); break;
     }
+    if (M.screen == MS_GRADE) hints(M.gr_ms < GRADE_SHOW_MS ? "A: SHOW ALL" : "A: INCOME AND EXPENSE REPORT");
     if (M.screen == MS_REPORT && M.report_ms >= 46 * 1000 / 30)
         hints(M.rep.success ? "MISSION ACCOMPLISHED   A: CONTINUE" : "MISSION FAILED   A: CONTINUE");
     message(hud_w, elapsed_ms);

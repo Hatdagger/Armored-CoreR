@@ -5500,6 +5500,8 @@ int main(int argc, char **argv) {
                     else if (!arena_) {
                         missions_set_together(1);
                         missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
+                        { int en_ = 0, dn_ = 0; acr_gen1_battle_enemy_tally(&battle, 0, &en_, &dn_);
+                          missions_set_tally((int)(battle.tick_count / 22), en_, dn_); }   /* mission grades */
                         missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
                         if (missions_fight_over(res_, battle.f[me_].ap, battle.f[me_].ap_max,
                                                 acr_gen1_mission_ammo_cost(&battle.f[me_]), bonus_)) hangar_autosave();
@@ -5573,6 +5575,8 @@ int main(int argc, char **argv) {
                      * rounds fired are what the bill is figured from. */
                     missions_set_together(coop_);
                     missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
+                        { int en_ = 0, dn_ = 0; acr_gen1_battle_enemy_tally(&battle, 0, &en_, &dn_);
+                          missions_set_tally((int)(battle.tick_count / 22), en_, dn_); }   /* mission grades */
                     missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))

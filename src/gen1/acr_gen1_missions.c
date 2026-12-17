@@ -310,6 +310,123 @@ void acr_gen1_mission_settle(acr_gen1_hangar *h, acr_gen1_mission_report *r, int
     r->credits = h->credits;
 }
 
+/* ---- mission grades and hidden bonus objectives (2026-12-17) ---- */
+
+static const char *const k_hid_key[ACR_GEN1_HID_KINDS] = { "", "ap", "time", "sweep", "ammo", "kills", "flawless" };
+static const char *const k_hid_name[ACR_GEN1_HID_KINDS] = {
+    "", "IRON HIDE", "BLITZ", "CLEAN SWEEP", "PENNY PINCHER", "HEADHUNTER", "UNTOUCHED" };
+
+int acr_gen1_hidden_parse(const char *s, acr_gen1_hidden *h) {
+    while (*s == ' ') ++s;
+    for (int k = 1; k < ACR_GEN1_HID_KINDS; ++k) {
+        const size_t n = strlen(k_hid_key[k]);
+        if (strncmp(s, k_hid_key[k], n) || (s[n] && s[n] != ' ')) continue;
+        long v = strtol(s + n, NULL, 10);
+        if (v < 0) v = 0;
+        if (k == ACR_GEN1_HID_AP && (v < 1 || v > 100)) v = 75;
+        if (k == ACR_GEN1_HID_KILLS && v < 1) v = 1;
+        if (v > 9999999) v = 9999999;
+        h->kind = (uint8_t)k;
+        h->value = (int32_t)v;
+        return 1;
+    }
+    return 0;
+}
+
+int acr_gen1_hidden_default(const char *id, acr_gen1_hidden h[3]) {
+    /* Two of these, picked by the id (the same every time for a mission). */
+    static const acr_gen1_hidden pool[6] = {
+        { ACR_GEN1_HID_AP, 70 }, { ACR_GEN1_HID_TIME, 0 }, { ACR_GEN1_HID_SWEEP, 0 },
+        { ACR_GEN1_HID_AMMO, 0 }, { ACR_GEN1_HID_FLAWLESS, 0 }, { ACR_GEN1_HID_AP, 85 } };
+    uint32_t x = 2166136261u;
+    for (const char *p = id; p && *p; ++p) x = (x ^ (uint8_t)*p) * 16777619u;
+    /* (FLAWLESS and AP 85 are the rarer, harder ones: only as the second pick) */
+    const int a = (int)(x % 4);
+    int b = (int)((x >> 8) % 5);
+    if (b >= a) ++b;
+    h[0] = pool[a];
+    h[1] = pool[b];
+    if (h[0].kind == ACR_GEN1_HID_AP && h[1].kind == ACR_GEN1_HID_AP) h[1] = pool[2];
+    return 2;
+}
+
+int32_t acr_gen1_grade_par(int par_s, int enemies, int32_t time_limit_ms) {
+    int32_t p = par_s > 0 ? par_s : 60 + 12 * (enemies > 0 ? enemies : 0);
+    if (par_s <= 0) p = p < 90 ? 90 : p > 420 ? 420 : p;
+    if (time_limit_ms > 0 && p * 1000 > time_limit_ms * 3 / 4) p = time_limit_ms * 3 / 4 / 1000;
+    return p < 10 ? 10 : p;
+}
+
+const char *acr_gen1_hidden_name(const acr_gen1_hidden *h) {
+    return h && h->kind < ACR_GEN1_HID_KINDS ? k_hid_name[h->kind] : "";
+}
+
+static int32_t ammo_cap(const acr_gen1_hidden *h, int32_t reward) {
+    return h->value > 0 ? h->value : reward / 10;
+}
+
+void acr_gen1_hidden_text(const acr_gen1_hidden *h, int32_t par, int32_t reward, char *out, size_t cap) {
+    if (!cap) return;
+    out[0] = 0;
+    const int32_t t = h->value > 0 ? h->value : par;
+    switch (h->kind) {
+    case ACR_GEN1_HID_AP: snprintf(out, cap, "CLEAR WITH %d%% AP OR MORE", (int)h->value); break;
+    case ACR_GEN1_HID_TIME: snprintf(out, cap, "CLEAR WITHIN %d:%02d", (int)(t / 60), (int)(t % 60)); break;
+    case ACR_GEN1_HID_SWEEP: snprintf(out, cap, "DESTROY EVERY ENEMY"); break;
+    case ACR_GEN1_HID_AMMO: snprintf(out, cap, "AMMO BILL OF %d C OR LESS", (int)ammo_cap(h, reward)); break;
+    case ACR_GEN1_HID_KILLS: snprintf(out, cap, "DOWN %d ENEMIES YOURSELF", (int)h->value); break;
+    case ACR_GEN1_HID_FLAWLESS: snprintf(out, cap, "CLEAR WITHOUT TAKING DAMAGE"); break;
+    default: break;
+    }
+}
+
+static int hidden_met(const acr_gen1_hidden *h, const acr_gen1_grade_in *in, int32_t par) {
+    if (!in->success) return 0;
+    const int64_t ap_pct = in->ap_max > 0 ? (int64_t)(in->ap_left > 0 ? in->ap_left : 0) * 100 / in->ap_max : 0;
+    switch (h->kind) {
+    case ACR_GEN1_HID_AP: return ap_pct >= h->value;
+    case ACR_GEN1_HID_TIME: return in->secs <= (h->value > 0 ? h->value : par);
+    case ACR_GEN1_HID_SWEEP: return in->downed >= in->enemies;
+    case ACR_GEN1_HID_AMMO: return in->ammo <= ammo_cap(h, in->reward);
+    case ACR_GEN1_HID_KILLS: return in->kills >= h->value;
+    case ACR_GEN1_HID_FLAWLESS: return in->ap_max > 0 && in->ap_left >= in->ap_max;
+    default: return 0;
+    }
+}
+
+void acr_gen1_mission_grade(const acr_gen1_mission_info *m, const acr_gen1_grade_in *in, acr_gen1_grade_out *out) {
+    memset(out, 0, sizeof *out);
+    out->par = acr_gen1_grade_par(m->par_s, in->enemies, m->time_ms);
+    acr_gen1_hidden own[3];
+    const acr_gen1_hidden *hid = m->hidden;
+    int nh = m->hiddens;
+    if (!nh) { nh = acr_gen1_hidden_default(m->id, own); hid = own; }
+    for (int k = 0; k < nh && k < 3; ++k)
+        if (hidden_met(&hid[k], in, out->par)) { out->met |= (uint8_t)(1u << k); ++out->met_count; }
+    if (!in->success) return;
+    const int32_t ap = in->ap_left > 0 ? in->ap_left : 0;
+    out->part[0] = (int16_t)(in->ap_max > 0 ? (int64_t)35 * (ap > in->ap_max ? in->ap_max : ap) / in->ap_max : 0);
+    const int32_t par = out->par;
+    out->part[1] = (int16_t)(in->secs <= par ? 25 : in->secs >= 3 * par ? 0 : (int64_t)25 * (3 * par - in->secs) / (2 * par));
+    out->part[2] = (int16_t)(in->enemies <= 0 ? 15 : (int64_t)15 * (in->downed > in->enemies ? in->enemies : in->downed) / in->enemies);
+    if (in->ammo <= 0) out->part[3] = 10;
+    else if (in->reward > 0 && in->ammo < in->reward / 2) out->part[3] = (int16_t)(10 - (int64_t)10 * in->ammo / (in->reward / 2));
+    out->part[4] = (int16_t)(nh ? 15 * out->met_count / nh : 15);
+    for (int k = 0; k < 5; ++k) out->score = (int16_t)(out->score + out->part[k]);
+    out->grade = out->score >= 88 ? ACR_GEN1_GRADE_S : out->score >= 74 ? ACR_GEN1_GRADE_A
+               : out->score >= 58 ? ACR_GEN1_GRADE_B : out->score >= 40 ? ACR_GEN1_GRADE_C : ACR_GEN1_GRADE_D;
+    const int pct = out->grade == ACR_GEN1_GRADE_S ? 30 : out->grade == ACR_GEN1_GRADE_A ? 15 : out->grade == ACR_GEN1_GRADE_B ? 5 : 0;
+    const int32_t reward = in->reward > 0 ? in->reward : 0;
+    out->pay_grade = (int32_t)((int64_t)reward * pct / 100);
+    const int32_t each = reward / 20 > 500 ? reward / 20 : 500;
+    out->pay_hidden = each * out->met_count;
+}
+
+const char *acr_gen1_grade_letter(int grade) {
+    static const char *const k[] = { "-", "D", "C", "B", "A", "S" };
+    return grade >= 0 && grade <= ACR_GEN1_GRADE_S ? k[grade] : "-";
+}
+
 /* ---- record ---- */
 
 static int find(const acr_gen1_mission_record *rec, const char *id) {
@@ -325,6 +442,7 @@ static uint8_t *flags_of(acr_gen1_mission_record *rec, const char *id) {
         i = rec->n++;
         snprintf(rec->id[i], sizeof rec->id[i], "%s", id);
         rec->flags[i] = 0;
+        rec->grade[i] = rec->found[i] = 0;
     }
     return &rec->flags[i];
 }
@@ -336,6 +454,22 @@ void acr_gen1_mission_book(acr_gen1_mission_record *rec, const char *id, int suc
     bump(success ? &rec->successes : &rec->failures);
     uint8_t *f = flags_of(rec, id);
     if (f) *f |= success ? ACR_GEN1_MISSION_DONE_BIT : ACR_GEN1_MISSION_FAILED_BIT;
+}
+
+int acr_gen1_mission_grade_book(acr_gen1_mission_record *rec, const char *id, int grade, unsigned met) {
+    uint8_t *f = flags_of(rec, id);
+    if (!f) return 0;
+    const int i = (int)(f - rec->flags);
+    rec->found[i] |= (uint8_t)met;
+    if (grade <= rec->grade[i]) return 0;
+    rec->grade[i] = (uint8_t)grade;
+    return 1;
+}
+
+int acr_gen1_mission_best(const acr_gen1_mission_record *rec, const char *id, unsigned *found) {
+    const int i = find(rec, id);
+    if (found) *found = i < 0 ? 0u : rec->found[i];
+    return i < 0 ? 0 : rec->grade[i];
 }
 
 unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *id) {
@@ -443,6 +577,15 @@ size_t acr_gen1_mission_record_write(const acr_gen1_mission_record *rec, char *b
      * for the record; the story doesn't count them). */
     put(&o, "moa_before   = ");
     put_ids(&o, rec, ACR_GEN1_MISSION_BEFORE_BIT);
+    /* Mission grades (2026-12-17): "id grade found" per graded mission,
+     * grade 1 D .. 5 S, found = the hidden objectives ever met (bits). */
+    put(&o, "grades       = [");
+    for (int i = 0, first = 1; i < rec->n; ++i)
+        if (rec->grade[i] || rec->found[i]) {
+            put(&o, first ? "\"%s %u %u\"" : ", \"%s %u %u\"", rec->id[i], rec->grade[i], rec->found[i]);
+            first = 0;
+        }
+    put(&o, "]\n");
     return o.len;
 }
 
@@ -459,6 +602,21 @@ static void read_ids(acr_gen1_mission_record *rec, const char *p, unsigned bit) 
         p = skip_space(read_string(p, id, sizeof id));
         uint8_t *f = flags_of(rec, id);
         if (f) *f |= (uint8_t)bit;
+        if (*p == ',') p = skip_space(p + 1);
+    }
+}
+
+static void read_grades(acr_gen1_mission_record *rec, const char *p) {
+    p = skip_space(p);
+    if (*p != '[') return;
+    for (p = skip_space(p + 1); *p == '"'; ) {
+        char e[ACR_GEN1_MISSION_ID + 16], id[ACR_GEN1_MISSION_ID];
+        unsigned g = 0, f = 0;
+        p = skip_space(read_string(p, e, sizeof e));
+        if (sscanf(e, "%11s %u %u", id, &g, &f) >= 2 && g <= ACR_GEN1_GRADE_S) {
+            uint8_t *fl = flags_of(rec, id);
+            if (fl) { rec->grade[fl - rec->flags] = (uint8_t)g; rec->found[fl - rec->flags] = (uint8_t)(f & 7); }
+        }
         if (*p == ',') p = skip_space(p + 1);
     }
 }
@@ -500,6 +658,7 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
                 else if (!strcmp(key, "completed")) read_ids(rec, p, ACR_GEN1_MISSION_DONE_BIT);
                 else if (!strcmp(key, "failed")) read_ids(rec, p, ACR_GEN1_MISSION_FAILED_BIT);
                 else if (!strcmp(key, "moa_before")) read_ids(rec, p, ACR_GEN1_MISSION_BEFORE_BIT);
+                else if (!strcmp(key, "grades")) read_grades(rec, p);
                 /* (an `allegiance` line from 2026-12-12..16 saves is skipped and
                  * dropped on the next save: factions were removed) */
             }

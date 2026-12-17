@@ -318,6 +318,32 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     }
                 }
                 else if (!strcmp(key, "step")) { const long v = strtol(p, NULL, 10); c->step = (int16_t)(v < 0 ? 0 : v > 999 ? 999 : v); }
+                else if (!strcmp(key, "par")) {
+                    /* par = "3:00": the time a sortie is graded against (docs/missions/GRADES.md) */
+                    char t[16];
+                    read_string(p, le, t, sizeof t);
+                    char *q;
+                    const long m = strtol(t, &q, 10);
+                    const long s = *q == ':' ? strtol(q + 1, NULL, 10) : 0;
+                    if (m >= 0 && s >= 0 && s < 60 && m * 60 + s > 0 && m * 60 + s < 3600) c->par_s = (int16_t)(m * 60 + s);
+                }
+                else if (!strcmp(key, "hidden")) {
+                    /* hidden = ["ap 80", "sweep"]: up to 3 hidden bonus objectives */
+                    const char *q = p < le && *p == '[' ? p + 1 : le;
+                    c->hiddens = 0;
+                    while (q < le && *q != ']') {
+                        if (*q == '"') {
+                            char t[24];
+                            q = read_string(q, le, t, sizeof t);
+                            if (c->hiddens >= 3) { say_err(err, err_size, "hidden takes up to 3 objectives", c->id); return 0; }
+                            if (!acr_gen1_hidden_parse(t, &c->hidden[c->hiddens])) {
+                                say_err(err, err_size, "hidden: use ap N, time N, sweep, ammo N, kills N or flawless", c->id);
+                                return 0;
+                            }
+                            ++c->hiddens;
+                        } else ++q;
+                    }
+                }
                 else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
                 else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
                     int v[ACR_GEN1_PLACEMENTS];
@@ -799,6 +825,9 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->uplink = c->uplink_on;
     m->training = c->training;
     m->kill_pay = c->kill_pay;
+    m->par_s = c->par_s;
+    m->hiddens = c->hiddens;
+    memcpy(m->hidden, c->hidden, sizeof m->hidden);
     m->start_on = c->start_on;
     for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];
     m->side_b_on = c->side_b_on;
