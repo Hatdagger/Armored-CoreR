@@ -14,8 +14,8 @@
  * OPTIONAL PARTS (A on / off), SHOP (LEFT / RIGHT the category, A buys,
  * X sells), EMBLEM (AC2's 40 preset emblems and the player's own
  * pictures; A puts it on the AC's left shoulder, 2026-12-17), AC DATA
- * (store and load four ACs, the test switch for every part, a new Gen 2
- * garage). B leaves. */
+ * (store and load four ACs, the test switch for every part, VERSUS AC, a new
+ * Gen 2 garage). B leaves. */
 #ifndef GEN2_GARAGE_H
 #define GEN2_GARAGE_H
 
@@ -49,6 +49,18 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w);
  * AC can't be built (an import from before B2: re-import the AC2 disc).
  * While the AC doesn't pass AC2's check, the last AC that did stays there. */
 const char *gen2_garage_active_dir(void);
+
+/* [Gen2] B4, split screen: each player has their own Gen 2 garage. Player
+ * 2's save is gen2-garage-p2.toml and their AC is built in gen2/garage-ac-p2/.
+ * gen2_garage_use_player picks whose the screen and gen2_garage_active_dir
+ * work on (main.c p2_swap: the frame's player); 0 player 1 (the standard). */
+void gen2_garage_use_player(int player);
+int  gen2_garage_player(void);
+/* That player's AC folder (as gen2_garage_active_dir), whoever is in use. */
+const char *gen2_garage_active_dir_of(int player);
+/* 1 when that player flies their Gen 2 garage AC in split screen VERSUS (AC
+ * DATA > VERSUS AC: GEN 2, the standard once they have a Gen 2 garage). */
+int  gen2_garage_versus(int player);
 
 /* [Gen2] Phase B step B3, the AC2 ARENA flown in your Gen 2 AC:
  * Its name (the AC as it stands in the garage; NULL with no Gen 2 garage yet:
