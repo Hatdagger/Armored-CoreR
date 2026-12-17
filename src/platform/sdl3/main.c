@@ -1985,11 +1985,11 @@ static void spot_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, const acr_ge
  * height; else 600 behind the start. */
 static uint16_t g_wing_options;
 static struct { int opened, hurt, down, kills; } g_wing_voice;
-static void wing_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t px, int32_t py, int32_t pz, uint16_t yaw) {
+static void wing_spawn_at(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t px, int32_t py, int32_t pz, uint16_t yaw, int left) {
     yaw &= 4095;
     static const int32_t k_off[4][2] = { { 900, -300 }, { -900, -300 }, { 0, -900 }, { 0, -600 } };   /* right, forward */
     for (int i = 0; i < 4; ++i) {
-        const int64_t r = k_off[i][0], f = k_off[i][1];
+        const int64_t r = (i < 2 && left ? -1 : 1) * k_off[i][0], f = k_off[i][1];   /* left: the left side first */
         const int32_t x = px + (int32_t)((r * acr_gen1_cos(yaw) + f * acr_gen1_sin(yaw)) / 4096);
         const int32_t z = pz + (int32_t)((-r * acr_gen1_sin(yaw) + f * acr_gen1_cos(yaw)) / 4096);
         int32_t y = py;
@@ -2004,12 +2004,22 @@ static void wing_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t px, 
         return;
     }
 }
+static void wing_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t px, int32_t py, int32_t pz, uint16_t yaw) {
+    wing_spawn_at(ac, def, px, py, pz, yaw, 0);
+}
 /* The wingman keeps up: with no enemy in the fight within 7,000 of it and
  * you more than 1,800 away, it turns to you and walks, boosting when more
  * than 4,000 away and the energy allows, instead of standing where it
  * started (owner's missions: most enemies come later, by the script). */
-static void wing_regroup(const acr_gen1_battle *b, int w, acr_gen1_input *in) {
+static void wing_regroup(const acr_gen1_battle *b, int w, int humans, acr_gen1_input *in) {
     const acr_gen1_fighter *f = &b->f[w], *p = &b->f[0];
+    /* split screen: the nearest player still up (humans 2) */
+    int64_t best = -1;
+    for (int h = 0; h < humans; ++h) {
+        if (b->f[h].ap <= 0) continue;
+        const int64_t hx = (b->f[h].ac.x - f->ac.x) / 64, hz = (b->f[h].ac.z - f->ac.z) / 64;
+        if (best < 0 || hx * hx + hz * hz < best) { best = hx * hx + hz * hz; p = &b->f[h]; }
+    }
     if (f->ap <= 0 || p->ap <= 0 || f->swing) return;
     const int t = acr_gen1_battle_target_any(b, w);
     if (t >= 0 && t < ACR_GEN1_MAX_FIGHTERS && b->f[t].ap > 0) {
@@ -2051,6 +2061,18 @@ static void stage_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int k) {
 /* Split screen co-op is on: arena and mission fights take player 2 along
  * (fighter 1, on player 1's side; the opponent moves to fighter 2). */
 static int g_split_coop;
+/* Split screen co-op's AI wingmen (2026-12-17, docs/WINGMEN.md "Split
+ * screen"): the partner step's AI WINGMEN row (0..2: the empty seats of
+ * four), kept between fights; this fight's wingmen are fighters
+ * SPLIT_WING_FROM.. (after the opponent, fighter 2), an Arena fight's extra
+ * copies of the opponent after them (one per wingman, as the co-op Arena
+ * online). No fee, no record, no AI pilot training (co-op). */
+#define SPLIT_WING_FROM 3
+static int g_split_wings = PARTNER_WINGS_MAX;
+static int g_split_wing_n;
+static char g_split_wing_name[PARTNER_WINGS_MAX][32];   /* "PILOT (AI)" */
+static char g_split_wing_ac[PARTNER_WINGS_MAX][32];
+static acr_gen1_ai_profile g_split_wing_ai[PARTNER_WINGS_MAX];
 /* The split hub's session: started from MULTIPLAYER > SPLIT SCREEN, its
  * menus lead back there. Either player can leave a fight on their own
  * (g_split_left); the other plays on. */
@@ -3542,6 +3564,7 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     ps.mission = g_party_mission;
     ps.intro = intro_wanted();   /* the team intro (a versus match; the host's setting counts) */
     ps.versus = g_party_vs;
+    if (ps.host && !g_party_vs && g_party_mission[0]) wingmen_favourites(NET_PARTY_WINGS, ps.wing);   /* the host's own AI wingmen */
     if (ps.host && party_arena_foe(g_party_mission, NULL, NULL)) {   /* co-op Arena: the stage picked, 2-4 players */
         rogue_fight f_;
         if (!party_arena_foe(g_party_mission, &f_, NULL)) {
@@ -5443,6 +5466,78 @@ int main(int argc, char **argv) {
             const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);                                \
             acr_gen1_ai_init(&g_ai[2], &p_, 0x9abcu + (uint32_t)(++g_ai_round) * 7919u);         \
         } while (0)
+        /* Split screen co-op's AI wingmen (docs/WINGMEN.md "Split screen"):
+         * after SPLIT_COOP_JOIN, g_split_wings ACR ARENA / DEEP LEAGUE Ravens
+         * (a different pick each fight) as fighters SPLIT_WING_FROM.., each with
+         * its league build, paint, options, emblem and Human PLUS; an Arena
+         * fight (arena_ 1) adds a copy of the opponent for each after them. */
+        #define SPLIT_COOP_WINGS_LOAD(arena_, fi) do {                                           \
+            g_split_wing_n = 0;                                                                  \
+            int n_ = SDL_getenv("ACR_SPLIT_WINGS") ? SDL_atoi(SDL_getenv("ACR_SPLIT_WINGS")) : g_split_wings; \
+            n_ = SDL_clamp(n_, 0, PARTNER_WINGS_MAX);                                            \
+            int wa_[PARTNER_WINGS_MAX], wd_[PARTNER_WINGS_MAX];                                  \
+            const acr_gen1_rogue_foe *wf_[PARTNER_WINGS_MAX];                                    \
+            const uint32_t seed_ = SDL_getenv("ACR_SPLIT_WING_SEED") ? (uint32_t)SDL_atoi(SDL_getenv("ACR_SPLIT_WING_SEED")) \
+                                                                    : (uint32_t)SDL_GetTicks() * 2654435761u; \
+            n_ = n_ ? wingmen_party_pick(seed_, n_, wa_, wd_, wf_) : 0;                          \
+            for (int w_ = 0; w_ < n_; ++w_) {                                                    \
+                const int k_ = SPLIT_WING_FROM + w_;                                             \
+                for (int s_ = 0; s_ < SLOT_COUNT; ++s_) parts_ai[k_ - 2][s_] = wf_[w_]->parts[s_]; \
+                demo_load(dir, parts_ai[k_ - 2], &ac_data[k_], err, sizeof err);                \
+                g_plus_ai[k_ - 2] = wf_[w_]->ai.rebel;                                           \
+                g_paint_on[k_] = 1; memcpy(g_paint[k_], wf_[w_]->colours, sizeof g_paint[k_]);   \
+                g_options[k_] = wf_[w_]->options;                                                \
+                g_fight_emblem[k_] = emblem_arena(wa_[w_], wd_[w_]);                             \
+                g_split_wing_ai[w_] = wf_[w_]->ai;                                               \
+                SDL_strlcpy(g_split_wing_ac[w_], wf_[w_]->ac, sizeof g_split_wing_ac[w_]);       \
+                SDL_snprintf(g_split_wing_name[w_], sizeof g_split_wing_name[w_], "%s (AI)", wf_[w_]->pilot); \
+                if ((arena_)) {   /* a copy of the opponent for this seat */                   \
+                    const int c_ = SPLIT_WING_FROM + n_ + w_;                                    \
+                    memcpy(parts_ai[c_ - 2], (fi)->parts[1], sizeof parts_ai[c_ - 2]);           \
+                    demo_load(dir, parts_ai[c_ - 2], &ac_data[c_], err, sizeof err);            \
+                    g_plus_ai[c_ - 2] = (fi)->plus[1];                                           \
+                    g_paint_on[c_] = 1; memcpy(g_paint[c_], (fi)->colours[1], sizeof g_paint[c_]); \
+                    g_fight_emblem[c_] = g_fight_emblem[1];                                      \
+                }                                                                                \
+            }                                                                                    \
+            g_split_wing_n = n_;                                                                 \
+            for (int k_ = SPLIT_WING_FROM; k_ < SPLIT_WING_FROM + n_ * ((arena_) ? 2 : 1); ++k_) { \
+                set_rate(&clock, &ac_data[k_].def, g_tick_rate);                                 \
+                ac_data[k_].def.stage = g_stage_on ? &g_stage.collision : NULL;                  \
+            }                                                                                    \
+            battle.count = (uint8_t)(SPLIT_WING_FROM + n_ * ((arena_) ? 2 : 1));                 \
+            if (n_) SDL_Log("split screen co-op: %d AI wingm%s: %s%s%s%s", n_, n_ == 1 ? "an" : "en", \
+                            g_split_wing_name[0], n_ > 1 ? ", " : "", n_ > 1 ? g_split_wing_name[1] : "", \
+                            (arena_) ? " (and a copy of the opponent each)" : "");               \
+        } while (0)
+        /* ... after SETUP_FIGHTERS: their sides, their AI, beside player 1
+         * (right, then left), their names on the intro plates. */
+        #define SPLIT_COOP_WINGS_PLACE(arena_) do {                                              \
+            const int n_ = g_split_wing_n;                                                       \
+            for (int w_ = 0; w_ < n_ * ((arena_) ? 2 : 1); ++w_) {                               \
+                const int k_ = SPLIT_WING_FROM + w_;                                             \
+                battle.f[k_].team = (uint8_t)(w_ >= n_);                                         \
+                if (w_ >= n_) {                                                                  \
+                    const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);                        \
+                    acr_gen1_ai_init(&g_ai[k_], &p_, 0x9abcu + (uint32_t)k_ * 977u + (uint32_t)(++g_ai_round) * 7919u); \
+                }                                                                                \
+            }                                                                                    \
+            if ((arena_) && n_) coop_spawn(&battle);   /* the copies in a row at the second start */ \
+            for (int w_ = 0; w_ < n_; ++w_) {                                                    \
+                const int k_ = SPLIT_WING_FROM + w_;                                             \
+                acr_gen1_fighter *f_ = &battle.f[k_];                                            \
+                f_->sees_units = 1;   /* it fights the mission's units too */                   \
+                const int32_t wy_ = P->y / 64 + (g_rogue_fight == 3 && missions_drop_intro() && !SDL_getenv("ACR_PLAYER_AT") \
+                                                 ? MISSION_INTRO_DROP_HEIGHT : 0);   /* (player 1 falls from up there) */ \
+                wing_spawn_at(&f_->ac, &ac_data[k_].def, P->x / 64, wy_, P->z / 64, P->yaw, w_ & 1); \
+                acr_gen1_ai_init(&g_ai[k_], &g_split_wing_ai[w_], 0x3c3cu + (uint32_t)k_ * 131u + (uint32_t)(++g_ai_round) * 7919u); \
+                intro_name(k_, g_split_wing_ac[w_], g_split_wing_name[w_]);                      \
+                g_voice.ap_max[k_] = (int32_t)f_->ap;                                            \
+            }                                                                                    \
+            for (int w_ = n_; (arena_) && w_ < 2 * n_; ++w_) intro_name_pair(SPLIT_WING_FROM + w_, arena_fight_info()->name[1]); \
+            for (int k_ = SPLIT_WING_FROM; k_ < acr_gen1_battle_fighters(&battle); ++k_) prevs[k_] = battle.f[k_].ac; \
+            if (n_) acr_gen1_battle_retarget(&battle);                                           \
+        } while (0)
         #define LOAD_PLAYER_BUILD(src_parts) do {                                                \
             int lpb_[SLOT_COUNT];                                                                \
             memcpy(lpb_, (src_parts), sizeof lpb_);                                              \
@@ -5657,6 +5752,10 @@ int main(int argc, char **argv) {
                     SDL_zeroa(g_plus_ai);
                     two_players = SDL_getenv("ACR_TWO") != NULL;
                     g_paint_on[2] = g_paint_on[3] = 0;
+                    for (int k_ = SPLIT_WING_FROM; k_ < SPLIT_WING_FROM + 2 * PARTNER_WINGS_MAX; ++k_) {   /* the AI wingmen, the copies */
+                        g_paint_on[k_] = 0; g_fight_emblem[k_] = 0; g_options[k_] = 0;
+                    }
+                    g_split_wing_n = 0;
                 }
                 else if (g_rogue_fight == 4) {
                     /* Co-op: who was destroyed decides the rejoin choice. */
@@ -5814,6 +5913,7 @@ int main(int argc, char **argv) {
                     g_split_flip = g_hub_side == 1;   /* player 2 picked: their frame, their save leads */
                 }
             }
+            if (pgate.open) g_split_wings = pgate.wings;
             if (pgr == PG_TOGETHER) {   /* player 2 in (a quick join if they sat out) */
                 p2_ensure();
                 g_split_left[1] = 0;
@@ -5860,6 +5960,7 @@ int main(int argc, char **argv) {
             if (acmd == AC_READY) hub_ready_req = 1;   /* the pinned listing (step 4): joined below */
             if (acmd == AC_PARTNER) {
                 partner_gate_open(&pgate, HUB_ON() ? 1 : 0, hub_linked ? "ARENA FIGHT (2V2)" : "ARENA FIGHT");
+                pgate.wings = g_split_wings;   /* split screen's AI WINGMEN row, as last set */
                 pgate.online = HUB_ON();
                 pgate.local = g_hubs2;
             }
@@ -5966,7 +6067,7 @@ int main(int argc, char **argv) {
                 }
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
-                if (g_split_coop) SPLIT_COOP_JOIN(af);
+                if (g_split_coop) { SPLIT_COOP_JOIN(af); SPLIT_COOP_WINGS_LOAD(1, af); }
                 /* the intro (not for the rankings' headless fights) */
                 g_intro_arm = !rank_start_ && !g_rank && intro_wanted();
                 g_intro_mode = "ARENA MATCH";
@@ -5979,7 +6080,7 @@ int main(int argc, char **argv) {
                     net_weapon_muzzles(1, &ac_data[1]);
                 }
                 SETUP_FIGHTERS();
-                if (g_split_coop) SPLIT_COOP_AI();
+                if (g_split_coop) { SPLIT_COOP_AI(); SPLIT_COOP_WINGS_PLACE(1); }
                 for (int k_ = 0; rank_start_ && k_ < 2; ++k_) {   /* rankings: each pilot's own random numbers */
                     /* ... and each entry its own pilot (2026-12-03): a trained one,
                      * or the balanced hard brain as before (fighter 1's is the
@@ -6147,6 +6248,7 @@ int main(int argc, char **argv) {
             if (mcmd == MC_READY) hub_ready_req = 1;
             if (mcmd == MC_PARTNER) {
                 partner_gate_open(&pgate, HUB_ON() ? 1 : 0, "MISSION");
+                pgate.wings = g_split_wings;   /* split screen's AI WINGMEN row, as last set */
                 pgate.online = HUB_ON();
                 pgate.local = g_hubs2;
                 /* P4 Altered swaps its opponent mid-fight outside the match: not on rollback yet */
@@ -6196,7 +6298,7 @@ int main(int argc, char **argv) {
                 if (missions_training() && !g_split_coop) tutorial_start(); else tutorial_stop();
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
-                if (g_split_coop) SPLIT_COOP_JOIN(mf);
+                if (g_split_coop) { SPLIT_COOP_JOIN(mf); SPLIT_COOP_WINGS_LOAD(0, mf); }
                 /* A mission file's squad (acr_gen1_custom.h): enemy ACs flown as
                  * fighters 1..3, each by its own AI preset, at its own spot.
                  * Not with split screen co-op yet (player 2 is fighter 1). */
@@ -6398,6 +6500,7 @@ int main(int argc, char **argv) {
                     if (SDL_getenv("ACR_MISSION_FOE_HURT")) { battle.f[1].ap = battle.f[1].ap_max; battle.f[2].ap = battle.f[2].ap_max * 49 / 100; }
                     acr_gen1_battle_retarget(&battle);
                     SPLIT_COOP_AI();
+                    SPLIT_COOP_WINGS_PLACE(0);
                 }
                 if (solo_ && !squad_ && wing_ != 1) {
                     /* No opponent AC: fighter 1 (split co-op: the opponent's
@@ -7778,7 +7881,28 @@ int main(int argc, char **argv) {
                     if (nw_ > NET_MENU_COOP_MAX - np_) nw_ = NET_MENU_COOP_MAX - np_ > 0 ? NET_MENU_COOP_MAX - np_ : 0;
                     int wa_[NET_MENU_COOP_MAX], wd_[NET_MENU_COOP_MAX];
                     const acr_gen1_rogue_foe *wf_[NET_MENU_COOP_MAX];
-                    nw_ = nw_ ? wingmen_party_pick(pinfo.seed, nw_, wa_, wd_, wf_) : 0;
+                    if (nw_) {
+                        /* the host's own picks first (its favourites, sent with the match:
+                         * wingmen_favourites), then Ravens from the seed, nobody twice */
+                        int sa_[NET_MENU_COOP_MAX + NET_PARTY_WINGS], sd_[NET_MENU_COOP_MAX + NET_PARTY_WINGS], got_ = 0, own_ = 0;
+                        const acr_gen1_rogue_foe *sf_[NET_MENU_COOP_MAX + NET_PARTY_WINGS];
+                        for (int i = 0; i < NET_PARTY_WINGS && got_ < nw_; ++i) {
+                            const acr_gen1_rogue_foe *f_ = pinfo.wing[i][0] ? arena_acr_ac(pinfo.wing[i][0], pinfo.wing[i][1], NULL, 0, NULL, 0) : NULL;
+                            int dup_ = !f_;
+                            for (int q = 0; q < got_; ++q) dup_ |= wa_[q] == pinfo.wing[i][0] && wd_[q] == pinfo.wing[i][1];
+                            if (dup_) continue;
+                            wa_[got_] = pinfo.wing[i][0]; wd_[got_] = pinfo.wing[i][1]; wf_[got_] = f_; ++got_; ++own_;
+                        }
+                        const int ns_ = got_ < nw_ ? wingmen_party_pick(pinfo.seed, nw_ + own_, sa_, sd_, sf_) : 0;
+                        for (int i = 0; i < ns_ && got_ < nw_; ++i) {
+                            int dup_ = 0;
+                            for (int q = 0; q < got_; ++q) dup_ |= wa_[q] == sa_[i] && wd_[q] == sd_[i];
+                            if (dup_) continue;
+                            wa_[got_] = sa_[i]; wd_[got_] = sd_[i]; wf_[got_] = sf_[i]; ++got_;
+                        }
+                        nw_ = got_;
+                        if (own_) SDL_Log("party: %d of the AI wingmen are the host's own picks", own_);
+                    }
                     if (mis_ && np_ + nw_ + sq_ > ACR_GEN1_MAX_FIGHTERS) nw_ = ACR_GEN1_MAX_FIGHTERS - np_ - sq_;
                     const int nt_ = np_ + nw_;   /* the players' side */
                     g_party_wings = nw_; g_party_side = nt_;
@@ -8694,7 +8818,7 @@ int main(int argc, char **argv) {
             }
             /* A hired wingman with nobody near to fight comes after you (wingmen.h). */
             if (g_rogue_fight == 3 && live_ms >= 0 && wingmen_slot() >= 0 && wingmen_slot() < acr_gen1_battle_fighters(&battle)) {
-                wing_regroup(&battle, wingmen_slot(), &in2[wingmen_slot()]);
+                wing_regroup(&battle, wingmen_slot(), 1, &in2[wingmen_slot()]);
                 g_in[wingmen_slot()] = in2[wingmen_slot()];
                 static uint32_t wing_log_at_;
                 if (SDL_getenv("ACR_WING_LOG") && SDL_GetTicks() >= wing_log_at_) {   /* testing aid: where it is */
@@ -8705,6 +8829,12 @@ int main(int argc, char **argv) {
                             (int)(P->z / 64), (int)w_->ap, acr_gen1_battle_target_any(&battle, wingmen_slot()),
                             in2[wingmen_slot()].move, in2[wingmen_slot()].turn, in2[wingmen_slot()].boost, act[wingmen_slot()].fire);
                 }
+            }
+            /* Split screen co-op's AI wingmen keep up with the nearest player (a mission's quiet stretches). */
+            for (int k = SPLIT_WING_FROM; g_split_coop && g_rogue_fight == 3 && live_ms >= 0 && k < SPLIT_WING_FROM + g_split_wing_n &&
+                                          k < acr_gen1_battle_fighters(&battle); ++k) {
+                wing_regroup(&battle, k, 2, &in2[k]);
+                g_in[k] = in2[k];
             }
             /* A mission's ending (owner, 2026-12-08): from the request (the
              * radio's "Battle over. Combat system disengaged.", COM 153, or
@@ -10218,18 +10348,35 @@ int main(int argc, char **argv) {
                 }
             }
             (void)rc_y;
-            /* Co-op: your teammate's name over their AC. */
-            for (int j = 0; j < nf && battle.count && !round_over; ++j) {
-                float sx, sy;
-                if (j == view || battle.f[j].ap <= 0 ||
-                    acr_gen1_battle_team(&battle, j) != acr_gen1_battle_team(&battle, view) ||
-                    !to_hud(proj, viewm, v3(ox[j], oy[j] + 260, oz[j]), g_vw, &sx, &sy)) continue;
-                const char *nm = g_party ? (j < pinfo.players ? (pinfo.pilot[j][0] ? pinfo.pilot[j] : pinfo.name[j])
-                                            : j < g_party_side ? g_party_wing_name[j - pinfo.players] : "AI")
-                               : g_net && j < 2 ? net_info.name[j] : "ALLY";
-                uint8_t nc[3];
-                hud_look_tint(120, 230, 150, nc);   /* the HUD's colour (DISPLAY > HUD COLOR) */
-                acr_hud_text(sx - 4.0f * (float)SDL_strlen(nm), sy - 10, nm, nc[0], nc[1], nc[2]);
+            /* Co-op: your teammate's name over their AC. Kept inside the view and
+             * off each other (split screen's half is 320 wide; 2026-12-17). */
+            {
+                float tag_x[ACR_GEN1_MAX_FIGHTERS], tag_y[ACR_GEN1_MAX_FIGHTERS], tag_w[ACR_GEN1_MAX_FIGHTERS];
+                int tags = 0;
+                for (int j = 0; j < nf && battle.count && !round_over; ++j) {
+                    float sx, sy;
+                    if (j == view || battle.f[j].ap <= 0 ||
+                        acr_gen1_battle_team(&battle, j) != acr_gen1_battle_team(&battle, view) ||
+                        !to_hud(proj, viewm, v3(ox[j], oy[j] + 260, oz[j]), g_vw, &sx, &sy)) continue;
+                    const char *nm = g_party ? (j < pinfo.players ? (pinfo.pilot[j][0] ? pinfo.pilot[j] : pinfo.name[j])
+                                                : j < g_party_side ? g_party_wing_name[j - pinfo.players] : "AI")
+                                   : g_net && j < 2 ? net_info.name[j]
+                                   : g_split_coop && j >= SPLIT_WING_FROM && j < SPLIT_WING_FROM + g_split_wing_n ? g_split_wing_name[j - SPLIT_WING_FROM]
+                                   : g_split_coop && j < 2 ? ((j ^ g_split_flip) ? "PLAYER 2" : "PLAYER 1")
+                                   : "ALLY";
+                    const float tw = 8.0f * (float)SDL_strlen(nm);
+                    float tx = sx - tw * 0.5f, ty = sy - 10;
+                    if (tx > g_vw - 2 - tw) tx = g_vw - 2 - tw;
+                    if (tx < 20) tx = 20;   /* (right of the AP bar) */
+                    for (int pass = 0; pass < 4; ++pass)        /* a name already there: this one a line up */
+                        for (int q = 0; q < tags; ++q)
+                            if (tx < tag_x[q] + tag_w[q] + 4 && tag_x[q] < tx + tw + 4 && ty < tag_y[q] + 10 && tag_y[q] < ty + 10)
+                                ty = tag_y[q] - 10;
+                    tag_x[tags] = tx; tag_y[tags] = ty; tag_w[tags] = tw; ++tags;
+                    uint8_t nc[3];
+                    hud_look_tint(120, 230, 150, nc);   /* the HUD's colour (DISPLAY > HUD COLOR) */
+                    acr_hud_text(tx, ty, nm, nc[0], nc[1], nc[2]);
+                }
             }
             /* The game's HUD (battle_hud.c); hidden on the result screen. */
             if (!round_over) {

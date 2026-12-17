@@ -12,8 +12,9 @@
  * with often get cheaper (loyalty), you can mark favourites (they list
  * first), and the list opens on the last Raven you hired ("HIRE AGAIN").
  *
- * Not with split screen, the training, or
- * the disc's missions (they keep their own fighter slots). */
+ * Not with the training or the disc's missions (they keep their own fighter
+ * slots). Split screen co-op takes seed-picked Ravens instead (main.c,
+ * SPLIT_COOP_WINGS_LOAD; no hiring, no fee, no record). */
 #ifndef WINGMEN_H
 #define WINGMEN_H
 
@@ -59,5 +60,12 @@ const char *wingmen_line(int event, unsigned seed);
  * seed (same import = same roster), in order. Returns how many it found;
  * arena[i] / disc_rank[i] say who (for emblem_arena), foe[i] their build. */
 int wingmen_party_pick(uint32_t seed, int n, int arena[], int disc_rank[], const acr_gen1_rogue_foe *foe[]);
+/* The host's own picks for those seats (2026-12-17, "The host's picks"):
+ * this player's favourite Ravens (X on the hire list), the most flown-with
+ * first, as (arena, disc rank) pairs: up to n. Returns how many. The host
+ * sends them with the match (net_party.h `wing`); seats beyond them are
+ * picked from the seed as before. ACR_PARTY_WINGS="11.5,12.3" (testing):
+ * these instead. */
+int wingmen_favourites(int n, uint8_t out[][2]);
 
 #endif
