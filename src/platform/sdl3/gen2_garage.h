@@ -15,11 +15,14 @@
  * X sells), EMBLEM (AC2's 40 preset emblems and the player's own
  * pictures; A puts it on the AC's left shoulder, 2026-12-17), AC DATA
  * (store and load four ACs, the test switch for every part, VERSUS AC, a new
- * Gen 2 garage). B leaves. */
+ * Gen 2 garage). B leaves. The AC turns in 3D beside them. A new Gen 2
+ * garage starts as AC2's new game does: its starting AC and 5,000 credits
+ * (acr_gen2_garage_new). */
 #ifndef GEN2_GARAGE_H
 #define GEN2_GARAGE_H
 
 #include "garage.h"
+#include "../../render/acr_light.h"
 #include "acr_gen2_garage.h"
 
 /* Once at start-up (and after a re-import): where the disc import is. */
@@ -42,6 +45,14 @@ typedef struct gen2_garage_ui {
 int  gen2_garage_open(gen2_garage_ui *ui, char *why, int why_size);
 enum { GEN2G_STAY, GEN2G_LEAVE };
 int  gen2_garage_input(gen2_garage_ui *ui, garage_action a);
+/* Drawn in this order: the back (and the preview's panel), the AC in 3D
+ * (its own view; the caller goes back to the HUD after it), the pages.
+ * The AC: the one being built, turning, with the part in view tried on
+ * (ASSEMBLY's list, the SHOP), built a moment after the part in view stops
+ * changing, on a thread of its own, into gen2/garage-preview-0 / -1 in this
+ * device's folder. Only on a wide (16:9) screen. */
+void gen2_garage_draw_back(gen2_garage_ui *ui, float hud_w);
+void gen2_garage_draw_ac(gen2_garage_ui *ui, int pw, int ph, float hud_w, const acr_lighting *light);
 void gen2_garage_draw(gen2_garage_ui *ui, float hud_w);
 
 /* The folder holding the player's Gen 2 AC (ac.glb, gait.toml, build.toml)

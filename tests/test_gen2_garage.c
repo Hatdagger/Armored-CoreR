@@ -307,9 +307,32 @@ static void test_options(void) {
     CHECK(!acr_gen2_option_toggle(&shop, &ac, 5));   /* 4 + 5 > 8: "NOT ENOUGH OPEN SLOTS." */
 }
 
-static void test_garage_and_shop(void) {
+/* The garage before AC2's new-game values (PR #417): the test AC owned and
+ * fitted, no credits, the test switch on. */
+static void test_ac_garage(acr_gen2_garage *g) {
+    memset(g, 0, sizeof *g);
+    acr_gen2_garage_ac_default(&g->ac);
+    for (int i = 0; i < ACR_GEN2_SLOTS; ++i)
+        if (g->ac.slot[i]) { g->own_f[g->own_count] = g->ac.slot[i]; g->own_n[g->own_count++] = 1; }
+    g->all_parts = 1;
+}
+
+/* AC2's new game (SLUS_200.14 0x102378, 0x1ECC68, 0x1EC570). */
+static void test_new_game(void) {
     acr_gen2_garage g;
     acr_gen2_garage_new(&g);
+    CHECK(g.credits == 5000 && g.all_parts == 0);
+    static const uint16_t want[ACR_GEN2_SLOTS] = { 3400, 3421, 3431, 3460, 3500, 3520, 3540, 3560, 0, 0, 3640, 3620, 3700, 3730 };
+    CHECK(!memcmp(g.ac.slot, want, sizeof want) && g.ac.options == 0);
+    CHECK(g.own_count == 12);
+    for (int i = 0; i < ACR_GEN2_SLOTS; ++i)
+        if (want[i]) CHECK(acr_gen2_owned(&g, want[i]) == 1 && acr_gen2_spare(&g, want[i]) == 0);
+    CHECK(!acr_gen2_owned(&g, 3420) && !acr_gen2_can_fit(&g, ACR_GEN2_SLOT_CORE, 3420));
+}
+
+static void test_garage_and_shop(void) {
+    acr_gen2_garage g;
+    test_ac_garage(&g);
     CHECK(g.all_parts == 1 && g.credits == 0 && g.versus_gen1 == 0);
     CHECK(acr_gen2_owned(&g, 3420) == 1 && acr_gen2_spare(&g, 3420) == 0);
     CHECK(acr_gen2_buy(&shop, &g, 3422) == ACR_GEN2_SHOP_NO_CREDITS);
@@ -354,7 +377,7 @@ static void test_garage_and_shop(void) {
     CHECK(!strcmp(r.ac.emblem, "g:12") && !strcmp(r.stored[1].emblem, "u:user-003x"));
     CHECK(!r.stored[0].emblem[0]);
     CHECK(acr_gen2_garage_write(&g, text, 40) == 0);   /* too small */
-    CHECK(!acr_gen2_garage_parse("credits = 5\n", &r) && r.all_parts == 1);   /* not a Gen 2 garage: a new one */
+    CHECK(!acr_gen2_garage_parse("credits = 5\n", &r) && r.credits == 5000 && !r.all_parts);   /* not a Gen 2 garage: a new one */
     CHECK(!acr_gen2_garage_parse(NULL, &r));
 }
 
@@ -362,7 +385,8 @@ static void test_garage_and_shop(void) {
 static void test_earn(void) {
     acr_gen2_garage g;
     acr_gen2_garage_new(&g);
-    CHECK(g.credits == 0);
+    CHECK(g.credits == 5000);   /* AC2's new game */
+    g.credits = 0;
     CHECK(acr_gen2_garage_earn(&g, 15000 * 100) == 1500000 && g.credits == 1500000);   /* rank 1's prize x 100 */
     CHECK(acr_gen2_garage_earn(&g, 0) == 0 && acr_gen2_garage_earn(&g, -5) == 0 && g.credits == 1500000);
     g.credits = -20000;   /* in debt (AC2 allows it): paid down first */
@@ -389,6 +413,7 @@ int main(void) {
     test_fitting();
     test_sortie_check();
     test_options();
+    test_new_game();
     test_garage_and_shop();
     if (fails) { printf("%d failed\n", fails); return 1; }
     printf("gen2 garage: all passed\n");
