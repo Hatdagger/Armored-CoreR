@@ -206,7 +206,7 @@ rule fails there (the MT is elsewhere, not found).
 
 acr-import (`acr_ac2_stage_units`, called from `acr_missions_ac2.c`) writes each one of 4 or more meshes as a Gen 1
 mission unit `units/A<map>_<type hex>` (`A125_1F`: skeleton.toml with one node, piece0.obj, unit.mtl, textures),
-assembled in its rest pose, scaled by its first placement's `scale`, in the game's x, -y, z (the unit drawer
+assembled in its rest pose, scaled by its first placement's `scale`, in Gen 1 model units (4 a world unit) and the game's x, -y, z (the unit drawer
 mirrors x, so it lands in visual.obj's frame). The game draws that model in place of the stand-in MT for every
 placement of the type (`demo_units_draw_look`), turned half a turn from the unit's facing (the placement's facing
 is kept in the stage starts' convention, 2048 - yaw; the model needs -yaw). It stands still in its rest pose and

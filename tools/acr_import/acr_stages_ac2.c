@@ -936,6 +936,8 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
 
 /* ---- [Gen2] mission maps' unit models (acr_stages_ac2.h) ---- */
 
+#define MU (4.0f * WORLD)   /* Gen 1 model units (demo_units.c UNIT_SCALE: 4 a world unit) a unit of AC2's */
+
 int acr_ac2_stage_units(const uint8_t *data, size_t bytes, unsigned file_id, int count, const char *const *dirs,
                         const float *scale, int (*sizes)[2], char *err, size_t err_size) {
     if (!data || bytes < 0x400 || count <= 0) return 0;
@@ -1038,15 +1040,15 @@ int acr_ac2_stage_units(const uint8_t *data, size_t bytes, unsigned file_id, int
         float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
         if (f) {
             fprintf(f, "# Armored Core 2 mission map %u: a unit's model in its rest pose, imported from your disc\n"
-                       "# by acr-import. Gen 1 world units (%.4f a unit of AC2's, x %.2f): the game's x, -y, z (the\n"
+                       "# by acr-import. Gen 1 model units (4 a world unit; %.4f a unit of AC2's, x %.2f): the game's x, -y, z (the\n"
                        "# unit drawer mirrors x, giving visual.obj's frame).\nmtllib unit.mtl\no piece0\n",
-                    file_id, (double)WORLD, (double)sc);
+                    file_id, (double)MU, (double)sc);
             uint32_t v = 0;
             char cur[16] = "";
             for (uint32_t i = 0; i < nt && i < 65536; ++i) {
                 float p[3][3], n[3][3];
                 for (int c = 0; c < 3; ++c) {
-                    p[c][0] = t[i].p[c][0] * WORLD * sc; p[c][1] = -t[i].p[c][1] * WORLD * sc; p[c][2] = t[i].p[c][2] * WORLD * sc;
+                    p[c][0] = t[i].p[c][0] * MU * sc; p[c][1] = -t[i].p[c][1] * MU * sc; p[c][2] = t[i].p[c][2] * MU * sc;
                     n[c][0] = t[i].n[c][0]; n[c][1] = -t[i].n[c][1]; n[c][2] = t[i].n[c][2];
                 }
                 const float a[3] = { p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2] };
@@ -1081,9 +1083,9 @@ int acr_ac2_stage_units(const uint8_t *data, size_t bytes, unsigned file_id, int
             ok = fclose(f) == 0;
         } else ok = 0;
         if (ok && sizes) {
-            const float hw = fmaxf(fmaxf(fabsf(lo[0]), fabsf(hi[0])), fmaxf(fabsf(lo[2]), fabsf(hi[2])));
+            const float hw = fmaxf(fmaxf(fabsf(lo[0]), fabsf(hi[0])), fmaxf(fabsf(lo[2]), fabsf(hi[2]))) / 4.0f;   /* world units */
             sizes[k][0] = (int)lroundf(hw > 30.0f ? hw : 30.0f);
-            sizes[k][1] = (int)lroundf(hi[1] - lo[1] > 30.0f ? hi[1] - lo[1] : 30.0f);
+            sizes[k][1] = (int)lroundf((hi[1] - lo[1]) / 4.0f > 30.0f ? (hi[1] - lo[1]) / 4.0f : 30.0f);
         }
         made += ok;
     }

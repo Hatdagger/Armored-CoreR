@@ -50,7 +50,8 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
  * before them. The last `count` models found are written, model k into
  * dirs[k] as a Gen 1 mission unit (acr_units_moa.h layout: skeleton.toml with
  * one node drawing piece0.obj, unit.mtl, texture-NN.png), assembled in their
- * rest pose, scaled by scale[k] and in Gen 1 world units: the game's x, -y,
+ * rest pose, scaled by scale[k] and in Gen 1 model units (4 a world unit, as
+ * the unit drawer takes them): the game's x, -y,
  * z (the game's unit drawer mirrors x: visual.obj's frame); models of fewer
  * than 4 meshes (props, markers) are skipped. Returns how many were written; sizes[k] gets the model's
  * half width and height (world units) for the unit's body box. */
