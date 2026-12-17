@@ -255,6 +255,11 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     - Keys and doors (2026-12-10): when `"key", k, 0, 0, 0` (key line k, from 1, picked up: spec flag `key<k-1>`);
       do `"open", area, ...` (door game areas, as in the map's gimmicks.txt: unlocked with the pieces that move with
       them, spec action `unlock` with `"pieces"`; they open when run into; line "Door unlocked.").
+  - When `"lesson", n, 0, 0, 0` (2026-12-17, 1-8): the training overlay reached lesson flag n (spec flag
+    `lesson<n>`, raised from outside by `acr_gen1_mspec_set_flag`). Only the training raises them.
+  - `training = true` (2026-12-17): the new-player training (T1, `c0-training.toml`): not listed in MISSION SELECT
+    (the hub's MISSION > TRAINING flies it), no report, pay or bill, and the lesson overlay runs over it
+    ([../TRAINING.md](../TRAINING.md)). Built-in files are found by their `c<number>` name: T1 is `c0`.
   - `key = [x, y, z]` (up to 4, game axes as `start_at`): drawn as the import's option part 00, spinning, until you
     fly within 700 of it on x/z (event `k<n>`: flag `key<n>`, line "Key picked up."). `lock = [area, ...]` (up to
     16): those doors and the pieces moving with them are locked at load (spec action `lock`); run into one and it

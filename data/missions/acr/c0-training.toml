@@ -1,0 +1,45 @@
+# T1 Training: the new-player training (docs/TRAINING.md, 2026-12-17).
+# Not listed in MISSIONS: MISSION > TRAINING on the hub flies it, and the
+# lesson overlay (src/platform/sdl3/tutorial.c) runs over it. No report, no
+# pay, no bill. The overlay raises "lesson1" when the lock-on lesson starts
+# (three still targets come in ahead of you) and "lesson2" for the live fire
+# (three light MTs that shoot back, softly); destroying the MTs ends it.
+# Meteor basin (map 4, as C34) with the disc's own units left out: wide and
+# flat round the start (start_at: x 0, z -9,000, facing +z).
+
+id        = "T1"
+name      = "Training"
+requester = "Raven's Nest"
+map       = 4
+reward    = 0
+training  = true
+intro     = "none"
+
+layout    = "MOA-04"
+remove    = [4, 5, 6, 7, 8, 9]
+start_at  = [0, 0, -9000, 0]
+
+# placements 50-52: still targets (Master of Arena map 1's small target), 2,000-2,400 ahead
+unit = ["1:4", -1100, 0, -6900, 2048, 400]
+unit = ["1:4", 200, 0, -6600, 2048, 400]
+unit = ["1:4", 1500, 0, -7000, 2048, 400]
+# placements 53-55: the live fire, light MTs (map 16) further out
+unit = ["16:2", -2600, 0, -1500, 2048, 900]
+unit = ["16:2", 0, 0, -800, 2048, 900]
+unit = ["16:2", 2600, 0, -1500, 2048, 900]
+later = [50, 51, 52, 53, 54, 55]
+enemy_damage = 25
+enemy_impact = 40
+
+trigger = ["lesson", 1, 0, 0, 0, "spawn", 50, 51, 52]
+trigger = ["lesson", 2, 0, 0, 0, "spawn", 53, 54, 55]
+trigger = ["lesson", 2, 0, 0, 0, "say", "Three MTs inbound from the north. Live rounds. Engage."]
+trigger = ["destroyed", 53, 54, 55, 0, "say", "All targets down. Training complete."]
+
+win       = "destroy targets"
+targets   = [53, 54, 55]
+
+pages = [
+  "Raven's Nest training range.\nLearn to move, boost, manage\nenergy, lock on and fight.",
+  "Follow the orders on screen.\nNothing here costs credits.\nLeave any time from pause.",
+]
