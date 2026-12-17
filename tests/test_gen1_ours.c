@@ -1,7 +1,8 @@
 /* Our own enemy AI (acr_gen1_battle.c "Our enemy AI", 2026-12-09): the unit
  * roster, the mission file's `unit` / `ai` keys, and the brain itself: a
  * walker closes in and shoots, a turret turns and fires, a flyer holds its
- * height, a prop stays a prop. */
+ * height, a prop stays a prop; the unit tactics (2026-12-17) fall back and
+ * call for help. */
 #include <stdio.h>
 #include <string.h>
 
@@ -98,6 +99,8 @@ int main(void) {
         EXPECT(!acr_gen1_custom_parse(bad, strlen(bad), &c, err, sizeof err));
         const char *bad_ai = "id = \"T4\"\nname = \"Test\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nai = \"smart\"\n";
         EXPECT(!acr_gen1_custom_parse(bad_ai, strlen(bad_ai), &c, err, sizeof err));
+        const char *classic = "id = \"T5\"\nname = \"Test\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nai = \"classic\"\n";
+        EXPECT(acr_gen1_custom_parse(classic, strlen(classic), &c, err, sizeof err) && c.classic_ai && !c.disc_ai);
     }
 
     static acr_gen1_battle b;
@@ -132,6 +135,39 @@ int main(void) {
     int pr = add(&b, 0, 1, 0, 3000);
     EXPECT(!acr_gen1_unit_set_ours(&b, pr));
     EXPECT(b.unit[pr].brain != ACR_GEN1_BRAIN_OURS);
+
+    /* Unit tactics (2026-12-17): only with a mission file's spec (ours_ai). */
+    static acr_gen1_mspec spec;
+    memset(&spec, 0, sizeof spec);
+    spec.ours_ai = 1;
+    for (int classic = 0; classic < 2; ++classic) {
+        /* hurt under 30%: it falls back (classic: holds its band) */
+        setup(&b);
+        spec.ours_classic = (uint8_t)classic;
+        b.mission.spec = &spec;
+        int fw = add(&b, 6, 2, 0, 3500);
+        EXPECT(acr_gen1_unit_set_ours(&b, fw));
+        for (int i = 0; i < 60; ++i) acr_gen1_battle_step(&b, none, idle);
+        const int32_t z0 = b.unit[fw].z / 64;
+        b.unit[fw].ap = b.unit[fw].ap_max / 5;
+        b.unit[fw].hit_by = 0;
+        for (int i = 0; i < 140; ++i) acr_gen1_battle_step(&b, none, idle);
+        if (!classic) EXPECT(b.tactics.flee == 1 && b.unit[fw].z / 64 > z0 + 600);
+        else EXPECT(b.tactics.flee == 0 && b.unit[fw].z / 64 < z0 + 600);
+
+        /* a unit hit calls its side's units near it onto its attacker */
+        setup(&b);
+        b.mission.spec = &spec;
+        int h1 = add(&b, 6, 2, 0, 4000), h2 = add(&b, 6, 2, 1500, 4000), h3 = add(&b, 6, 2, 0, 30000);
+        EXPECT(acr_gen1_unit_set_ours(&b, h1) && acr_gen1_unit_set_ours(&b, h2) && acr_gen1_unit_set_ours(&b, h3));
+        for (int i = 0; i < 40; ++i) acr_gen1_battle_step(&b, none, idle);
+        b.unit[h1].ap -= 200;
+        b.unit[h1].hit_by = 0;
+        for (int i = 0; i < 40; ++i) acr_gen1_battle_step(&b, none, idle);
+        if (!classic) EXPECT(b.tactics.help == 1 && b.unit[h2].o_focus == 1 && b.unit[h2].o_alert && !b.unit[h3].o_focus);
+        else EXPECT(b.tactics.help == 0 && !b.unit[h2].o_focus);
+    }
+    b.mission.spec = NULL;
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("ok\n");

@@ -123,7 +123,7 @@ static void save(void) {
         PUT("w = %d|%s|%d|%d|%d|%d|%d\n", r->league, r->pilot, r->sorties, r->wins, r->kills, r->downs, r->fav);
     }
     #undef PUT
-    if (!SDL_SaveFile(path, buf, n)) SDL_Log("wingmen: can't write %s: %s", path, SDL_GetError());
+    if (!acr_save_file(path, buf, n)) SDL_Log("wingmen: can't write %s: %s", path, SDL_GetError());
     SDL_free(buf);
 }
 

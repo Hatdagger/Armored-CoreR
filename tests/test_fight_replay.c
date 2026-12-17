@@ -36,6 +36,10 @@ static uint32_t hash(const acr_gen1_battle *b) {
 static void link_here(acr_gen1_battle *b) {
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) b->f[k].def = (const acr_gen1_ac_def *)(uintptr_t)(0x5000 + 64 * k);
     b->stage = (const acr_gen1_stage *)(uintptr_t)0x6000;
+    /* a mission's pointers: this PC's where the file says one was set */
+    b->mission.spec = b->mission.spec ? (const acr_gen1_mspec *)(uintptr_t)0x8000 : NULL;
+    for (int u = 0; u < ACR_GEN1_MAX_UNITS; ++u)
+        b->unit[u].motion = b->unit[u].motion ? (const acr_gen1_root_track *const *)(uintptr_t)(0xA000 + 64 * u) : NULL;
 }
 
 int main(void) {
@@ -134,6 +138,11 @@ int main(void) {
         for (int k = 0; k < 4; ++k) live.f[k].def = (const acr_gen1_ac_def *)(uintptr_t)(0x1000 + 64 * k);
         live.stage = (const acr_gen1_stage *)(uintptr_t)0x9000;
         live.moving = (acr_gen1_stage *)(uintptr_t)0x9000;
+        /* mission units (a mission's replay): one with its animations, one without until step 900 */
+        live.units = 6;
+        live.unit[2].motion = (const acr_gen1_root_track *const *)(uintptr_t)0x2222;
+        live.unit[2].ap = 900;
+        live.mission.spec = (const acr_gen1_mspec *)(uintptr_t)0x3333;
         memcpy(&mine, &live, sizeof mine);
         fr_sanitize(&mine);
         spost[0] = hash(&mine);
@@ -143,6 +152,7 @@ int main(void) {
             in[0].move = (int8_t)((s / 17) % 3 - 1);
             act[1].fire = (uint8_t)(s % 11 == 0);
             if (s == 700) { live.f[3].def = (const acr_gen1_ac_def *)(uintptr_t)0x7777; live.f[2].ap -= 500; }   /* a change between steps, a pointer too */
+            if (s == 900) { live.unit[5].motion = (const acr_gen1_root_track *const *)(uintptr_t)0x4444; live.unit[5].ap = 70; }
             fr_before_step(&live, in, act);
             fake_step(&live, in, act);
             fr_after_step(&live);
@@ -169,6 +179,12 @@ int main(void) {
             const acr_gen1_battle *b = fr_play_battle();
             if (b->f[0].def != (const acr_gen1_ac_def *)(uintptr_t)0x5000 || b->stage != (const acr_gen1_stage *)(uintptr_t)0x6000) {
                 printf("step %d: pointers not this PC's\n", s + 1); same = 0; break;
+            }
+            if (b->unit[2].motion != (const acr_gen1_root_track *const *)(uintptr_t)(0xA000 + 64 * 2) ||
+                b->mission.spec != (const acr_gen1_mspec *)(uintptr_t)0x8000 || b->unit[3].motion ||
+                (b->unit[5].motion != NULL) != (s >= 900) ||
+                (s >= 900 && b->unit[5].motion != (const acr_gen1_root_track *const *)(uintptr_t)(0xA000 + 64 * 5))) {
+                printf("step %d: a mission pointer isn't this PC's\n", s + 1); same = 0; break;
             }
             memcpy(&mine, b, sizeof mine);
             fr_sanitize(&mine);

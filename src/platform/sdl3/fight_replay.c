@@ -40,15 +40,22 @@ static int g_file;
 static acr_gen1_battle *g_tmpl;
 static fr_link_fn g_link;
 
+/* A mission's pointers become FR_PTR_SET (or stay NULL), so a file still
+ * says which ones were set and the watching PC puts its own back there
+ * (fr_link_fn); the fighters' figures and the stage are always put back. */
+#define FR_PTR_SET(p) ((p) ? (void *)(uintptr_t)1 : NULL)
 void fr_sanitize(acr_gen1_battle *b) {
     for (int f = 0; f < ACR_GEN1_MAX_FIGHTERS; ++f) b->f[f].def = NULL;
-    for (int u = 0; u < ACR_GEN1_MAX_UNITS; ++u) { b->unit[u].motion = NULL; b->unit[u].eac = NULL; }
+    for (int u = 0; u < ACR_GEN1_MAX_UNITS; ++u) {
+        b->unit[u].motion = FR_PTR_SET(b->unit[u].motion);
+        b->unit[u].eac = FR_PTR_SET(b->unit[u].eac);
+    }
     b->stage = NULL;
     b->moving = NULL;
-    b->eac = NULL;
-    b->eac_w = NULL;
-    b->mission.spec = NULL;
-    b->mission.sections = NULL;
+    b->eac = FR_PTR_SET(b->eac);
+    b->eac_w = FR_PTR_SET(b->eac_w);
+    b->mission.spec = FR_PTR_SET(b->mission.spec);
+    b->mission.sections = FR_PTR_SET(b->mission.sections);
 }
 
 /* The check every 30 steps: the battle without its pointers. */
@@ -261,6 +268,7 @@ static int step_one(void) {
     if (!used) return 0;
     P.off += used;
     if (flags & 1) {
+        if (g_file) fr_sanitize(P.b);   /* (a file's changes are between battles without pointers) */
         used = fr_rle_apply(c->d + P.off, c->n - P.off, (uint8_t *)P.b, sizeof *P.b);
         if (!used) return 0;
         P.off += used;
