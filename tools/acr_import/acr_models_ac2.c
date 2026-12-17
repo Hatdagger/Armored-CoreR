@@ -255,8 +255,8 @@ typedef struct ac2_src {
 #define AA_F10 4095
 #define AA_MAX 47
 typedef struct aa_part {
-    uint16_t f, f2;      /* its package; a back unit's right-side (set 2) package, else 0 */
-    uint16_t b, b2;      /* its model; a back unit's right-side model, else 0 */
+    uint16_t f, f2;      /* its package; a back unit's left-side (set 2) package, else 0 */
+    uint16_t b, b2;      /* its model; a back unit's left-side (second-set) model, else 0 */
     int16_t gen1;        /* its Gen 1 part (hand / back / blade game index), -1 none */
     int8_t legs;         /* legs: the motion set's legs group, else -1 */
     uint8_t blade;       /* a laser blade */
@@ -1250,7 +1250,7 @@ static int export_hand_weapons(ac2_src *a, const char *out_dir, acr_ac2_tri *tri
 #define GEN2_BACK_FIRST_F  3620
 #define GEN2_BACK_COUNT    32
 #define GEN2_BACK_INDEX0   80    /* past Master of Arena's 60 back parts */
-#define GEN2_BACK_R_F      3660  /* the right-side model's package: F 3660 + k for F 3620 + k */
+#define GEN2_BACK_L_F      3660  /* the left-side model's package: F 3660 + k for F 3620 + k (AC2 slot 11) */
 #define GEN2_BLADE_FIRST_F 3730
 #define GEN2_BLADE_COUNT   5
 #define GEN2_BLADE_INDEX0  10    /* past Master of Arena's 6 blades */
@@ -1487,7 +1487,7 @@ static const char *motion_name(int m, char *buf, size_t n) {
         [51] = "land_damaged", [52] = "hit_ground_q0", [53] = "hit_ground_q2", [54] = "hit_ground_q3",
         [55] = "hit_ground_q1", [56] = "kneel_backL", [57] = "kneel_backL_rise", [58] = "kneel_backR",
         [59] = "kneel_backR_rise", [63] = "overboost_fwd", [64] = "overboost_left", [65] = "overboost_right", [66] = "blade_ground_b",
-        [67] = "blade_air_b", [75] = "kneel_centre",
+        [67] = "blade_air_b", [69] = "air_turn_a", [70] = "air_turn_b", [75] = "kneel_centre",
     };
     static const int8_t boost[8] = { 17, 19, 20, 21, 22, 18, 23, 24 }, jump[8] = { 39, 40, 41, 42, 43, 44, 45, 46 };
     if (m >= 1 && m <= 16) snprintf(buf, n, "%02d_walk_%s_dir%d", m, (m & 1) ? "start" : "loop", (m - 1) / 2);
@@ -1524,8 +1524,8 @@ static int clip_keys(const uint8_t *b, size_t n, size_t o, int k, ac2_key *out, 
     return c;
 }
 
-/* [Gen2] 2026-12-10: a back unit's own motion bank (B model id + 40: left
- * B 641 + k, right B 721 + k) holds how AC2 deploys and stows it: u32
+/* [Gen2] 2026-12-10: a back unit's own motion bank (B model id + 40: right
+ * B 641 + k, left B 721 + k) holds how AC2 deploys and stows it: u32
  * count, then 16-byte rows from +0x10 (row 0 empty, row r = motion r - 1:
  * u32 number, u32 offset); motion 0 is the rest pose, the weapon row's
  * byte 0x12 the deploy clip and 0x13 the stow clip (0x1482E0 / 0x1481D0
@@ -1713,11 +1713,14 @@ static int g_motions(glb *g, ac2_src *a, int set, int lg, const part_nodes *pn, 
     return made;
 }
 
-/* [Gen2] The arena's eight stages (AC2DATA.BIN 150-157) as Gen 1 stage
+/* [Gen2] The arena's eight stages (AC2DATA.BIN 150-157) and the VS mode's
+ * fourteen (170-183, Phase B step B4) as Gen 1 stage
  * files in <out>/gen2/ac2/stages/<id> (acr_stages_ac2.h). A stage that
  * can't be read is left out; the parts are kept either way. */
 static void export_stages(ac2_src *a, const char *out_dir) {
-    for (unsigned id = ACR_AC2_ARENA_FIRST; id < ACR_AC2_ARENA_FIRST + ACR_AC2_ARENA_COUNT; ++id) {
+    for (unsigned k_ = 0; k_ < ACR_AC2_ARENA_COUNT + ACR_AC2_VS_COUNT; ++k_) {
+        /* [Gen2] B4: then the VS mode's fourteen (170-183) */
+        const unsigned id = k_ < ACR_AC2_ARENA_COUNT ? ACR_AC2_ARENA_FIRST + k_ : ACR_AC2_VS_FIRST + k_ - ACR_AC2_ARENA_COUNT;
         size_t n = 0;
         uint8_t *d = src_read(a, id, &n);
         if (!d) continue;
@@ -1802,12 +1805,13 @@ static uint32_t b_of(uint32_t f) {
  * the seven boosters. Nothing on the disc names a booster's model, so they
  * are matched in order, the first model (the plainest) to the starting
  * booster EBT-GE (a best guess, docs/research/gen2-models.md). */
-/* A back unit's right-side model (F 3660 + k's for F 3620 + k; Another Age's
- * own, or its left one if none was found). */
-static uint32_t back_r_b_of(uint32_t f) {
+/* A back unit's left-side model (F 3660 + k's for F 3620 + k; Another Age's
+ * second-set one, or its first if none was found). [Gen2] 2026-12-17: AC2
+ * loads the left unit from the second set (SLUS_200.14 0x1B1E64). */
+static uint32_t back_l_b_of(uint32_t f) {
     const aa_part *aa = aa_by_f(f);
     if (aa) return aa->b2 ? aa->b2 : aa->b;
-    return b_of(f - GEN2_BACK_FIRST_F + GEN2_BACK_R_F);
+    return b_of(f - GEN2_BACK_FIRST_F + GEN2_BACK_L_F);
 }
 
 static uint32_t booster_b_of(uint32_t f) {
@@ -1984,12 +1988,16 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         { b_of(d->legs), "legs", "legs" }, { b_of(d->core), "core", "core" }, { b_of(d->head), "head", "head" },
         { b_of(d->arms), "arms", "arms" }, { d->booster ? booster_b_of(d->booster) : 0u, "booster", "booster" },
         { d->weapon_r ? b_of(d->weapon_r) : 0u, "weapon-r", "weapon-r" },
-        /* optional (0 = none): the left-arm blade, the back units (right: its own model, F 3660 + k) */
+        /* optional (0 = none): the left-arm blade, the back units. [Gen2] 2026-12-17: AC2 loads
+         * the right unit (slot 10, "...rn") from set 1 (B 600 + k + 1) and the left (slot 11,
+         * "...ln") from set 2 (B 680 + k + 1): SLUS_200.14 0x1B1D78 / 0x1B1E64. Set 1 reaches
+         * to -x, set 2 to +x: both hang outboard of the core's mounts. (Until now the two
+         * were swapped and each unit sat inboard, toward the spine.) */
         /* the left arm: a laser blade, or a shield (drawn only: B 566 + k for F 3735 + k) */
         { d->weapon_l ? blade_b_of(d->weapon_l)
                       : d->more[2] >= 3735 && d->more[2] <= 3738 ? 566u + (d->more[2] - 3735u) : 0u, "weapon-l", "weapon-l" },
-        { d->back_l ? b_of(d->back_l) : 0, "back", "back-l" },
-        { d->back_r ? back_r_b_of(d->back_r) : 0, "back", "back-r" },
+        { d->back_l ? back_l_b_of(d->back_l) : 0, "back", "back-l" },
+        { d->back_r ? b_of(d->back_r) : 0, "back", "back-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
     enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8 };
@@ -2370,7 +2378,7 @@ static int export_ravens(ac2_src *a, const char *out_dir, acr_ac2_tri *tri, ac2_
 
 /* [Gen2] B2, the Gen 2 garage and shop (2026-12-14): every shop part of
  * the F block (3400-3765; the back units' second set 3660-3691 is the
- * first's right-side copy and is left out) with its record, as
+ * first's left-side copy and is left out) with its record, as
  * gen2/ac2/shop.toml (src/gen2/acr_gen2_garage.h reads it). Per part:
  * f, cat, name, type, price, maker, the record's u16 words from +114 and,
  * for a weapon, its file 10 row [attack w13, ammo w2, ammo price or
@@ -2781,7 +2789,7 @@ typedef struct aa_pkg {
     char name[20], type[20], cat[12];
     uint32_t idx;
     uint16_t ac2_f;      /* the same part in AC2's shop, 0 = Another Age's own */
-    int set2;            /* the second back-unit set (right-side packages) */
+    int set2;            /* the second back-unit set (left-side packages) */
     int model;           /* its model in the B stream (aa_mdl), -1 none */
     uint64_t tex[8];     /* its texture slots (TEX0s), sorted */
     int ntex;
@@ -2973,7 +2981,7 @@ static int aa_import(aa_stream *fs, aa_stream *bs, const uint8_t *f10_raw, size_
     }
     for (int i = 0; i < np; ++i) {
         for (int k = 0; k < shop.n; ++k) if (!strcmp(shop.p[k].name, pk[i].name)) pk[i].ac2_f = shop.p[k].f;
-        if (!strcmp(pk[i].cat, "back"))   /* the second time a unit's name comes: its right-side set */
+        if (!strcmp(pk[i].cat, "back"))   /* the second time a unit's name comes: its left-side set */
             for (int k = 0; k < i; ++k) if (!strcmp(pk[k].name, pk[i].name) && !pk[k].set2) pk[i].set2 = 1;
     }
 
@@ -3034,7 +3042,7 @@ static int aa_import(aa_stream *fs, aa_stream *bs, const uint8_t *f10_raw, size_
             fprintf(stderr, "\n");
         }
     }
-    /* a right-side package's group (it has its own slots) */
+    /* a left-side package's group (it has its own slots) */
     for (int i = 0; ok && i < np; ++i) {
         aa_pkg *p = &pk[i];
         if (!p->set2 || p->ac2_f || p->model >= 0) continue;
@@ -3083,7 +3091,7 @@ static int aa_import(aa_stream *fs, aa_stream *bs, const uint8_t *f10_raw, size_
     }
     if (ok) {
         fprintf(map, "# [Gen2] Another Age's new parts in this folder (acr-import, Gen 2 project):\n"
-                     "# package, right-side package, model, right-side model, Gen 1 part, legs group, blade\n");
+                     "# package, left-side package, model, left-side model, Gen 1 part, legs group, blade\n");
         fprintf(shop_f, "# Armored Core 2: Another Age's new parts, read from your disc by acr-import (Gen 2 project).\n"
                         "# Their own records and weapon rows; packages under gen2/ac2/src/G (aa-parts.txt).\n"
                         "# The Gen 2 garage lists them after AC2's own (src/gen2/acr_gen2_garage.c).\n");
@@ -3129,7 +3137,7 @@ static int aa_import(aa_stream *fs, aa_stream *bs, const uint8_t *f10_raw, size_
                         (unsigned)le16(f10 + wo + 6), (unsigned)le16(f10 + wo + 16));
         }
         free(d);
-        if (ok && right) {   /* the right-side package (its textures for the right model) */
+        if (ok && right) {   /* the left-side package (its textures for the left model) */
             a.f2 = (uint16_t)(AA_F0 + nf++);
             d = aa_read_alloc(fs, right->off, right->bytes);
             ok = d && aa_write_file(src, a.f2, d, right->bytes);

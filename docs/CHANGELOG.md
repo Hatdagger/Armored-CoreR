@@ -2,22 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-17: [Gen2] AC2 story missions, part 1: the list, briefings and mission maps
+## 2026-12-17: [Gen2] AC2 back units on their own sides, and AC2's own motion choice and blends
 
-**Why.** Gen 2 project, owner approved 2026-12-17: start Armored Core 2's story mode (the map loader, the enemy
-data, the mission scripts, the briefings), then make the first missions playable.
+**Why.** Gen 2 project (behind `ACR_GEN2`). Two checks the owner approved 2026-12-17: whether arena Ravens'
+right back unit was drawn on the wrong side, and whether the player AC's AC2 animations (blends, which motion a
+state plays, the idle loop) match the disc. The owner had said the animations felt wrong.
 
-**Now.** acr-import reads AC2's mission list (37 missions), every briefing, the 43 mission maps (as stages), each
-map's radio lines and its unit placements with the enemies' AP and weapons (docs/research/gen2-missions.md, with
-the mission script language decoded there). Gen 2 builds: MISSION > AC2 MISSIONS lists the missions, shows AC2's
-own briefing page by page, and on its last page flies the mission's map as GEN 2 TEST does (your Gen 2 pilot,
-GEN 2 TEST's opponent standing where the first enemy stands). Needs RE-IMPORT DISC for AC2. Enemies, radio and the
-missions' goals come next. Gen 1 builds are unchanged (the row and the screen are behind ACR_GEN2; the importer's
-new files are only read by Gen 2 builds).
+**Now.**
+- Back units: AC2 loads the right unit (record slot 10, "...rn" codes) from back set 1 (B 600 + k + 1) and the left
+  (slot 11, "...ln") from set 2 (B 680 + k + 1), SLUS_200.14 0x1B1D78 / 0x1B1E64, on the core's mount markers 2 (-x)
+  and 0 (+x) (0x13E3D8, 0x13A200). acr-import had them the other way round, so each unit sat inboard toward the
+  spine with the other side's model. Now each hangs outboard of its mount. Applies to every Gen 2 AC (test AC,
+  opponents, arena Ravens, the Gen 2 garage AC; the garage AC is built again once). Needs RE-IMPORT DISC.
+- The drawn model follows AC2's state frame handlers (`gen2_ac.c` `gen2_ac_follow`): the turn pose was mirrored
+  (AC2 plays 33 while turn left is held, 34 otherwise); the air state picks the jump's rise (36), the fall (37), a
+  directional air motion (39-46) or an air turn (69 / 70) as 0x13C0D0 does (`acr_gen2_ac` now keeps this frame's
+  held direction, turn and booster, and the rise flag, unit +0xD00); four-legged, caterpillar and hover ACs glide
+  in their loop motions (180-frame blend) instead of playing two-legged walk starts.
+- Blend lengths from the disc: the per-legs-group table at 0x3C8C48 (debug names walk_core ... airdamage):
+  ground boost 90-300 frames by legs, its slide 74-150, landing 15, hard landing 11, jump rise 40, air 180, walk
+  start 8 then 15, idle loop 30 (was 120). Walk and landing give the core's twist, the pelvis and the centre their
+  own lengths, as AC2 writes them into those nodes. A new walk direction keeps the loop's phase.
+- Overboost motions loop, as AC2 plays them.
 
-**Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
-AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
-
+**Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
+right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
+`blend_of_state` in `gen2_ac.c` from before this change.
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
@@ -78,6 +88,22 @@ For the build queue alone, delete the `concurrency:` block. For the relay alone,
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Version 2 files then show as OLD in
 DATA > REPLAYS and aren't played; version 1 files are unaffected. Saves don't change.
+
+## 2026-12-17: [Gen2] AC2 story missions, part 1: the list, briefings and mission maps
+
+**Why.** Gen 2 project, owner approved 2026-12-17: start Armored Core 2's story mode (the map loader, the enemy
+data, the mission scripts, the briefings), then make the first missions playable.
+
+**Now.** acr-import reads AC2's mission list (37 missions), every briefing, the 43 mission maps (as stages), each
+map's radio lines and its unit placements with the enemies' AP and weapons (docs/research/gen2-missions.md, with
+the mission script language decoded there). Gen 2 builds: MISSION > AC2 MISSIONS lists the missions, shows AC2's
+own briefing page by page, and on its last page flies the mission's map as GEN 2 TEST does (your Gen 2 pilot,
+GEN 2 TEST's opponent standing where the first enemy stands). Needs RE-IMPORT DISC for AC2. Enemies, radio and the
+missions' goals come next. Gen 1 builds are unchanged (the row and the screen are behind ACR_GEN2; the importer's
+new files are only read by Gen 2 builds).
+
+**Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
+AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
 
 ## 2026-12-17: Title screen showed PILOT CAREER (two screens with one number)
 
@@ -918,6 +944,26 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
+
+**Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on
+AC2's VS stages; Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged):
+- Each split screen player has their own GEN 2 GARAGE (allowed from either of the two hubs; not online). Player 2's
+  save is `gen2-garage-p2.toml`, their built AC `gen2/garage-ac-p2/` (`gen2_garage_use_player`, from `p2_swap`).
+- GEN 2 GARAGE > AC DATA > **VERSUS AC: GEN 2 / GEN 1** (save key `versus_gen1`). With GEN 2, a split screen VERSUS
+  puts that player in their Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD in their pane, R3 OVER
+  BOOST, AC2's VS rates (x3.6 damage, x2.6 heat).
+- main.c: the B1 pilot state is one per fighter (`g_g2p[2]`, `gen2_pilot_*(who)`, `gen2_pilot_off`);
+  `g_r3_overboost` is a bit per player; `GEN2_ON()` is off in a split screen versus. `gen2_ac_load_dir` keeps four
+  ACs (one per folder) instead of one, so both players' Gen 2 ACs are drawn.
+- acr-import exports AC2DATA.BIN 170-183 (AC2's VS mode stages) beside the arenas; the VERSUS stage list (local and
+  online) adds them as stage ids 1170-1183 (`stage_list.c`, `STAGE_LIST_VERSUS_N` 39 in Gen 2 builds,
+  `NET_MENU_STAGES` follows it; stage previews keep 40).
+
+**Way back.** Revert this change: `g_g2p` back to one struct, the garage's player switch and VERSUS AC row, the
+importer's VS stage range and the stage list's Gen 2 rows.
 
 ## 2026-12-17: Garage and shop quality-of-life pass
 
