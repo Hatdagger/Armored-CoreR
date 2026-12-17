@@ -4,6 +4,7 @@
 #include "partner_gate.h"
 #include "emblem.h"
 #include "ui_style.h"
+#include "ui_motion.h"
 #include "stage_preview.h"
 #include "stage_list.h"
 #include "acr_gen1_rank.h"
@@ -2687,30 +2688,64 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
     txt(lx + 96, 54, comm ? "AI PILOT" : "PILOT", TXT_S, DIM);   /* (every Community Arena entry is flown by AI) */
     if (comm) txt(lx + 248, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
     txt_right(lx + lw - 8, 54, "CHALLENGE", TXT_S, DIM);
+    /* Screen motion (ui_motion.h): the rows arrive one after another; when your
+     * place has changed since the list was last up, your row travels from the
+     * old place to the new one, its number runs to the new rank and an arrow
+     * says how far (about 2.5 s). */
+    static ui_motion s_mo;
+    static int s_seen[16], s_chg_arena = -1, s_chg_by;
+    static uint64_t s_chg_at;
+    const uint64_t now = SDL_GetTicks();
+    const int mo = ui_motion_ms(&s_mo, A.v.arena * 8 + A.v.page), live = ui_motion_on();
+    if (me > 0 && A.v.arena >= 0 && A.v.arena < 16) {
+        if (s_seen[A.v.arena] && s_seen[A.v.arena] != me) { s_chg_arena = A.v.arena; s_chg_by = s_seen[A.v.arena] - me; s_chg_at = now; }
+        s_seen[A.v.arena] = me;
+    }
+    const int chg_ms = live && s_chg_arena == A.v.arena && now - s_chg_at < 2600 ? (int)(now - s_chg_at) : -1;
     for (int i = 0; i < LADDER_ROWS && A.v.ltop + i < count; ++i) {
         const int rank = rows[A.v.ltop + i];
-        const float y = top + rowh * (float)i, ty = y + (rowh - 6 - TXT_L) * 0.5f;
+        const float in = ui_motion_row(mo, i);
+        if (in <= 0.0f) continue;
+        const float cf = rank == me && chg_ms >= 0 ? ui_motion_ease((float)(chg_ms - 250) / 900.0f) : 1.0f;
+        const float travel = (float)SDL_clamp(rank == me && chg_ms >= 0 ? s_chg_by : 0, -2, 2) * rowh * (1.0f - cf);
+        const float y = top + rowh * (float)i + travel, ty = y + (rowh - 6 - TXT_L) * 0.5f;
+        const float rx = lx + (1.0f - in) * 48.0f;
         const int sel = A.v.ltop + i == A.v.lcur;
-        panel(lx, y, lw, rowh - 6);
-        if (sel) ui_select(lx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
+        panel(rx, y, lw, rowh - 6);
+        if (sel) ui_select(rx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
+        if (rank == me && live) ui_motion_corners(rx + 1, y + 1, lw - 2, rowh - 8, now, 0x8c, 0xe0, 0x9a);   /* your row */
         char line[64];
         if (!unranked) {
-            SDL_snprintf(line, sizeof line, "%d", rank);
-            txt_right(lx + 72, ty, line, TXT_L, WHITE);
+            SDL_snprintf(line, sizeof line, "%d", rank == me && chg_ms >= 0 ? rank + (int)((float)s_chg_by * (1.0f - cf)) : rank);
+            txt_right(rx + 72, ty, line, TXT_L, WHITE);
         } else if (comm) {   /* the community rankings' place (docs/RANKINGS.md); NEW until ranked */
             const int cr = rank >= 1 && rank <= A.comm.count ? A.comm.e[rank - 1].rank : 0;
-            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(lx + 72, ty, line, TXT_L, WHITE); }
-            else txt_right(lx + 72, ty, "NEW", TXT_S, DIM);
+            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(rx + 72, ty, line, TXT_L, WHITE); }
+            else if (!live || (now / 450) % 4 != 3) txt_right(rx + 72, ty, "NEW", TXT_S, DIM);
         }
         char name[64];
         rank_pilot(rank, name, sizeof name);
         SDL_snprintf(line, sizeof line, "%.16s", name);
         const int can = rank != me && fightable(rank) && why_at(rank) == ACR_GEN1_ARENA_OK;
-        if (rank == me) txt(lx + 96, ty, line, TXT_L, GOOD);
-        else if (can) txt(lx + 96, ty, line, TXT_L, HILITE);
-        else txt(lx + 96, ty, line, TXT_L, WHITE);
-        if (is_comm(A.v.arena) && comm_beaten(rank)) txt_right(lx + lw - 16, ty, "WON", TXT_L, GOOD);   /* beaten: a rematch now */
-        else if (can) txt_right(lx + lw - 16, ty, "CLG", TXT_L, HILITE);
+        if (rank == me) txt(rx + 96, ty, line, TXT_L, GOOD);
+        else if (can) txt(rx + 96, ty, line, TXT_L, HILITE);
+        else txt(rx + 96, ty, line, TXT_L, WHITE);
+        if (rank == me && chg_ms >= 0 && (chg_ms > 600 || (chg_ms / 100) % 2 == 0)) {   /* how far you moved */
+            const int up = s_chg_by > 0;
+            const float ax = rx + lw - 112, ay = ty + 4 + (up ? -1.0f : 1.0f) * 3.0f * SDL_sinf((float)chg_ms * 0.012f);
+            for (int k = 0; k < 8; ++k)   /* a small arrow head, up or down */
+                acr_hud_rect(ax + 8 - (float)k, up ? ay + (float)k : ay + 15 - (float)k, 2.0f * (float)k + 2, 1,
+                             up ? 0x8c : 0xff, up ? 0xe0 : 0x5a, up ? 0x9a : 0x4e, 255, 1);
+            acr_hud_rect(ax + 5, up ? ay + 8 : ay, 8, 8, up ? 0x8c : 0xff, up ? 0xe0 : 0x5a, up ? 0x9a : 0x4e, 255, 1);
+            SDL_snprintf(line, sizeof line, "%d", up ? s_chg_by : -s_chg_by);
+            if (up) txt(ax + 24, ty + 4, line, TXT_S, GOOD); else txt(ax + 24, ty + 4, line, TXT_S, BAD);
+        }
+        if (is_comm(A.v.arena) && comm_beaten(rank)) txt_right(rx + lw - 16, ty, "WON", TXT_L, GOOD);   /* beaten: a rematch now */
+        else if (can) txt_right(rx + lw - 16, ty, "CLG", TXT_L, HILITE);
+        if (can && sel && live) {   /* the open challenge: a mark runs along the row's foot */
+            const float u = (float)(now % 1400u) / 1400.0f;
+            acr_hud_rect(rx + 6 + (lw - 52) * u, y + rowh - 11, 40, 1, 0xff, 0xec, 0xc8, (uint8_t)(220.0f * (1.0f - u)), 1);
+        }
     }
     if (count > LADDER_ROWS) {   /* scroll marks */
         if (A.v.ltop > 0) txt(lx + lw + 4, top + 12, "^", TXT_S, HILITE);
@@ -3017,7 +3052,7 @@ static void draw_result(float hud_w) {
     static Uint64 rf_t0, rf_last;
     if (rf_off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); rf_off = e && *e && *e != '0'; }
     const Uint64 rf_now = SDL_GetTicks();
-    if (rf_now - rf_last > 250) rf_t0 = rf_now;   /* not drawn for a moment: it has just opened */
+    if (rf_now - rf_last > 250 || ui_transition_input_blocked(rf_now)) rf_t0 = rf_now;   /* just opened, or still under the RETURNING card */
     rf_last = rf_now;
     const int rt = rf_off ? 1000000 : (int)SDL_min(rf_now - rf_t0, (Uint64)1000000);
     const float rup = SDL_clamp((float)(rt - 350) / 700.0f, 0.0f, 1.0f), rcount = 1.0f - (1.0f - rup) * (1.0f - rup);   /* numbers count up */

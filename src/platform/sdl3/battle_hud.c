@@ -600,13 +600,16 @@ void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8
     else acr_hud_text(g_ox[1] + (160.0f - 4.0f * (float)SDL_strlen(k_text[word])) * g_s, (y + 27) * g_s, k_text[word], r, g, b);
 }
 
+static uint8_t g_banner_shade = 150;
+void battle_hud_end_banner_shade(int alpha) { g_banner_shade = (uint8_t)SDL_clamp(alpha, 0, 255); }
+
 void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b) {
     static int off = -1;
     if (off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); off = e && *e && *e != '0'; }
     if (off || t_ms < 0) return;
     const float open = SDL_min(1.0f, (float)t_ms / 220.0f), bh = h * (1.0f - (1.0f - open) * (1.0f - open));
     const float top = y + (h - bh) * 0.5f;
-    acr_hud_rect(0, top, hud_w, bh, 0, 0, 0, 150, 1);
+    acr_hud_rect(0, top, hud_w, bh, 0, 0, 0, g_banner_shade, 1);
     /* the lines: top from the left, bottom from the right */
     const float run = SDL_clamp((float)(t_ms - 100) / 350.0f, 0.0f, 1.0f), rw = hud_w * (1.0f - (1.0f - run) * (1.0f - run));
     if (rw > 0) {

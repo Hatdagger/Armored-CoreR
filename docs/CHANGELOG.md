@@ -15,6 +15,67 @@ the build if these numbers collide again. Nothing is saved under these numbers, 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
 unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
 
+## 2026-12-17: Big-match arena 183 Frost Crown, cover on Crossfire Quay's apron
+
+**Why.** Follow-up to the big-match arenas the same day: the Quay's starts were a long walk from any cover, and
+a third arena of another style (hills as high ground) from another disc set.
+
+**Now.** `data/maps/acr/k183-frost-crown.toml` (PP 63's hill five times on open snow, ring starts 25,500); the
+Quay's recipe is v2 (eight pairs of small sheds on the apron; players' copies rebuild on the next start).
+`stage_list_versus` 24 -> 25, `NET_MENU_STAGES` 25, `stage_list_own_arena` 181-183. Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Quay: delete the `# cover on the apron` lines and raise `version` to 3. Frost Crown: take 183 out of
+`stage_list_versus` (count back to 24) and delete its recipe. Or revert the merge commit (`git revert -m 1 <merge>`).
+## 2026-12-17: Victory camera (a won fight swings round to the front of your AC)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The victory moment's share.
+
+**Now.** In `src/platform/sdl3/main.c`, after the fight's cameras are worked out: when a round is over and this
+view's side won (Arena, versus, Rogue Arena; the winner's own view, AC still standing), the camera swings about
+150 degrees round the AC over 2.6 s to look at it from the front, backs off a little and comes down a little,
+kept out of walls and floors like the replay cameras. The picture only: the fight, replays and online play don't
+see it. Not in missions (they fade out), replays or photo mode.
+Checked headless only with the swing forced on during a test fight (the real trigger, a won round, was not
+reached headless): watch one real Arena win and one split-screen versus win.
+
+**Way back.** `ACR_NO_FLAIR=1` keeps the camera behind the AC, as before. Or revert the merge commit
+## 2026-12-17: Screen motion (messages being received, news ticker, career, challenges, arena lists)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+The information screens' share (the mail lists already had theirs, "Mail motion" below).
+
+**Now.** A shared helper, `src/platform/sdl3/ui_motion.{h,c}` (clock per screen, typed text, sweep, picture scan,
+signal bars, corner marks, count-up), used by:
+- **MAIL** (`mail.c`): an opened thread or mail is "received": the heading is spelled out with a RECEIVING / LINK mark
+  and signal bars at the top right, the page arrives line after line (900 letters a second, a full page in about a
+  second), build and sponsor pictures scan in, NEW blinks. Rows with unread mail show small signal bars.
+- **RAVEN NEWS ticker** (`raven_news.c`): every 5 to 9 seconds the feed glitches for 150 ms (a small jump, a ghost,
+  two streaks of static); an item's tag is lit as it enters; the label's edge flashes as an item reaches it; a glint
+  runs along the band's lower edge.
+- **PILOT CAREER** (`career.c`): the title is spelled out and underlined, the record's numbers count up row by row,
+  the sortie log and titles print line by line, title progress bars fill.
+- **CHALLENGES** (`challenges.c`): the two cards open one after the other, the bonus counts up, a ticking mark and a
+  draining bar by the clock, corner marks on the chosen card, the leaderboard comes in place by place.
+- **Arena ranking lists** (`arena.c` `draw_ladder`): rows slide in one after another, corner marks on your own row, a
+  mark runs under the chosen open challenge. When your rank has changed since the list was last up (same session),
+  your row travels from the old place, the number runs to the new rank and an arrow shows how far (2.6 s).
+- Drawn only: nothing saved, no key, layout or timing change. Every effect ends in about a second and leaves the
+  screen as before.
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: Big-match arenas (maps 181 Atoll Twelve, 182 Crossfire Quay)
+
+**Why.** Owner, 2026-12-17: "new and interesting arenas with increased player counts in mind".
+
+**Now.** Two arenas of our own, built at import time from AC1 map tiles (recipes `data/maps/acr/k181-*.toml`,
+`k182-*.toml`), sized for 8 to 16 ACs, their starts a ring clear of cover for teams and free-for-all. They are in
+the versus stage pickers (`stage_list_versus` 22 -> 24, `NET_MENU_STAGES` 24), not in the ranked Arena list. A fight
+on them starts no mission (`stage_list_own_arena`). Online: both players need this version (the stage list grew).
+Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Remove 181, 182 from `stage_list_versus` (counts back to 22), or revert the merge commit
+(`git revert -m 1 <merge>`). Built `stages/181`, `stages/182` folders stay in imports, unused.
 ## 2026-12-17: Warning lights on tall structures (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the map ambience slice.
@@ -105,6 +166,26 @@ second; input is never held.
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
 only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
 `ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
+## 2026-12-17: End camera (the last kill in slow motion, then a victory or defeat shot)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The camera's share of the end-of-fight moment.
+
+**Now.** `src/platform/sdl3/end_cam.{h,c}` (the shots) and three hooks in `main.c` (`g_endcam_t0`, `g_endcam_ko`):
+- Arena / versus / Rogue Arena / AC TEST, once the round is decided. The winner's view: if an AC went down, the camera
+  cuts to it from the winner's side and swings round it for 1.9 s (`ECAM_KILL_MS`) while the fight runs at 3/10 speed
+  for the first 1.5 s (`ECAM_SLOW_MS`); then the winner from the front and low, turning slowly and pushing in. The
+  loser's view (and a draw): the camera lifts up and away from its own AC. Split screen: each view its own.
+- Missions: the same victory / defeat shot as the fade to black starts (no kill shot: the ending is short).
+- The band behind WIN / LOSE clears (150 to 45 alpha, `battle_hud_end_banner_shade`) so the ACs show through.
+- Only the picture, so online fights get the shots too; the slow motion is left out online, in big matches, the
+  rankings' runs and the title's films (fewer steps of the same fight, nothing else). Replays and photo mode keep
+  their own cameras. The camera is kept out of walls and floors as the title's films are.
+- Testing aid: `ACR_AP_PCT2=1` starts the opponent at 1% AP (with `--test --ai-vs-ai`: a quick knock-out).
+- Not seen yet: online, split screen, the 13 stages one by one (checked headless at 640x480 on the first arena:
+  kill + victory, defeat, a mission's ending).
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_ENDCAM=1`: the fight camera and full-speed ending as before.
+Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
@@ -182,6 +263,20 @@ NETWORK screen's message no longer vanishes at once after a fight (the time away
 
 **Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
 `arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
+## 2026-12-17: Spectating in big online matches (knocked-out players watch the rest)
+
+**Why.** Owner's autonomous night, 2026-12-17: knocked-out players in big online matches should be able to watch the
+fight with the replay cameras, cycling between pilots, with the match kept in step.
+
+**Now.** See docs/SPECTATING.md. In a big match, 2.5 s after your AC goes down (round still on), the view becomes
+`SPECTATING <PILOT> AP <n> <CAMERA>`: d-pad left / right (Z / C) the pilot (only ACs still up, a teammate first),
+X the camera (CHASE / ORBIT / TV / FREE), Back (H) hides the words. It closes when the round ends. Camera only:
+`fight_cam.{h,c}` (`fcam_spectate_*`, `C.spec`) and one block in `main.c`; nothing in the battle, `acr_hostrun` or
+`net_party` changed. Not done: watch-only lobby seats (needs a new `net_party` version), the 2-player hub link.
+
+**Way back.** `ACR_NO_SPECTATE=1` gives the old view from your wreck. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
