@@ -42,6 +42,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_missions.c
     src/gen1/acr_gen1_faction.c
     src/gen1/acr_gen1_moa_flow.c
+    src/gen1/acr_gen1_story.c
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
     src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c src/gen1/acr_gen1_pilot.c
@@ -339,6 +340,9 @@ add_test(NAME gen1_missions COMMAND test_gen1_missions)
 add_executable(test_gen1_moa_flow tests/test_gen1_moa_flow.c)
 target_link_libraries(test_gen1_moa_flow PRIVATE acr_gen1)
 add_test(NAME gen1_moa_flow COMMAND test_gen1_moa_flow)
+add_executable(test_gen1_story tests/test_gen1_story.c)
+target_link_libraries(test_gen1_story PRIVATE acr_gen1)
+add_test(NAME gen1_story COMMAND test_gen1_story)
 add_executable(test_gen1_gimmick tests/test_gen1_gimmick.c)
 target_link_libraries(test_gen1_gimmick PRIVATE acr_gen1)
 add_test(NAME gen1_gimmick COMMAND test_gen1_gimmick)

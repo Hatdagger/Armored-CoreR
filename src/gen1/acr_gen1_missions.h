@@ -43,6 +43,7 @@
 
 #include "acr_gen1_garage.h"
 #include "acr_gen1_moa_flow.h"
+#include "acr_gen1_story.h"
 
 struct acr_gen1_fighter;
 
@@ -221,6 +222,7 @@ typedef struct acr_gen1_mission_record {
     char     id[ACR_GEN1_MISSION_RECORD_MAX][ACR_GEN1_MISSION_ID];
     uint8_t  flags[ACR_GEN1_MISSION_RECORD_MAX];   /* ACR_GEN1_MISSION_*_BIT */
     acr_gen1_moa_story moa;                         /* Master of Arena's chapter, points, mail, end */
+    acr_gen1_story_progress story;                  /* the Calder City story (acr_gen1_story.h) */
     uint8_t  before_story;                          /* read from a save with no story in it (not saved): acr_gen1_moa_adopt */
     uint8_t  grade[ACR_GEN1_MISSION_RECORD_MAX];    /* best grade (ACR_GEN1_GRADE_*; 0 none yet), save key `grades` */
     uint8_t  found[ACR_GEN1_MISSION_RECORD_MAX];    /* hidden bonus objectives ever met: bit k = hidden[k] */

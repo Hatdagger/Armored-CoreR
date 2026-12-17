@@ -35,12 +35,13 @@ enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_STAND,   /* a mission's online standings (clear rate, fastest clears) */
        MS_HUB,     /* MY MISSIONS > X: the MISSION HUB, published missions to browse and get (2026-12-17) */
        MS_RATE,    /* ... rating (or reporting) one */
-       MS_GRADE }; /* the mission grade, before the report (docs/missions/GRADES.md) */
+       MS_GRADE,   /* the mission grade, before the report (docs/missions/GRADES.md) */
+       MS_STORY_END };   /* the Calder City story's ending (missions_story.inc) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
-enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
+enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_STORY, MF_COUNT };   /* MF_STORY: the Calder City story (missions_story.inc), last so older key scripts keep their rows */
 static const char *const k_folder_name[MF_COUNT] = {
-    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]", "MY MISSIONS",
+    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]", "MY MISSIONS", "CALDER CITY STORY",
 };
 
 #define LIST_ROWS 14
@@ -98,11 +99,19 @@ static struct missions_state {
     acr_gen1_hidden gr_hid[3];
     int gr_hids, gr_new_best, gr_ms, gr_secs, gr_enemies, gr_downed, gr_ap;
     unsigned gr_found_before;
+    int fly_story;                          /* the sortie is story chapter fly_story - 1 (0: not from the story folder) */
+    int story_end_due, story_page, story_ms;   /* the story's ending: due after the report; its page and time */
 } g_ms[2], *g_mp = &g_ms[0];
 /* Split screen's two hubs (multiplayer step 5): each player has their own
  * copy of this screen (cursor, open briefing, pictures, rolled variants);
  * M is the copy in use. The records are swapped by missions_swap_record. */
 #define M (*g_mp)
+
+/* The Calder City story (missions_story.inc, included further down). */
+static int story_reached(void);
+static void story_open_folder(void);
+static void story_after_fight(int success);
+static void story_mail_register(void);
 
 /* MY MISSIONS' share code (code_open .. code_poll, below). */
 static const char k_code_chars[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   /* the relay's (no 0/O, 1/I) */
@@ -190,6 +199,7 @@ static int progress_rows(int f, int *rows, int n) {
     return acr_gen1_missions_progress(&M.list, &g_record, rows, n, ACR_GEN1_MISSIONS_OPEN_PER_CLIENT);
 }
 static int folder_count(int f) {
+    if (f == MF_STORY) return story_reached();
     int rows[ACR_GEN1_MISSIONS_MAX], n = 0;
     for (int i = 0; i < M.list.count; ++i) if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) rows[n++] = i;
     return progress_rows(f, rows, n);
@@ -204,6 +214,7 @@ static void client_filter(void) {
 }
 static void open_folder(int f) {
     M.folder = f;
+    if (f == MF_STORY) { story_open_folder(); return; }
     M.nvis = 0;
     for (int i = 0; i < M.list.count; ++i)
         if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) M.vis[M.nvis++] = i;
@@ -574,6 +585,7 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
     for (int k = 0; k < ACR_GEN1_MOA_MAILS; ++k) clean_markup(M.moa_mail[k].body);
     SDL_Log("missions: %d Master of Arena mails", mails);
     mail_set_game(MAIL_FOLDER_MOA, &k_moa_mail_source);
+    story_mail_register();
 }
 
 /* Each mission with variants gets one rolled when the screen opens, kept
@@ -688,6 +700,7 @@ static int prepare_sortie(void) {
     }
     if (m->custom && m->squad) M.foe_options = m->squad_options;
     M.fight_row = M.cur;
+    M.fly_story = M.folder == MF_STORY && M.nvis ? M.pos + 1 : 0;
     M.fly_offered = story_offers(m);
     M.chained = 0;
     return 1;
@@ -975,6 +988,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         acr_gen1_mission_best(&g_record, m->id, &M.gr_found_before);
         M.gr_new_best = acr_gen1_mission_grade_book(&g_record, m->id, success ? M.gr.grade : 0, M.gr.met);
     }
+    story_after_fight(success);   /* the Calder City story moves on (missions_story.inc) */
     M.rolled[M.fight_row] = 0;          /* flown: the next offer rolls again */
     roll_variants();
     const int back_to = M.chained ? M.chain_row : M.fight_row;
@@ -1301,6 +1315,7 @@ static void rate_input(garage_action a) {
     default: break;
     }
 }
+#include "missions_story.inc"
 
 static missions_command input(garage_action a) {
     acr_gen1_mission_info *m = &M.list.m[M.cur];
@@ -1326,6 +1341,7 @@ static missions_command input(garage_action a) {
         }
         return MC_NONE;
     case MS_LIST:
+        if (M.folder == MF_STORY) return story_list_input(a);
         if (a == GA_UP || a == GA_DOWN) {
             M.pos = step(M.pos, M.nvis, a);
             M.cur = M.nvis ? M.vis[M.pos] : 0;
@@ -1392,6 +1408,7 @@ static missions_command input(garage_action a) {
         return MC_NONE;
     case MS_HUB: hub_input(a); return MC_NONE;
     case MS_RATE: rate_input(a); return MC_NONE;
+    case MS_STORY_END: return story_end_input(a);
     case MS_ENDING:
         if (a == GA_OK && M.ending_ms >= ENDING_MIN_MS) { ending_done(); g_home_open = 1; return MC_LEAVE; }
         return MC_NONE;
@@ -1404,6 +1421,7 @@ static missions_command input(garage_action a) {
     case MS_REPORT:
         if (a != GA_OK && a != GA_CANCEL) return MC_NONE;
         if (M.report_ms < 46 * 1000 / 30) { M.report_ms = 46 * 1000 / 30; M.snd = -3; return MC_NONE; }   /* show it all */
+        if (M.story_end_due) { M.story_page = 0; M.story_ms = 0; M.screen = MS_STORY_END; return MC_NONE; }   /* the story's last chapter: its ending */
         M.screen = MS_LIST;
         g_home_open = 1;
         return MC_LEAVE;   /* back to the main menu (owner, 2026-12-08), not the mission list */
@@ -1531,6 +1549,7 @@ static void draw_folders(float hud_w) {
 }
 
 static void draw_list(float hud_w) {
+    if (M.folder == MF_STORY) { draw_story_list(hud_w); return; }
     header(hud_w, k_folder_name[M.folder]);
     const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
     panel(x - 16, 48, w + 32, 34 + 22.0f * LIST_ROWS);
@@ -2121,6 +2140,7 @@ void missions_draw(float hud_w, int elapsed_ms) {
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
     case MS_GRADE: draw_grade(hud_w, elapsed_ms); break;
+    case MS_STORY_END: draw_story_end(hud_w, elapsed_ms); break;
     }
     if (M.screen == MS_GRADE) hints(M.gr_ms < GRADE_SHOW_MS ? "A: SHOW ALL" : "A: INCOME AND EXPENSE REPORT");
     if (M.screen == MS_REPORT && M.report_ms >= 46 * 1000 / 30)
