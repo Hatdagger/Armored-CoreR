@@ -7,7 +7,9 @@
  * "???". A chapter is flown as its mission file always is; its briefing
  * gets the story's pages in front and the chapter's title as its name. Won
  * from this folder, the open chapter clears: its mail arrives, and after
- * the last one the report leads to the ending's pages, then the bonus. */
+ * an arc's last one the report leads to that arc's ending pages, then its
+ * bonus. Arc 2 (The Winter Line, chapters 11-20) follows arc 1 in the same
+ * list, which scrolls. */
 
 /* missions.c's drawing helpers, defined after this file */
 static void header(float hud_w, const char *title);
@@ -32,6 +34,7 @@ static int story_row(int c) {
 }
 
 static int story_reached(void) { return acr_gen1_story_reached(&g_record.story); }
+static int story_end_arc(void) { return acr_gen1_story_ending_due(&g_record.story); }   /* the arc whose ending shows next, -1 none */
 
 static void story_open_folder(void) {
     M.nvis = story_reached();
@@ -41,6 +44,7 @@ static void story_open_folder(void) {
     const int cur = acr_gen1_story_current(&g_record.story);
     M.pos = cur >= 0 ? cur : 0;
     M.top = 0;
+    scroll_to_cursor();   /* two arcs are more rows than the list shows */
     M.cur = M.nvis && M.vis[M.pos] >= 0 ? M.vis[M.pos] : 0;
 }
 
@@ -68,7 +72,7 @@ static void story_skip(void) {   /* a chapter this import can't fly: X moves the
     const int r = acr_gen1_story_won(&g_record.story, c);
     SDL_Log("missions: story chapter %d skipped (its mission can't be flown here)", c + 1);
     g_record_dirty = 1;
-    if (r == 2) { M.story_end_due = 1; M.story_page = 0; M.story_ms = 0; M.screen = MS_STORY_END; return; }
+    if (r == 2 && story_end_arc() >= 0) { M.story_end_due = 1; M.story_page = 0; M.story_ms = 0; M.screen = MS_STORY_END; return; }
     story_open_folder();
 }
 
@@ -103,12 +107,12 @@ static void draw_story_list(float hud_w) {
     const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
     panel(x - 16, 48, w + 32, 34 + 22.0f * LIST_ROWS);
     acr_hud_text(x, 56, "CHAPTER", DIM);
-    acr_hud_text(x + 236, 56, "MISSION", DIM);
+    acr_hud_text(x + 212, 56, "MISSION", DIM);
     text_right(x + w - 120, 56, "REWARD", DIM);
     text_right(x + w, 56, "STATUS", DIM);
     const int cur = acr_gen1_story_current(&g_record.story);
-    for (int c = 0; c < acr_gen1_story_count && c < LIST_ROWS; ++c) {
-        const float y = 78 + 22.0f * (float)c;
+    for (int c = M.top; c < acr_gen1_story_count && c < M.top + LIST_ROWS; ++c) {
+        const float y = 78 + 22.0f * (float)(c - M.top);
         char line[64];
         if (c >= M.nvis) {   /* not reached yet */
             SDL_snprintf(line, sizeof line, "%2d  ???", c + 1);
@@ -125,7 +129,7 @@ static void draw_story_list(float hud_w) {
             char nm[48];
             upper(m->name, nm, sizeof nm);
             nm[w >= 700 ? 24 : 17] = 0;
-            acr_hud_text(x + 236, y, nm, on_ ? 220 : 120, on_ ? 230 : 135, on_ ? 235 : 145);
+            acr_hud_text(x + 212, y, nm, on_ ? 220 : 120, on_ ? 230 : 135, on_ ? 235 : 145);
             char cr[24];
             num(m->reward, cr, sizeof cr);
             SDL_snprintf(line, sizeof line, "%s C", cr);
@@ -138,9 +142,16 @@ static void draw_story_list(float hud_w) {
     const float ry = 48 + 34 + 22.0f * LIST_ROWS + 8;
     panel(x - 16, ry, w + 32, 44);
     char line[96];
-    SDL_snprintf(line, sizeof line, "CHAPTERS CLEARED %d / %d%s", g_record.story.cleared, acr_gen1_story_count,
-                 g_record.story.finished ? "   STORY CLEAR" : "");
+    {   /* the arc under the cursor, and how far along it is */
+        const int a = acr_gen1_story_arc_of(M.pos);
+        const acr_gen1_story_arc *k = &acr_gen1_story_arcs[a];
+        const int done = SDL_clamp((int)g_record.story.cleared - k->first, 0, k->count);
+        SDL_snprintf(line, sizeof line, "ARC %d: %s   CLEARED %d / %d%s", a + 1, k->name, done, k->count,
+                     g_record.story.finished > a ? "   STORY CLEAR" : "");
+    }
     acr_hud_text(x, ry + 10, line, WHITE);
+    if (M.top > 0) text_right(x + w, ry + 10, "MORE ABOVE", DIM);
+    else if (acr_gen1_story_count > LIST_ROWS) text_right(x + w, ry + 10, "MORE BELOW", DIM);
     acr_hud_text(x, ry + 26, cur >= 0 ? "WIN THE NEW CHAPTER TO GO ON. CLEARED ONES CAN BE FLOWN AGAIN."
                                       : "EVERY CHAPTER CAN BE FLOWN AGAIN.", DIM);
     const int skip = cur >= 0 && M.pos == cur && M.nvis && !story_playable(M.vis[M.pos]);
@@ -157,12 +168,17 @@ static void story_after_fight(int success) {
     g_record_dirty = 1;
     SDL_Log("missions: story chapter %d cleared%s", c + 1, r == 2 ? ": the ending is next" : "");
     mail_game_arrived(acr_gen1_story_chapters[c].mail.from);
-    if (r == 2) { M.story_end_due = 1; M.story_page = 0; M.story_ms = 0; }
+    if (r == 2 && story_end_arc() >= 0) { M.story_end_due = 1; M.story_page = 0; M.story_ms = 0; }
 }
 
+static const char *const *story_end_text(void) {   /* the due arc's ending pages (NULL: none due) */
+    const int a = story_end_arc();
+    return a >= 0 ? acr_gen1_story_arcs[a].ending : NULL;
+}
 static int story_end_pages(void) {
+    const char *const *t = story_end_text();
     int n = 0;
-    while (n < ACR_GEN1_STORY_ENDING_PAGES && acr_gen1_story_ending[n]) ++n;
+    while (t && n < ACR_GEN1_STORY_ENDING_PAGES && t[n]) ++n;
     return n;
 }
 
@@ -171,15 +187,18 @@ static int story_end_pages(void) {
 static missions_command story_end_input(garage_action a) {
     if (a != GA_OK || M.story_ms < STORY_PAGE_MIN_MS) return MC_NONE;
     if (++M.story_page < story_end_pages()) { M.story_ms = 0; return MC_NONE; }
-    M.story_end_due = 0;
+    const int arc = story_end_arc();
     const int32_t bonus = acr_gen1_story_finish(&g_record.story);
     if (bonus && M.h) {
         const int64_t cr = (int64_t)M.h->credits + bonus;
         M.h->credits = (int32_t)(cr > ACR_GEN1_CREDITS_TOP ? ACR_GEN1_CREDITS_TOP : cr);
-        SDL_Log("missions: Calder City story finished: %d C bonus", (int)bonus);
-        mail_game_arrived(acr_gen1_story_epilogue.from);
+        SDL_Log("missions: Calder City story arc %d finished: %d C bonus", arc + 1, (int)bonus);
+        mail_game_arrived(acr_gen1_story_arcs[arc].epilogue->from);
     }
     g_record_dirty = 1;
+    /* a save that cleared arc 2 with arc 1's ending still unseen: that one next */
+    if (story_end_arc() >= 0) { M.story_page = 0; M.story_ms = 0; return MC_NONE; }
+    M.story_end_due = 0;
     if (M.folder == MF_STORY) story_open_folder();
     M.screen = MS_LIST;
     g_home_open = 1;
@@ -190,7 +209,7 @@ static void draw_story_end(float hud_w, int elapsed_ms) {
     M.story_ms += elapsed_ms;
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 255, 1);
     const int n = story_end_pages();
-    const char *t = M.story_page < n ? acr_gen1_story_ending[M.story_page] : "";
+    const char *t = M.story_page < n ? story_end_text()[M.story_page] : "";
     const int a = SDL_min(255, M.story_ms * 255 / 900);
     const int last = M.story_page == n - 1;
     const float size = last ? 18.0f : 12.0f;
