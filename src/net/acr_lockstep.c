@@ -157,7 +157,7 @@ int acr_ls_write(acr_ls *ls, int to, uint8_t *buf, int cap) {
     put32(buf + 8, ls->frame);
     put32(buf + 12, ls->out_hash_frame);
     put32(buf + 16, ls->out_hash);
-    int32_t adv = (int32_t)ls->frame - (int32_t)ls->peer_frame[to];
+    int32_t adv = adv_clamp((int64_t)ls->frame - (int64_t)ls->peer_frame[to]);
     if (adv > 127) adv = 127;
     if (adv < -127) adv = -127;
     buf[20] = (uint8_t)(int8_t)adv;
@@ -214,7 +214,7 @@ int acr_ls_read(acr_ls *ls, const uint8_t *buf, int len) {
     if (their_frame > ls->peer_frame[q]) ls->peer_frame[q] = their_frame;
     /* Frame advantage, averaged over about 8 packets. */
     ls->remote_adv256[q] += (adv * 256 - ls->remote_adv256[q]) / 8;
-    const int32_t local_adv = (int32_t)ls->frame - (int32_t)ls->peer_frame[q];
+    const int32_t local_adv = adv_clamp((int64_t)ls->frame - (int64_t)ls->peer_frame[q]);
     ls->local_adv256[q] += (local_adv * 256 - ls->local_adv256[q]) / 8;
 
     /* Their desync check (it may be for a step we haven't reached yet). */

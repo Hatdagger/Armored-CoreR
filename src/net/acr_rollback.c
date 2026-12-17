@@ -198,7 +198,7 @@ int acr_rb_write(acr_rb *rb, uint8_t *buf, int cap) {
     header(buf, PKT_INPUT);
     put32(buf + 6, rb->frame);
     put32(buf + 10, rb->remote_next);
-    int32_t adv = (int32_t)rb->frame - (int32_t)rb->remote_frame;
+    int32_t adv = adv_clamp((int64_t)rb->frame - (int64_t)rb->remote_frame);
     if (adv > 127) adv = 127;
     if (adv < -127) adv = -127;
     buf[14] = (uint8_t)(int8_t)adv;
@@ -228,7 +228,7 @@ int acr_rb_read(acr_rb *rb, const uint8_t *buf, int len) {
     if (ack > rb->remote_ack && ack <= rb->local_next) rb->remote_ack = ack;
     /* Frame advantage, averaged over about 8 packets. */
     rb->remote_adv256 += (adv * 256 - rb->remote_adv256) / 8;
-    const int32_t local_adv = (int32_t)rb->frame - (int32_t)rb->remote_frame;
+    const int32_t local_adv = adv_clamp((int64_t)rb->frame - (int64_t)rb->remote_frame);
     rb->local_adv256 += (local_adv * 256 - rb->local_adv256) / 8;
 
     /* Their desync check. */

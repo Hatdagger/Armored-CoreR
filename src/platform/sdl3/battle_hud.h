@@ -70,6 +70,13 @@ typedef struct battle_hud_state {
      * read the other way (STOP THE HACK: red while it climbs, green when
      * contested). */
     int uplink_attacker;
+    /* A mission's boss AC (2026-12-17, acr_gen1_battle.c "Boss ACs"): its
+     * name, AP (permille of its full AP) and phase (1-3) in a bar under the
+     * compass, notched at the phase changes, and the special move it is
+     * winding up (ACR_GEN1_BOSS_MOVE_*, 0 none) as a flashing warning.
+     * boss_on 0: none. */
+    int boss_on, boss_permille, boss_phase, boss_warn;
+    const char *boss_name;
     /* [Gen2] Phase B step B1: the player flies an Armored Core 2 AC. With
      * gen2.on the Gen 1 AP digits, energy bar and compass give way to an
      * AC2-style set: AP top centre with its bar (and the enemy's AP under
@@ -113,6 +120,15 @@ void battle_hud_text(float hud_w, int frame, int anchor, float x, float y, const
  * WIN, LOSE, DRAW, TIME UP. y is the top, PS1 screen lines. */
 enum { BATTLE_HUD_WIN, BATTLE_HUD_LOSE, BATTLE_HUD_DRAW, BATTLE_HUD_TIME_UP };
 void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8_t g, uint8_t b);
+/* The end of a fight, dressed up (docs/CHANGELOG.md, 2026-12-17 "End banner"):
+ * a dark band opens across the view at HUD y (480 grid), `h` tall, a line
+ * shoots in along its top and bottom, a flash, and `text` (may be NULL: the
+ * band alone, behind the disc's WIN / LOSE) closes in from wide-spaced
+ * letters. `t_ms` since the fight ended. ACR_NO_FLAIR=1: nothing drawn. */
+void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b);
+/* How dark the banner's band is (150 as standard): lighter while the end
+ * camera shows the ACs behind it (end_cam.h). */
+void battle_hud_end_banner_shade(int alpha);
 /* The round's start, big and green in the middle: READY (ready = 1), else GO. */
 void battle_hud_start_word(float hud_w, int frame, int ready);
 
