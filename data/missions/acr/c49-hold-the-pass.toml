@@ -1,0 +1,74 @@
+# C49 Hold the Pass: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch. A survival job on our Twin Bastions (map 174, C31's): the
+# road between the two moated forts (x 0) is the only way south, and a supply
+# truck is stuck in it. Hold for three minutes: attacks come down the road on
+# a clock (time triggers spawn them), the radio counts down, and a `"time",
+# 180 ... "win"` trigger ends it. Wiping out every attacker (the last arrive at
+# 1:55) also wins.
+#
+# The forts are x -21,000..-3,000 and 3,000..21,000, z -9,000..9,000 (moat
+# walls 1,200 up); the road between them and the open ground north and south
+# is at floor 0. You start on the map's own start, 20,000 south.
+
+id        = "C49"
+name      = "Hold the Pass"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 174
+reward    = 44000
+layout    = "none"
+fence     = 24000
+start_at  = [0, 0, -12000, 0]   # at the south end of the road, facing north
+music     = 39
+intro     = "insert"   # the AC pair is held back, so not a rival intro
+
+enemy_damage = 50
+enemy_impact = 50
+kill_pay     = 800
+
+# 50: the supply truck, stuck in the road; 51-52: its two guard MTs
+unit = ["13:2", 0, 0, -6000, 0, 14000]
+unit = ["16:2", -1200, 0, -3000, 0]
+unit = ["16:2", 1200, 0, -3000, 0]
+allies = [50, 51, 52]
+defend = [50]
+# 53-56: first attack, already coming down the road
+unit = ["16:2", -1500, 0, 14000, 2048]
+unit = ["16:2", 1500, 0, 14000, 2048]
+unit = ["16:2", 0, 0, 16000, 2048]
+unit = ["16:1", 0, 0, 18000, 2048]
+# 57-60: second (0:35): spider MTs and a heavy MT
+unit = ["50:3", -2000, 0, 20000, 2048]
+unit = ["50:3", 2000, 0, 20000, 2048]
+unit = ["50:3", 0, 0, 21500, 2048]
+unit = ["16:1", 0, 0, 22500, 2048]
+# 61-64: third (1:15): hover gunships over the moats and two heavy MTs
+unit = ["4:1", -12000, -600, 16000, 2048]
+unit = ["4:1", 12000, -600, 16000, 2048]
+unit = ["16:1", -1500, 0, 21000, 2048]
+unit = ["16:1", 1500, 0, 21000, 2048]
+# 65-66: last (1:55): an AC pair
+squad_card  = [0, 2, 2, 1, 0, 255, 41, 255, 3, 2, 0, 0, 0]   # C42's card build
+squad_paint = [20, 30, 16, 40, 36, 20, 8, 8, 8, 30, 30, 30]  # olive drab
+squad_ap     = 50
+squad_damage = 45
+ac_unit = ["Breakwater", "DYKE", 4, 2, -1500, 0, 21000, 2048, "RUSH", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Landslide", "TALUS", 3, 1, 1500, 0, 21500, 2048, "FLANK", 1]   # WG-MG500, WM-S40/2
+
+later = [57, 58, 59, 60, 61, 62, 63, 64, 65, 66]
+trigger = ["time", 2, 0, 0, 0, "say", "Hold the road for three minutes. The truck must not fall."]
+trigger = ["time", 35, 0, 0, 0, "spawn", 57, 58, 59, 60]
+trigger = ["time", 75, 0, 0, 0, "spawn", 61, 62, 63, 64]
+trigger = ["time", 90, 0, 0, 0, "say", "Halfway there. Gunships over the moats!"]
+trigger = ["time", 115, 0, 0, 0, "spawn", 65, 66]
+trigger = ["time", 116, 0, 0, 0, "say", "Two Chrome ACs on the road. One more minute!"]
+trigger = ["time", 165, 0, 0, 0, "say", "Fifteen seconds! The truck is moving!"]
+trigger = ["time", 180, 0, 0, 0, "win"]
+
+win       = "destroy all"
+
+pages = [
+  "Our supply truck is stuck on the\nroad between the twin forts, and\nChrome is coming down it. A tow\nis three minutes out.",
+  "Hold the pass for @1three minutes@0\nand keep @1the truck@0 alive. Two\nof our MTs guard it. Attacks come\nin four waves; 800 per kill.",
+  "Theater of operations: \n  Twin Bastions\nAllies:\n  MT x2, truck x1\nEnemy forces:\n  MT x7, Spider MT x3\n  Gunship x2, AC x2\nObjective: Hold for 3:00\n  Protect: supply truck",
+]
