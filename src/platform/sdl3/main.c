@@ -3289,7 +3289,8 @@ static void refresh_notice(void *window) {
 /* Imports a disc into dir, showing progress text. Either game's disc:
  * Project Phantasma's goes beside Master of Arena's (its arena is the main
  * Arena). Returns 0 failed, 1 Master of Arena, 2 Project Phantasma, 3
- * Armored Core (AC1: its Raven ranking only, for the AC1 workbench). */
+ * Armored Core (AC1: its Raven ranking only, for the AC1 workbench), 4
+ * [Gen2] Armored Core 2: Another Age (its new parts beside AC2's). */
 static int import_disc(SDL_Window *r, const char *disc, const char *dir, char *err, int err_size) {
     show_message(r, "IMPORTING YOUR DISC...\n\nTHIS TAKES A MOMENT.");
     acr_import_stats stats;
@@ -3298,7 +3299,7 @@ static int import_disc(SDL_Window *r, const char *disc, const char *dir, char *e
         SDL_snprintf(err, err_size, "Could not import that disc:\n%s", why);
         return 0;
     }
-    return stats.ac1 ? 3 : stats.phantasma ? 2 : 1;
+    return stats.ac1 ? 3 : stats.phantasma ? 2 : stats.aa_parts ? 4 : 1;
 }
 
 /* The ARENA screen's "add the Project Phantasma disc": only that disc. */
@@ -6140,6 +6141,7 @@ int main(int argc, char **argv) {
                         garage_say(&gui, "ARMORED CORE (AC1)'S RAVEN RANKING IMPORTED.");
                     } else if (kind) {
                         show_message(window, kind == 2 ? "PROJECT PHANTASMA RE-IMPORTED.\n\nYOUR SAVES ARE KEPT.\n\nTHE GAME WILL NOW CLOSE: START IT AGAIN."
+                                           : kind == 4 ? "ANOTHER AGE'S NEW PARTS IMPORTED.\n\nTHEY ARE IN THE GEN 2 GARAGE'S SHOP.\n\nTHE GAME WILL NOW CLOSE: START IT AGAIN."
                                                        : "MASTER OF ARENA RE-IMPORTED.\n\nYOUR SAVES ARE KEPT.\n\nTHE GAME WILL NOW CLOSE: START IT AGAIN.");
                         SDL_Delay(4000);
                         running = 0;
