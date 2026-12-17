@@ -65,16 +65,16 @@ approved the work, 2026-12-17. Gen 2 builds only (ACR_GEN2).
 
 **Way back.** Revert this change. For the old new-garage values alone: in `acr_gen2_garage_new` use
 `acr_gen2_garage_ac_default`, credits 0 and `all_parts = 1`. To hide the preview: make `preview_rect` return 0.
-## 2026-12-17: [Gen2] AC2 story missions, part 3: AC2's own MT bodies
+## 2026-12-17: [Gen2] AC2 story missions, part 3: AC2's own MTs, walking
 
 **Why.** Gen 2 project: the first story missions (part 2) fought Master of Arena MTs as stand-ins.
 
 **Now.** acr-import writes each mission map's own unit models (one per placement type, read from the map) as
-units `A<map>_<type>`, and the game draws them in place of the stand-in: Raven Test's MTs and leader MT, Eliminate
-Informer's MTs, Defend the Bridge's walkers. They keep the stand-in's movement and shots, and stand in their rest
-pose (AC2's own walk motions are not read yet). MT Suppression and the informer's car keep the stand-in (their
-models were not found). Needs RE-IMPORT DISC for AC2. Gen 1 builds are unchanged. Notes:
-docs/research/gen2-missions.md "The units' own models".
+units `A<map>_<type>`, with their skeleton and AC2's own motions where the map has them, and the game draws them in
+place of the stand-in: Raven Test's MTs and leader MT, Eliminate Informer's MTs, Defend the Bridge's walkers. They
+stand in AC2's stand pose and play AC2's own forward walk while they move; their movement and shots are still the
+stand-in's. MT Suppression and the informer's car keep the stand-in (their models were not found). Needs RE-IMPORT
+DISC for AC2. Gen 1 builds are unchanged. Notes: docs/research/gen2-missions.md "The units' own models".
 
 **Way back.** Revert the PR (`acr_ac2_stage_units`, `demo_units_*_look`, the `g_g2_look` lines in main.c).
 

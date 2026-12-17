@@ -116,8 +116,9 @@ int  demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int 
  * of u; returns its index, -1 if the import has none. */
 int  demo_units_load_look(demo_units *u, const char *import_dir, const char *id);
 /* Draws u's model `model` where battle unit un is, turned `yaw_add` (4,096 a
- * turn) from the unit's facing; nothing once it is down or waiting. */
-void demo_units_draw_look(const demo_units *u, int model, const acr_gen1_unit *un, int yaw_add, float tick,
+ * turn) from the unit's facing, playing its animation `anim` (looped; one it
+ * lacks: 0); nothing once it is down or waiting. */
+void demo_units_draw_look(const demo_units *u, int model, const acr_gen1_unit *un, int yaw_add, int anim, float tick,
                           const acr_lighting *light);
 /* Draws every object, `tick` game ticks in: joined ones where battle b has
  * them, in their state's animation (MTs) or animation 0, blinking when hit

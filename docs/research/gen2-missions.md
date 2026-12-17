@@ -209,14 +209,23 @@ mission unit `units/A<map>_<type hex>` (`A125_1F`: skeleton.toml with one node, 
 assembled in its rest pose, scaled by its first placement's `scale`, in Gen 1 model units (4 a world unit) and the game's x, -y, z (the unit drawer
 mirrors x, so it lands in visual.obj's frame). The game draws that model in place of the stand-in MT for every
 placement of the type (`demo_units_draw_look`), turned half a turn from the unit's facing (the placement's facing
-is kept in the stage starts' convention, 2048 - yaw; the model needs -yaw). It stands still in its rest pose and
-slides as the stand-in's brain walks it: the motion blocks are not read yet. Without a model (118, the car, older
+is kept in the stage starts' convention, 2048 - yaw; the model needs -yaw). Motions (2026-12-17): right after each unit model sits its motion bank: u32 rows, a word (0x0011C200 in 125,
+0 in 137, 0x400 in 108), row 1 a dummy, row m + 2 = motion m (u32 number, u32 offset from the bank). Each motion is
+a clip in the ACs' format (docs gen2-archive.md "Motion"; a key's 2nd u16 is the frames to the next key). Node links
+in the clip: +8 first child, +0xC next sibling (offsets from the clip). Mesh k hangs on node k + 2 (checked on all
+four MTs: every mesh's place is that node's in motion 0, with node 1, the pelvis, lifted by one offset: the meshes
+are stored straight-legged). The MTs (13-14 nodes, 28-31 motions): 0 stand, 1 idle, 2 walk forward (the root moves
+20 units along -z in 50 frames: AC2 models face -z), 3 walk back (8.55 along +z, 60 frames), 4 / 5 sidesteps, 10
+and 11 jumps or hits (not checked). acr-import writes the skeleton (node k + 2 draws piece k, the mesh around that
+node) and anims.txt (motion m = anim m, sampled once a Gen 1 tick, root move left out, AC2's Rz Ry Rx angles turned
+into Gen 1's Rx Ry Rz with z mirrored). The game plays 0 standing and 2 while the unit moves. Strung's AC (33 nodes,
+28 meshes) does not fit the mesh k = node k + 2 rule and stays in its rest pose. Without a model (118, the car, older
 imports) the stand-in is drawn. (`acr_ac2_stage_export`'s `unit-K.obj`, from PR #499, finds the 4+ mesh models a
 different way and is not used by the game.)
 
 ## Not read yet
 
-- The unit models' motion blocks (walks, aiming), and map 118's MT model.
+- Which unit motions AC2 plays when (beyond stand and walk), Strung's AC's mesh-to-node map, and map 118's MT model.
 - The behaviour code of each unit type (MTs' movement and firing): table `0x3CC098`, init `0x15FC10`.
 - The unit kind's floats (+0x08 .. +0x70) and the weapon entries' other fields.
 - Mission list +0x21 and +0x30.

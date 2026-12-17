@@ -2365,9 +2365,14 @@ static void gen2_mission_draw(const acr_gen1_battle *b, const acr_lighting *ligh
     const float tick_ = (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS;
     for (int h = 0; h < G2MU_HOLDERS; ++h)
         if (g_g2mu[h].objects && b->units) demo_units_draw(&g_g2mu[h], b, tick_, light);
-    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k)   /* AC2's own bodies */
-        if (g_g2_look[k] >= 0 && g_g2_unit[k] >= 0 && g_g2_unit[k] < b->units)
-            demo_units_draw_look(&g_g2mu[g_g2_look_h[k]], g_g2_look[k], &b->unit[g_g2_unit[k]], 2048, tick_, light);
+    /* AC2's own bodies, in AC2's own motions (acr-import's anims.txt: AC2
+     * motion m = anim m): 0 standing, 2 walking forward while it moves */
+    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k) {
+        if (g_g2_look[k] < 0 || g_g2_unit[k] < 0 || g_g2_unit[k] >= b->units) continue;
+        const acr_gen1_unit *un_ = &b->unit[g_g2_unit[k]];
+        const int moving_ = un_->x != un_->px || un_->z != un_->pz;
+        demo_units_draw_look(&g_g2mu[g_g2_look_h[k]], g_g2_look[k], un_, 2048, moving_ ? 2 : 0, tick_, light);
+    }
 }
 
 /* Places fighter k's AC on the stage's start k (x, y down, z, facing). */
