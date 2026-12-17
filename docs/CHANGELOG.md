@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Map atmosphere and sky life (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". The map ambience slice.
+
+**Now.** See docs/GRAPHICS.md "ATMOSPHERE and SKY LIFE". With GRAPHICS > VISUALS on UPGRADED (the standard):
+- Drifting specks by stage: snow, sand, bubbles, dust motes, embers, leaves, pollen, ice glints, spray, ash.
+- In the sky, far off: birds in a V and a high aircraft with its trail under blue skies; stars, shooting stars and
+  a satellite at night and in space; a battle on the horizon (bursts and tracer) on the war-torn stages; light
+  shafts under water.
+- Looks only (the fight never reads them); 0 to +2 ms a frame on the software renderer at 640x480.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
+only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
+`ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
 ## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
