@@ -12,8 +12,10 @@
  *
  * Pages (L1 / R1): ASSEMBLY (slots; A opens the parts list, A fits),
  * OPTIONAL PARTS (A on / off), SHOP (LEFT / RIGHT the category, A buys,
- * X sells), AC DATA (store and load four ACs, the test switch for every
- * part, VERSUS AC, a new Gen 2 garage). B leaves. */
+ * X sells), EMBLEM (AC2's 40 preset emblems and the player's own
+ * pictures; A puts it on the AC's left shoulder, 2026-12-17), AC DATA
+ * (store and load four ACs, the test switch for every part, VERSUS AC, a new
+ * Gen 2 garage). B leaves. */
 #ifndef GEN2_GARAGE_H
 #define GEN2_GARAGE_H
 
@@ -23,11 +25,12 @@
 void gen2_garage_init(const char *import_dir);
 
 typedef struct gen2_garage_ui {
-    int page;                   /* 0 ASSEMBLY, 1 OPTIONAL PARTS, 2 SHOP, 3 AC DATA */
+    int page;                   /* 0 ASSEMBLY, 1 OPTIONAL PARTS, 2 SHOP, 3 EMBLEM, 4 AC DATA */
     int slot, list_open, list, list_top;
     int opt;
     int shop_cat, shop, shop_top;
     int data;
+    int em_cur, em_top;         /* EMBLEM: the picked cell, the grid's first row */
     int confirm;                /* AC DATA: NEW GEN 2 GARAGE waits for its second A */
     char message[96];
     int message_bad;
