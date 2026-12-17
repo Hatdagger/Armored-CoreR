@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Calder City story, arc 2: The Winter Line (chapters 11-20)
+
+**Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: a second
+arc of 8-10 chapters on the newer missions (our maps' C55-C62 and the boss ACs), with briefings, chapter mail and
+an ending. Original story, no factions.
+
+**Now.** See docs/CAMPAIGN.md "Arc 2".
+- Ten more chapters after the first ten, in the same folder (C55, C56, C57, C63, C58, C52, C59, C61, C65, C66):
+  the war moves to the freight line, both corps hire aces, and the parts all come from ASHGATE's founder.
+- Chapter 11 opens when chapter 10 is won. Arc 1's ending stays as it was and now also brings a mail, "Winter
+  work". Arc 2 has its own ending pages, a 150,000 C bonus and an epilogue mail.
+- The chapter list scrolls and names the arc under the cursor. The MISSION column moved 3 characters left.
+- `acr_gen1_story.c`: an arcs table (`acr_gen1_story_arcs`); `acr_gen1_story_ending_due`. No mission files changed.
+- Saves: `story_done` now counts arcs finished (0-2); an older save's 0 / 1 means the same. Read bits 29 and 30 of
+  `story_read` are the new mails.
+- Six of the chapters are on our maps 177-180, which need an Armored Core or Project Phantasma import: without it
+  they show `NEEDS DISC` and X skips them.
+
+**Way back.** Revert this change's merge commit (`git revert -m 1 <merge>`) to go back to ten chapters. A save that
+went past chapter 10 then reads as all ten cleared (the count is capped) and `story_done = 2` as finished; nothing
+else depends on it. To keep the code and drop the arc: delete chapters 11-20 and the second row of
+`acr_gen1_story_arcs`, set `ACR_GEN1_STORY_ARCS` to 1, and put the test's counts back.
+
 ## 2026-12-17: Mail motion (rows come in one after another)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The mail screens' share.
