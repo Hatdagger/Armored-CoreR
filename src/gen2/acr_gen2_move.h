@@ -57,6 +57,9 @@ typedef struct acr_gen2_target {
 typedef struct acr_gen2_input {
     uint8_t forward, back, left, right;   /* move and strafe */
     int8_t  turn;                         /* +1 / -1: the game's two turn buttons */
+    uint8_t turn_amount;                  /* ACR's analog turn (right stick, mouse aim): 1-127 caps the
+                                           * turn speed at (amount / 127)^1.5 of the legs' own, as Gen 1's
+                                           * Dual Analog does; 0 = full (AC2's buttons) */
     uint8_t boost;                        /* booster button held */
     uint8_t overboost;                    /* overboost button pressed this frame */
     uint8_t blade;                        /* left-arm (blade) button pressed this frame; with a

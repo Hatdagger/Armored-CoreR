@@ -57,6 +57,22 @@ int main(void)
     fresh(&l, &g1, 0);
     run(&l, &g1, right, 60, 20);
     EXPECT(g1.yaw > 0 && g1.yaw < 2048);
+    {   /* Sync 2026-12-17: a half push of the right stick (or mouse aim)
+         * turns slower; the d-pad / a full push (127) as AC2's buttons. */
+        const uint16_t full = g1.yaw;
+        acr_gen1_input half = right, push = right;
+        half.stick_rx = 64; push.stick_rx = 127;
+        EXPECT(acr_gen2_link_input(&half, 0).turn_amount == 64);
+        EXPECT(acr_gen2_link_input(&right, 0).turn_amount == 0);
+        fresh(&l, &g1, 0);
+        run(&l, &g1, half, 60, 20);
+        EXPECT(g1.yaw > 0 && g1.yaw < full);
+        fresh(&l, &g1, 0);
+        run(&l, &g1, push, 60, 20);
+        EXPECT(g1.yaw == full);
+        half.modern = 1;   /* SP-MODERN's own stick rules: not this */
+        EXPECT(acr_gen2_link_input(&half, 0).turn_amount == 0);
+    }
 
     /* Gen 1's own pace (22 steps a second) still runs 60 AC2 frames a second. */
     fresh(&l, &g1, 0);

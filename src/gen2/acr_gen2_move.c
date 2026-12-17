@@ -106,6 +106,10 @@ static void set_state(acr_gen2_ac *ac, int state)
 static void turn(acr_gen2_ac *ac, const acr_gen2_input *in, float accel, float max)
 {
     float v = ac->yaw_speed;
+    if (in->turn_amount && in->turn_amount < 127) {   /* ACR's analog turn: a smaller cap */
+        const float a = (float)in->turn_amount / 127.0f;
+        max = MUL(max, MUL(a, g2_sqrt(a)));
+    }
     if (in->turn > 0) v = ADD(v, accel);
     else if (in->turn < 0) v = SUB(v, accel);
     else if (0.0f < v) v = accel < v ? SUB(v, accel) : 0.0f;
