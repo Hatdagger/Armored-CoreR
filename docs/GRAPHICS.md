@@ -410,3 +410,33 @@ tops on Snow Bunkers (14), Night City (14, roof corners 2,500 up) and Red Dusk T
 pictured; Ocean Platform's posts got none in the view tried. Not seen on a real screen yet.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-17 "Warning lights". `ACR_BEACONS=0` turns them off for a run.
+
+## RAIN and STEAM VENTS (part of VISUALS, 2026-12-17)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around." Third part of the map ambience slice. Our own,
+not from the discs; on with VISUALS UPGRADED, off with ORIGINAL (no new row).
+
+**RAIN.** On Night City (36) and Flooded City (76), in place of the ash / spray that drifted there. The falling
+streaks are one more kind in `atmos.c` (`ATMOS_RAIN`, 460 thin dashes in the box that travels with the camera).
+`src/platform/sdl3/weather.c` adds where they land: up to 48 small rings spreading on the floor ahead of the
+camera, each with a drop jumping back up, 0.4 s each. A splash lands on the highest floor under it (roofs too);
+its floor height is looked up once and remembered while it lives (the floor search walks every polygon).
+
+**STEAM VENTS.** A dark grate on the floor that breathes white steam for about 5 s in every 9, each vent on its
+own beat. The spots are hand-picked per stage in `src/platform/sdl3/weather_vents.inc` (stage id, count, x and z
+in engine world units; the height is the floor's own). So far only Green Silo (27): six on the outer ring floor.
+Scaffold Yard, Dark Warehouse and Ocean Platform were tried and taken out again: the spots picked from the
+collision map landed in a pit, on the sea or on open dirt. To add a stage, try spots with `ACR_VENTS_AT` first.
+
+**Cost.** Rain 460 small faces in the atmosphere's one draw; splashes and vents at most 184 small faces in one
+more draw. Not timed apart. Nothing is kept between frames but a 256-entry table of floor heights.
+
+**Checked.** Headless 640x480 pictures: Night City in the rain (streaks, rings on the road), Green Silo with
+grates and steam beside the AC. Flooded City is not in the test import: same code, not pictured (rings land on
+the highest floor, which may be the bed under the water). Not seen on a real screen yet.
+
+**Test aids.** `ACR_RAIN=1` / `0` rain on every stage / none; `ACR_VENTS=0` no vents; `ACR_VENTS_AT="x,z;x,z"`
+vents there instead of the stage's own (up to 8); `ACR_VENTS_LOG=1` logs where each stands. Note the start places
+in `stage.toml` have x the other way round from the engine world the vents use.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-17 "Rain and steam vents".
