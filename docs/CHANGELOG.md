@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Gen 2 garage: AC2's own new game, the AC in 3D, EXTENSION TP looked into
+
+**Why.** Three open points of the Gen 2 garage (Phase B step B2): a new Gen 2 garage started with ACR's test AC,
+0 credits and every part free; the garage had no picture of the AC; arms' EXTENSION TP was not decoded. Owner
+approved the work, 2026-12-17. Gen 2 builds only (ACR_GEN2).
+
+**Now.**
+- `acr_gen2_garage_new`: AC2's new game, read from its code (docs/research/gen2-garage.md "A new game"): 5,000 C
+  and only the starting AC's twelve parts (`acr_gen2_garage_ac_start`: ZHD-GE/OHR, ECM-XR00, EAN-S0, ZLN-XX0/TP,
+  EBT-GE, DOX-105, GPS-VA, RPS-MER/SA, ZWG-RF/37, ELS-2772, EWM-S602 right back, ZRS-554/BW left back). The EVERY
+  PART test switch starts off. Existing gen2-garage.toml saves are read as they are.
+- GEN 2 GARAGE draws the AC turning beside the pages on 16:9 screens, with the highlighted part tried on (ASSEMBLY
+  list, SHOP), built on its own thread into gen2/garage-preview-0/-1 (`gen2_garage_draw_back`,
+  `gen2_garage_draw_ac`). `acr_ac2_assemble` calls are now one at a time (a lock). `gen2_ac.c` keeps textures by
+  their PNG's bytes so rebuilt ACs reuse them.
+- EXTENSION TP: AC2's code never checks it when fitting, so every extension still fits every arm (doc only).
+
+**Way back.** Revert this change. For the old new-garage values alone: in `acr_gen2_garage_new` use
+`acr_gen2_garage_ac_default`, credits 0 and `all_parts = 1`. To hide the preview: make `preview_rect` return 0.
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
