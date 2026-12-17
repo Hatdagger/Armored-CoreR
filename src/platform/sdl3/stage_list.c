@@ -18,6 +18,7 @@ const int stage_list_versus[STAGE_LIST_VERSUS_N] = {
     27, 39, 25, 36, 22, 26, 29, 32, 20, 24, 28,
     75, 78, 79, 82, 84, 85, 81,
     21, 76, 77,   /* versus only (owner, 2026-12-03) */
+    181, 182,     /* our own big-match arenas (docs/maps/BIG-ARENAS.md, 2026-12-17) */
     0,
 };
 
@@ -30,7 +31,11 @@ static const struct { int id; const char *name; } k_names[] = {
     { 75, "DARK CAVERN" }, { 76, "FLOODED CITY" }, { 77, "CASTLE TOWERS" }, { 78, "RIVER PLAINS" },
     { 79, "FLOATING ISLANDS" }, { 81, "SUNDOWN DESERT" }, { 82, "ABANDONED FACTORY" },
     { 84, "CHROME TEST LAB" }, { 85, "SNOW TOWN" },
+    /* our own big-match arenas (kitbash maps, docs/maps/BIG-ARENAS.md) */
+    { 181, "ATOLL TWELVE" }, { 182, "CROSSFIRE QUAY" },
 };
+
+int stage_list_own_arena(int id) { return id == 181 || id == 182; }
 
 const char *stage_list_name(int id) {
     for (size_t i = 0; i < sizeof k_names / sizeof k_names[0]; ++i)

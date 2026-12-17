@@ -3011,9 +3011,38 @@ static void draw_result(float hud_w) {
     panel(x, y, w, 230);
     char line[96], c[24];
     const char *word = A.v.pay.won ? "YOU WIN" : "YOU LOSE";
-    const float wx = x + w * 0.5f - 24.0f * (float)SDL_strlen(word) * 0.5f;
-    if (A.v.pay.won) acr_hud_text_size(wx, y + 18, word, 24, GOOD, 255);
-    else acr_hud_text_size(wx, y + 18, word, 24, BAD, 255);
+    /* Result flair (docs/CHANGELOG.md, 2026-12-17 "Arena result flair"): rt = ms since
+     * this screen came up; ACR_NO_FLAIR=1 draws it still, as before. */
+    static int rf_off = -1;
+    static Uint64 rf_t0, rf_last;
+    if (rf_off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); rf_off = e && *e && *e != '0'; }
+    const Uint64 rf_now = SDL_GetTicks();
+    if (rf_now - rf_last > 250) rf_t0 = rf_now;   /* not drawn for a moment: it has just opened */
+    rf_last = rf_now;
+    const int rt = rf_off ? 1000000 : (int)SDL_min(rf_now - rf_t0, (Uint64)1000000);
+    const float rup = SDL_clamp((float)(rt - 350) / 700.0f, 0.0f, 1.0f), rcount = 1.0f - (1.0f - rup) * (1.0f - rup);   /* numbers count up */
+    /* the word stamps down, a line runs out under it, a win glints */
+    const float ws = rt < 220 ? 44.0f - 20.0f * (float)rt / 220.0f : 24.0f;
+    const float wx = x + w * 0.5f - ws * (float)SDL_strlen(word) * 0.5f, wy = y + 18 - (ws - 24.0f) * 0.5f;
+    if (A.v.pay.won) acr_hud_text_size(wx, wy, word, ws, GOOD, 255);
+    else acr_hud_text_size(wx, wy, word, ws, BAD, 255);
+    if (!rf_off && rt >= 220) {
+        const float lf = SDL_min(1.0f, (float)(rt - 220) / 300.0f), lw = (w - 48) * (1.0f - (1.0f - lf) * (1.0f - lf));
+        if (A.v.pay.won) acr_hud_rect(x + w * 0.5f - lw * 0.5f, y + 48, lw, 2, GOOD, 255, 1);
+        else acr_hud_rect(x + w * 0.5f - lw * 0.5f, y + 48, lw, 2, BAD, 255, 1);
+        if (rt < 420) acr_hud_rect(x + 2, y + 10, w - 4, 40, 255, 255, 255, (uint8_t)(120 - (rt - 220) * 120 / 200), 1);
+        if (A.v.pay.won) {
+            static const float k_gl[4][2] = { { -120, 4 }, { 118, -2 }, { -96, 26 }, { 104, 24 } };
+            for (int q = 0; q < 4; ++q) {
+                const int ph = (rt + q * 410) % 1700;
+                if (ph >= 600) continue;
+                const float a = ph < 300 ? (float)ph / 300.0f : (float)(600 - ph) / 300.0f, r = 2.0f + 5.0f * a;
+                const float gx = x + w * 0.5f + k_gl[q][0], gy = y + 22 + k_gl[q][1];
+                acr_hud_line(gx - r, gy, gx + r + 1, gy, 255, 244, 190, (uint8_t)(255.0f * a));
+                acr_hud_line(gx, gy - r, gx, gy + r + 1, 255, 244, 190, (uint8_t)(255.0f * a));
+            }
+        }
+    }
     acr_hud_text(x + 24, y + 62, A.v.pay_foe, WHITE);
     /* A sub-arena fight (unranked): no rank numbers in the result. */
     const int unranked = A.v.arena == ACR_GEN1_ARENA_MOA && A.v.pay.old_rank > ACR_GEN1_ARENA_RANKED;
@@ -3042,11 +3071,13 @@ static void draw_result(float hud_w) {
         acr_hud_text(x + 24, y + 110, "NO PRIZE IN A REMATCH. GOOD FIGHT.", DIM);
     } else if (A.v.pay.won) {
         if (!unranked) {
-            SDL_snprintf(line, sizeof line, "RANK  %d  >  %d", A.v.pay.old_rank, A.v.pay.new_rank);
+            /* the new rank rolls up from the old one */
+            SDL_snprintf(line, sizeof line, "RANK  %d  >  %d", A.v.pay.old_rank,
+                         A.v.pay.old_rank + (int)((float)(A.v.pay.new_rank - A.v.pay.old_rank) * rcount + (A.v.pay.new_rank < A.v.pay.old_rank ? -0.5f : 0.5f)));
             acr_hud_text(x + 24, y + 86, line, HILITE);
         }
         if (A.v.pay.money) {   /* a repeat win over the same opponent: no prize line */
-            num((long)A.v.pay.money, c, sizeof c);
+            num((long)((float)A.v.pay.money * rcount + 0.5f), c, sizeof c);
             SDL_snprintf(line, sizeof line, "PRIZE MONEY   %s C", c);
             acr_hud_text(x + 24, y + 110, line, WHITE);
             if (A.v.pay_gen2) acr_hud_text(x + 24, y + 126, "PAID INTO YOUR GEN 2 GARAGE.", DIM);   /* [Gen2] B3 */
@@ -3057,7 +3088,7 @@ static void draw_result(float hud_w) {
             else acr_hud_text(x + 24, y + 154, "(A PART THIS BUILD DOESN'T HAVE YET)", DIM);
         }
         if (A.v.purse) {   /* the season purse: a first win this season over an AC paid before */
-            num((long)A.v.purse, c, sizeof c);
+            num((long)((float)A.v.purse * rcount + 0.5f), c, sizeof c);
             SDL_snprintf(line, sizeof line, "SEASON PURSE   %s C", c);
             acr_hud_text(x + 24, A.v.pay.money ? y + 126 : y + 110, line, GOOD);
         }

@@ -29,6 +29,8 @@ are written into the player's own import (`stages/170` ... `stages/189`), in the
 | 178 | Battery Isles | sea battery | AC1 102 (Remove Gun Emplacement): its gun islands as a ring of eight round the jetty, shallow walkable sea | C57 Silence the Battery, C58 Isle Hunters |
 | 179 | Twin Command | command posts | PP 62 (Disrupt Military Units): its H-shaped post twice, back to back, a landing pad by each, on grass | C59 Decapitation, C60 Pad Defence |
 | 180 | Frost Crossing | snow base | PP 63 (Destroy Receiving Base): its plated cross in the middle, the ridges cleared, its round hill in all four corners | C61 Frost Line Clash, C62 Crossing Bounty |
+| 181 | Atoll Twelve | big-match arena | AC1 102: twelve gun islands in a chequer round a lagoon (docs/maps/BIG-ARENAS.md) | none (versus arena) |
+| 182 | Crossfire Quay | big-match arena | AC1 117: its shed block four times as one maze, apron and water round it | none (versus arena) |
 
 A map needs every stage its recipe names: 170-176 need MoA, PP and AC1 imported (177 and 178 only AC1, 179 and 180 only PP) (the missions show greyed
 otherwise, as the AC1 maps' do).

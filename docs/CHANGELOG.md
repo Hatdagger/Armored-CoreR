@@ -16,6 +16,60 @@ reached headless): watch one real Arena win and one split-screen versus win.
 
 **Way back.** `ACR_NO_FLAIR=1` keeps the camera behind the AC, as before. Or revert the merge commit
 (`git revert -m 1 <merge>`).
+## 2026-12-17: Big-match arenas (maps 181 Atoll Twelve, 182 Crossfire Quay)
+
+**Why.** Owner, 2026-12-17: "new and interesting arenas with increased player counts in mind".
+
+**Now.** Two arenas of our own, built at import time from AC1 map tiles (recipes `data/maps/acr/k181-*.toml`,
+`k182-*.toml`), sized for 8 to 16 ACs, their starts a ring clear of cover for teams and free-for-all. They are in
+the versus stage pickers (`stage_list_versus` 22 -> 24, `NET_MENU_STAGES` 24), not in the ranked Arena list. A fight
+on them starts no mission (`stage_list_own_arena`). Online: both players need this version (the stage list grew).
+Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Remove 181, 182 from `stage_list_versus` (counts back to 22), or revert the merge commit
+(`git revert -m 1 <merge>`). Built `stages/181`, `stages/182` folders stay in imports, unused.
+## 2026-12-17: Warning lights on tall structures (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the map ambience slice.
+
+**Now.** See docs/GRAPHICS.md "WARNING LIGHTS". With VISUALS on UPGRADED, open-air stages carry slow red blinking
+lamps on their tall tops (up to 14, found from the stage's own faces). Looks only.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), set VISUALS to ORIGINAL, or remove the
+`beacons_draw` call in `src/platform/sdl3/main.c`. `ACR_BEACONS=0` turns them off for a run. No file changes.
+## 2026-12-17: More fight effects (embers, sparks, shock ring, burning wrecks)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
+interesting. we have solid base and gameplay already". The fight-effects share of that ask.
+
+**Old behaviour.** A fireball was the disc's pictures only; a round landing gave one flash; a destroyed AC blew up
+in a chain of blasts, burned for about 3 s and then stood there; a destroyed mission unit was two fireballs.
+
+**Now.** With GRAPHICS > VISUALS on UPGRADED (the standard): embers out of every fireball; sparks (and grit off
+walls) where rounds land; a wisp of gun smoke; an AC's end throws shock rings over the floor, its plating and dust,
+then the wreck burns for 16 s and smoulders for the rest of the round; destroyed mission units throw wreckage and
+dark smoke. VISUALS ORIGINAL shows none of it. Looks only: fights, replays and online play are unchanged. Details
+and measured cost: docs/GRAPHICS.md, "MORE FIGHT EFFECTS". Left out on purpose: shell casings and scorch marks
+(owner skipped both, 2026-12-07).
+
+**Files.** `src/platform/sdl3/fx.{h,c}` (the "MORE EFFECTS" block and its five call sites), `main.c` (one
+`fx_set_more` line beside the other looks; test aids `ACR_KILL_AT`, `ACR_CAM_OFF`), `docs/GRAPHICS.md`.
+
+**Way back.**
+- **A player:** SYSTEM > SETTINGS > GRAPHICS > VISUALS: ORIGINAL (turns every upgraded look off, as before).
+- **Only these effects off, the other looks kept:** in `main.c` change the `fx_set_more(...)` line to
+  `fx_set_more(0);` (or run with `ACR_NO_MORE_FX=1`).
+- **Revert:** revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves or settings depends on it.
+## 2026-12-17: Arena result flair (YOU WIN stamps, the prize counts up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The Arena result window's share.
+
+**Now.** `draw_result` in `src/platform/sdl3/arena.c`: YOU WIN / YOU LOSE stamps down from a bigger size, a line
+runs out under it with a short flash, a win glints, the new rank rolls up from the old one and PRIZE MONEY / SEASON
+PURSE count up (about a second). Shown numbers only: what is paid and booked is unchanged. END / RETRY / NEXT work
+at once.
+
+**Way back.** `ACR_NO_FLAIR=1` draws the window still, as before. Or revert the merge commit
 ## 2026-12-17: Calder City story, arc 2: The Winter Line (chapters 11-20)
 
 **Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: a second
@@ -64,6 +118,26 @@ second; input is never held.
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
 only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
 `ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
+## 2026-12-17: End camera (the last kill in slow motion, then a victory or defeat shot)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The camera's share of the end-of-fight moment.
+
+**Now.** `src/platform/sdl3/end_cam.{h,c}` (the shots) and three hooks in `main.c` (`g_endcam_t0`, `g_endcam_ko`):
+- Arena / versus / Rogue Arena / AC TEST, once the round is decided. The winner's view: if an AC went down, the camera
+  cuts to it from the winner's side and swings round it for 1.9 s (`ECAM_KILL_MS`) while the fight runs at 3/10 speed
+  for the first 1.5 s (`ECAM_SLOW_MS`); then the winner from the front and low, turning slowly and pushing in. The
+  loser's view (and a draw): the camera lifts up and away from its own AC. Split screen: each view its own.
+- Missions: the same victory / defeat shot as the fade to black starts (no kill shot: the ending is short).
+- The band behind WIN / LOSE clears (150 to 45 alpha, `battle_hud_end_banner_shade`) so the ACs show through.
+- Only the picture, so online fights get the shots too; the slow motion is left out online, in big matches, the
+  rankings' runs and the title's films (fewer steps of the same fight, nothing else). Replays and photo mode keep
+  their own cameras. The camera is kept out of walls and floors as the title's films are.
+- Testing aid: `ACR_AP_PCT2=1` starts the opponent at 1% AP (with `--test --ai-vs-ai`: a quick knock-out).
+- Not seen yet: online, split screen, the 13 stages one by one (checked headless at 640x480 on the first arena:
+  kill + victory, defeat, a mission's ending).
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_ENDCAM=1`: the fight camera and full-speed ending as before.
+Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
@@ -141,6 +215,20 @@ NETWORK screen's message no longer vanishes at once after a fight (the time away
 
 **Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
 `arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
+## 2026-12-17: Spectating in big online matches (knocked-out players watch the rest)
+
+**Why.** Owner's autonomous night, 2026-12-17: knocked-out players in big online matches should be able to watch the
+fight with the replay cameras, cycling between pilots, with the match kept in step.
+
+**Now.** See docs/SPECTATING.md. In a big match, 2.5 s after your AC goes down (round still on), the view becomes
+`SPECTATING <PILOT> AP <n> <CAMERA>`: d-pad left / right (Z / C) the pilot (only ACs still up, a teammate first),
+X the camera (CHASE / ORBIT / TV / FREE), Back (H) hides the words. It closes when the round ends. Camera only:
+`fight_cam.{h,c}` (`fcam_spectate_*`, `C.spec`) and one block in `main.c`; nothing in the battle, `acr_hostrun` or
+`net_party` changed. Not done: watch-only lobby seats (needs a new `net_party` version), the 2-player hub link.
+
+**Way back.** `ACR_NO_SPECTATE=1` gives the old view from your wreck. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight

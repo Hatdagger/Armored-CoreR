@@ -72,11 +72,49 @@ The looks VISUALS sets (until 2026-12-08 each was its own row with the first val
 | DAMAGE SMOKE | OFF (standard), ON | An AC below half its AP trails grey smoke from its body, more often, bigger and darker the lower it gets; below about a fifth, the odd spark. Not on the disc. Added 2026-12-07. | One soft puff every 60-220 ms per damaged AC: small |
 | WATER SPLASHES | OFF (standard), ON | A splash at each step of an AC walking in water, as the disc's footsteps do, and where a shot meets the water. Added 2026-12-07. | A dozen drops and a few puffs a splash: small |
 | HEAT HAZE | OFF (standard), ON | Hot air shimmers behind a burning booster (fades in as it lights, lingers half a second after) and at the barrel of an energy weapon just fired (laser and pulse rifles, energy arm guns; rises and fades in about half a second). The bend is at most about 2.5 pixels at 480 lines and never touches the HUD. Not on the disc. Added 2026-12-08 on the owner's ask. | One copy of the screen box round the spots and a small grid per spot (up to 24): measured no fps change headless at 640x480; nothing while nothing is hot |
+| MORE FIGHT EFFECTS | with VISUALS (never its own row) | Embers out of fireballs, sparks and grit where rounds land, gun smoke at the barrel; an AC's end throws a shock ring, its plating and dust, then the wreck burns and smoulders; destroyed mission units throw wreckage and smoke. Not on the disc. Added 2026-12-17 ("MORE FIGHT EFFECTS" below). | Small glows and puffs: a normal fight measured within noise; about +1 to +5 ms a frame while a wreck burns right in front of the camera (software renderer, 640x480) |
 | FIGHT INTRO | ON (standard), OFF | Arena and VS fights open with a skippable intro (a glide over the field with the match card, each AC up close, a wide shot), then READY swings the camera into place and fades the HUD in. Online: the host's. docs/FIGHT-INTRO.md. Added 2026-12-07 on the owner's ask. | Nothing in the fight; 14 s before the first round (A skips) |
 | TITLE SCREEN | MOVIE + TITLE (standard), TITLE ONLY, OFF | At start: the intro movie (any button skips), then the title screen; left alone on the title it plays demo fights and the movie in turn. OFF starts at the hub as before. docs/TITLE.md. Added 2026-12-16 on the owner's ask. | Nothing in fights; the films book nothing |
 
 `settings.toml`: `visuals` (0/1) since 2026-12-08. The older per-look keys (`ac_lighting` ... `heat_haze`) are no
 longer read.
+
+## MORE FIGHT EFFECTS (with VISUALS; 2026-12-17)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
+interesting". This is the fight-effects part (hub, menus, map ambience and result screens were other threads').
+Shell casings and scorch marks stay out: the owner skipped both on 2026-12-07.
+
+**What it adds** (all our own, none on the disc; on with VISUALS UPGRADED, all gone with ORIGINAL):
+- **Embers**: every fireball throws 3-5 glowing specks that arc and fall (missiles, rockets, shells, unit blasts).
+- **Where a round lands**: 4-5 sparks bounce back off the AC or the wall and fall (3 slow blue motes for energy
+  weapons); a solid round also knocks a puff of grit off a wall. Blade waves keep the disc's own sparks.
+- **Gun smoke**: a faint wisp at the barrel of solid-round weapons (4 rounds in 10, so machine guns don't fog up).
+- **An AC's end**: two shock rings race out over the floor under it (none when it dies more than 700 units up),
+  its plating flies off in its own paint with bare-metal pieces, dust is kicked up (a splash in water), 26 embers.
+  Then the wreck **burns** for 16 s (flames at its feet and out of the body, a leaning column of black smoke,
+  embers), dying down, and **smoulders** with thin grey smoke for the rest of the round.
+- **A destroyed mission unit**: grey wreckage sized to its body and three puffs of dark smoke; the big ones a ring.
+
+**How.** All in `fx.c` under "MORE EFFECTS": `fx_set_more` (main.c passes `g_settings.visuals`), `ember`/`embers`,
+`more_hit` (called from `shot_ended` before the disc's own flash), `ring_add` + a made ring picture drawn flat with
+the additive blend, `pyre` (per fighter, from the fighter loop of `fx_update`), `ac_blast_more`, `unit_blast_more`.
+Looks only: nothing reads back into the fight, so replays and online play are untouched. With several wrecks
+burning each one's fire and smoke thin out (the rate divides by wrecks / 3), so a 30-AC battle stays inside the
+1,536-particle pool.
+
+**Cost, measured** headless (Mesa's software renderer, one core, 640x480, 4x anti-aliasing, a local frame counter),
+same build with `ACR_NO_MORE_FX=1` as the old look: desert AI-vs-AI fight, 30 s, two runs each: 28.2 / 27.4 fps
+with, 29.2 / 27.3 without (inside the 2 fps run-to-run noise). The worst case, the camera right behind its own
+burning wreck on Dark Warehouse, 15 s: 18.8 / 17.8 with, 19.1 / 19.7 without (+1 to +5 ms a frame, all fill, which
+the software renderer exaggerates). The round is over by then. Android and Xbox: not measured on real hardware.
+
+**Checked.** Headless at 640x480: Dark Warehouse, Ocean Platform (in the sea: splash, no dust), the desert, mission
+C26 (seven guns destroyed at once), deaths on the ground and in the air. Pictures: project files `fight-effects/`.
+Test aids: `ACR_NO_MORE_FX=1` (off), `ACR_KILL_AT="ms[,fighter]"` (an AC loses all AP then),
+`ACR_CAM_OFF="dx,dy,dz"` (a camera that far from the player, looking at it).
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-17 "More fight effects".
 
 ## AC LIGHTING
 
@@ -351,3 +389,24 @@ starts the sky clock there; `ACR_SKYLIFE_AHEAD=1` puts each crossing and one bat
 `ACR_CAM_UP=<units>` tips the fight camera up at the sky.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-17 "Map atmosphere and sky life".
+
+## WARNING LIGHTS (part of VISUALS, 2026-12-17)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around." Our own, not from the discs; on with VISUALS
+UPGRADED, off with ORIGINAL.
+
+**What.** `src/platform/sdl3/beacons.c`: a red lamp on top of each tall structure of an open-air stage (towers,
+pillars, roof corners, wall ends), swelling and fading once every two seconds, each on its own beat, with a soft
+glow while lit. The tops are found from the stage's own drawn faces the first time it is seen: the highest point
+of each 1,200-unit square that is 500 above the stage's ground and 180 clear of 7 of its 8 neighbours; the 14
+tallest, none within 900 of another. Only stages with our backdrop sky (indoors the tops would be the ceiling).
+A lamp is never drawn smaller than about 5 pixels at 480 lines, so far ones still read on a CRT. Hidden by
+whatever stands in front (depth tested). Looks only: the fight never reads them.
+
+**Cost.** At most 28 small faces in two draws; not measured apart (below the noise of the headless timing).
+
+**Checked.** Headless picture of Snow Bunkers (lamps on the far pillars); the log (`ACR_BEACONS_LOG=1`) lists the
+tops on Snow Bunkers (14), Night City (14, roof corners 2,500 up) and Red Dusk Town (3). Other stages not
+pictured; Ocean Platform's posts got none in the view tried. Not seen on a real screen yet.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-17 "Warning lights". `ACR_BEACONS=0` turns them off for a run.
