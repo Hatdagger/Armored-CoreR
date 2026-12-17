@@ -10773,6 +10773,38 @@ int main(int argc, char **argv) {
                     for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
                 }
             }
+            /* The victory camera (docs/CHANGELOG.md, 2026-12-17 "Victory camera"): a won
+             * Arena / versus / Rogue fight swings the winner's camera round to the front
+             * of their AC and back a little. The picture only: the fight, replays and online
+             * play don't see it. Not missions (they fade out), a replay or photo mode. */
+            {
+                static int vc_off = -1;
+                static Uint64 vc_t0;
+                if (vc_off < 0) { const char *e_ = SDL_getenv("ACR_NO_FLAIR"); vc_off = e_ && *e_ && *e_ != '0'; }
+                if (!round_over) vc_t0 = 0;
+                else if (!vc_t0) vc_t0 = SDL_GetTicks();
+                if (!vc_off && round_over && g_rogue_fight != 3 && g_rogue_fight != 6 && !fcam_hides_hud() && cam_ == view &&
+                    round_result == 1 + acr_gen1_battle_team(&battle, view) && battle.f[view].ap > 0) {
+                    const float vt_ = SDL_min(1.0f, (float)(SDL_GetTicks() - vc_t0) / 2600.0f);
+                    const float ve_ = vt_ * vt_ * (3.0f - 2.0f * vt_);   /* eased both ends */
+                    const float piv_[3] = { px, py + CAM_PIVOT, pz };
+                    const float ang_ = ve_ * 2.6f, ca_ = cosf(ang_), sa_ = sinf(ang_), near_ = 1.0f + 0.30f * ve_;   /* and back a little, so the whole AC fits */
+                    const float dx_ = eye[0] - piv_[0], dy_ = eye[1] - piv_[1], dz_ = eye[2] - piv_[2];
+                    eye[0] = piv_[0] + (dx_ * ca_ + dz_ * sa_) * near_;
+                    eye[2] = piv_[2] + (-dx_ * sa_ + dz_ * ca_) * near_;
+                    eye[1] = piv_[1] + dy_ * (1.0f - 0.35f * ve_);   /* comes down a little */
+                    for (int c = 0; c < 3; ++c) look[c] += (piv_[c] - look[c]) * ve_;
+                    if (g_stage_on) {
+                        cam_clip(&g_stage.collision, piv_, eye);
+                        cam_push_out(&g_stage.collision, eye, 60, 60);
+                        int32_t fy_;
+                        if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-eye[1] + 2000, &fy_) &&
+                            eye[1] < (float)-fy_ + 60.0f)
+                            eye[1] = (float)-fy_ + 60.0f;
+                    } else if (eye[1] < 40.0f) eye[1] = 40.0f;
+                    for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
+                }
+            }
             if (vo_ == 0) for (int c = 0; c < 3; ++c) { g_fight_eye[c] = eye[c]; g_fight_look[c] = look[c]; }
             const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] };
             const float up[3] = { 0, 1, 0 };
