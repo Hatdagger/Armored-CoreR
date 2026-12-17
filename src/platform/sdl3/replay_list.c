@@ -46,7 +46,7 @@ static int read_entry(replay_list_entry *e, const char *path) {
     SDL_PathInfo info;
     if (SDL_GetPathInfo(path, &info)) e->mtime = (long long)info.modify_time;
     e->ok = rf_read_info(path, &e->info);
-    e->plays = e->ok && e->info.version == RF_VERSION && e->info.layout == rf_layout();
+    e->plays = e->ok && e->info.version >= 1 && e->info.version <= RF_VERSION && e->info.layout == rf_layout();
     return e->ok;
 }
 

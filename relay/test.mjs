@@ -75,6 +75,14 @@ Date.now = realNow;
 for (let i = 0; i < 5; i++) await call('POST', '/v1/lobbies', { body, ip: '7.7.7.7' });
 ok(rows((await call('GET', '/v1/lobbies')).text).length === 4, 'at most 3 per PC (+1 other)');
 
+// Lobby names go through the word filter (they are shown to everyone).
+r = await call('POST', '/v1/lobbies', { body: 'addr=9.9.9.9:7777\nname=F U C K\npilot=NICE\nmode=0\nstage=1\nbuild=1', ip: '9.9.9.9' });
+{
+  const mine = rows((await call('GET', '/v1/lobbies')).text).find((l) => l[0] === kv(r.text).id);
+  ok(mine && mine[1] === 'AC' && mine[2] === 'NICE', 'a rude lobby name is replaced, a fine pilot name kept');
+  await call('DELETE', '/v1/lobbies/' + kv(r.text).id, { key: kv(r.text).key });
+}
+
 // Builds.
 r = await call('POST', '/v1/builds', { body: 'ACRBUILD 1\nname=TEST\nparts=1,2,3' });
 ok(r.status === 200, 'upload a build');
@@ -93,6 +101,7 @@ const c1 = kv(r.text).code;
 r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 42, 'SECOND'), ip: '2.2.2.2' });
 ok(kv(r.text).code === c1 && kv(r.text).replaced === '1', 'same player + build: replaced, same code');
 ok((await call('GET', '/v1/builds/' + c1)).text.includes('SECOND'), 'the newer copy is served');
+ok(!(await call('GET', '/v1/builds/' + c1)).text.includes('0123456789abcdef'), 'a download never carries the uploader\'s player id');
 r = await call('POST', '/v1/builds', { body: share('fedcba9876543210', 42, 'OTHER PLAYER') });
 ok(kv(r.text).code !== c1 && !kv(r.text).replaced, 'another player: a new entry');
 r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 43, 'OTHER BUILD') });

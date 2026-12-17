@@ -20,6 +20,14 @@
 char *acr_pref_path(void);
 char *acr_save_path(void);
 
+/* Writes a file so that a crash, a kill or a dead battery mid-write can't
+ * leave it cut short or empty: the bytes go to "<path>.new" first, and only
+ * a whole file takes the old one's place (2026-12-17 audit: the save, the
+ * Arena and Rogue Arena progress and the settings were written in place, and
+ * auto save writes them often). Falls back to writing in place where the
+ * swap can't be done. As SDL_SaveFile: true when written. */
+bool acr_save_file(const char *path, const void *data, size_t size);
+
 /* SAVE LOCATION (Android; save_loc.c). The picked folder, "" = the app's
  * own; picked but not reachable when the game started (the app's own folder
  * is used then). */

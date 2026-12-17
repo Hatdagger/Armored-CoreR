@@ -418,6 +418,14 @@ target_sources(acr_net PRIVATE src/net/acr_replay.c)
 add_executable(test_replay tests/test_replay.c)
 target_link_libraries(test_replay PRIVATE acr_net)
 add_test(NAME replay COMMAND test_replay)
+# Damaged input (2026-12-17 audit): packets, shared missions, lists and saves
+# with random damage must never crash, overrun or hang their readers. Not on
+# Windows (it lists folders with dirent and uses alarm()).
+if(UNIX)
+    add_executable(test_damaged_input tests/test_damaged_input.c)
+    target_link_libraries(test_damaged_input PRIVATE acr_net)
+    add_test(NAME damaged_input COMMAND test_damaged_input ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 add_executable(test_models tests/test_models.c)
 target_link_libraries(test_models PRIVATE acr_import_lib)
 add_test(NAME models COMMAND test_models ${CMAKE_CURRENT_BINARY_DIR}/test_models.png)
@@ -466,7 +474,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/fight_replay.c src/platform/sdl3/replay_file.c src/platform/sdl3/replay_list.c src/platform/sdl3/fight_cam.c src/platform/sdl3/end_cam.c src/platform/sdl3/photo_filter.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/quick_match.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
-                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/rogue_sound.c
+                   src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/atmos.c src/platform/sdl3/skylife.c src/platform/sdl3/beacons.c src/platform/sdl3/weather.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/wingmen.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
