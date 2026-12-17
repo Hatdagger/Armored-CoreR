@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Screen motion (messages being received, news ticker, career, challenges, arena lists)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+The information screens' share (the mail lists already had theirs, "Mail motion" below).
+
+**Now.** A shared helper, `src/platform/sdl3/ui_motion.{h,c}` (clock per screen, typed text, sweep, picture scan,
+signal bars, corner marks, count-up), used by:
+- **MAIL** (`mail.c`): an opened thread or mail is "received": the heading is spelled out with a RECEIVING / LINK mark
+  and signal bars at the top right, the page arrives line after line (900 letters a second, a full page in about a
+  second), build and sponsor pictures scan in, NEW blinks. Rows with unread mail show small signal bars.
+- **RAVEN NEWS ticker** (`raven_news.c`): every 5 to 9 seconds the feed glitches for 150 ms (a small jump, a ghost,
+  two streaks of static); an item's tag is lit as it enters; the label's edge flashes as an item reaches it; a glint
+  runs along the band's lower edge.
+- **PILOT CAREER** (`career.c`): the title is spelled out and underlined, the record's numbers count up row by row,
+  the sortie log and titles print line by line, title progress bars fill.
+- **CHALLENGES** (`challenges.c`): the two cards open one after the other, the bonus counts up, a ticking mark and a
+  draining bar by the clock, corner marks on the chosen card, the leaderboard comes in place by place.
+- **Arena ranking lists** (`arena.c` `draw_ladder`): rows slide in one after another, corner marks on your own row, a
+  mark runs under the chosen open challenge. When your rank has changed since the list was last up (same session),
+  your row travels from the old place, the number runs to the new rank and an arrow shows how far (2.6 s).
+- Drawn only: nothing saved, no key, layout or timing change. Every effect ends in about a second and leaves the
+  screen as before.
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: More fight effects (embers, sparks, shock ring, burning wrecks)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
