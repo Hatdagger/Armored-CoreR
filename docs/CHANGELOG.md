@@ -22,6 +22,69 @@ your favourites again.
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). `wingmen.txt` can be deleted. YES still flies
 alone, so key scripts are unchanged; `ACR_NO_WINGMEN=1` hides the WINGMAN choice.
 
+## 2026-12-16: Intro movie, title screen and attract demo
+
+**Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
+
+**Now.** At start: a 41 s intro movie made in the engine (two random disc arena ACs fight on a random arena stage, filmed
+with set shots under black bars, our own story lines, then the logo; any button skips), then a title screen (the logo
+over a slowly circling stage, PRESS START). Left alone on the title for 25 s it plays a DEMO fight, then the movie,
+taking turns; any press goes back. The films are `g_rogue_fight` 6: booked nowhere, never recorded for AI pilot
+training, no save touched. New row SYSTEM > SETTINGS > GRAPHICS > TITLE SCREEN (MOVIE + TITLE standard, TITLE ONLY,
+OFF). Key scripts (`ACR_KEYS`), `--test` and every command line that starts elsewhere skip it. Testing aids
+`ACR_TITLE`, `ACR_TITLE_DEMO`, `ACR_TITLE_NO_MOVIE`, `ACR_TITLE_STAGE`, `ACR_NO_TITLE`, and `ACR_SHOT_EVERY` for
+spaced screenshots. docs/TITLE.md.
+
+**Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
+(`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
+`title_screen` in settings.toml, which older builds simply ignore).
+
+
+
+## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
+
+**Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
+about 17 fps against 42 in a fight on the software test renderer, half of it the hangar's glow and steam sprites,
+and every fight sent the whole stage to the graphics chip again each frame. Owner asked for queued improvements
+without approvals, 2026-12-16; looks must stay the same.
+
+**Now.**
+- `hangar3d.c` `flush_sprites`: one draw per run of sprites with the same blending instead of one draw each
+  (hub 796 -> 519 draws a frame), still sorted far to near. Each sprite is an octagon cut to the radius where its
+  puff still changes a pixel by half a colour step or more (alpha falls off as (1 - d)^2), instead of the whole
+  square. Same picture: against the old build at a frozen hangar clock, 10-28 of 147,000 pixels differed, by 1-4
+  colour steps (rounding along the new triangle edges). Hub 56.4 -> 53.7 ms a frame (17.7 -> 18.6 fps).
+- `acr_render_mesh_kept` (new, `src/render/acr_render_kept.inc`, both back ends): a mesh that stays as it is
+  goes into a vertex buffer once, found by its pointer; `demo_stage_draw` uses it for the stage's faces and far
+  ground. `demo_stage_place_area` marks moved arrays changed, `demo_stage_free_draw` drops them first. Count and
+  first/last vertex are checked as a guard. Falls back to the old path without buffer entry points, with the
+  table (512) full or while the HUD fades. `ACR_NO_KEPT=1` turns it off to compare. No change on the software
+  renderer (it does the same work either way); the gain is on real graphics chips, phones most, unmeasured here.
+  Checked on screen headless with desktop GL and the GLES build (`-DACR_RENDER_GLES=ON`).
+
+**Way back.** Revert this change. Or, for the stage buffers alone: run with `ACR_NO_KEPT=1`, or change
+`acr_render_mesh_kept(` back to `acr_render_mesh(` in `demo_stage_draw`. For the sprites alone: restore
+`flush_sprites` in `hangar3d.c` from before this change.
+## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
+
+**Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
+the MoA, Project Phantasma and AC1 imports) and looked at the menus at 640x480.
+
+**Now.**
+- **C3 Crater Patrol failed at once.** Our missions' battle / rival intros boost you in from 9,000 behind your
+  start; on map 4 that point is outside both area boxes, so the mission ended "Out of area. Combat halted." before
+  you had the controls. `acr_gen1_mspec.c`: the out-of-area test waits while our intro holds the controls
+  (`run.skip_start` set and `run.control_at` still -1); `main.c` sets `control_at = -1` with `skip_start` so a
+  `no_start` spec waits too. Disc missions (no `skip_start`) are unchanged.
+- **Hub details box readable at 480p.** Next to a long entry name (COMMUNITY ARENA) the two info lines were shrunk
+  to fit, down to ~4 px a letter. They now stay at 6 or more and wrap at spaces; the box grows to fit (`garage.c`).
+- **CI:** the Android build retries Gradle up to 3 times and caches Gradle (Maven Central's 429s failed main on
+  2026-12-15 and PR 434); the Linux and Xbox jobs drop the runner's packages.microsoft.com source, whose 403 failed
+  apt-get update.
+
+**Way back.** Revert this change: the `intro_playing` test in `acr_gen1_mspec.c` and the two `control_at = -1`
+lines in `main.c`; the details-box block in `garage.c`; the retry / cache / rm lines in `.github/workflows/build.yml`.
+
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
@@ -39,6 +102,35 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+
+## 2026-12-17: Garage and shop quality-of-life pass
+
+**Why.** Owner, 2026-12-16: "queue up a lot of improvements ... to make the game better", merged without asking.
+This pass makes picking parts quicker: what a part changes, what you can afford, and trying the AC out.
+
+**Now.**
+- **ASSEMBLY, PARTS tab:** a part you are looking at but haven't fitted shows its EN. DRAIN / OUTPUT and WEIGHT
+  against the fitted one (`218 (+40)`, orange when worse). The AC box's totals (EN. SPARE, LEGS LOAD, ARM LOAD,
+  AP) show the AC **as it would be with that part on**, each with how far it moves, and the last line says
+  `IF EQUIPPED: READY FOR SORTIE` or what would stop it (`IF EQUIPPED: TOO HEAVY`, `CAN'T GO ON WITH THESE PARTS`).
+  Worked out on a copy of the garage (`acr_gen1_garage_fit`); nothing is fitted until A, as before.
+- **ASSEMBLY: Start / T = AC TEST** straight away (same check as GARAGE > AC TEST; back in ASSEMBLY after). Not in a
+  Rogue Arena run's garage. "START/T: TEST FIGHT" sits at the top of the AC box.
+- **Details window (Y) in the shop** now sets the part against the one fitted in that slot (the left shoulder for
+  back units), as ASSEMBLY's already did; both now show the difference beside each number (`+132`) and name the
+  part compared (`VS HD-GRY-NX`).
+- **Shop: X sorts the list**: LIST ORDER, PRICE LOW, PRICE HIGH, LIGHTEST, NAME A-Z, and (BUY only) CAN AFFORD,
+  which hides what the credits don't cover. Shown top right as `X SORT: ...`; not saved (opens on LIST ORDER after
+  a restart). Prices over your credits show orange in BUY. The part panel shows `NOW: <fitted part>`.
+- **BUILDS: Start / T loads the build under the cursor at once**, and the window opens on the build the AC came
+  from (docs/BUILDS.md).
+- Main.c: Start / T reach the garage as `GA_START` only while a garage page (not the hangar menu) is open;
+  `ACR_KEYS` takes `start`.
+
+**Way back.** Revert this PR. Nothing in the save changed. The pieces: `GA_START` (garage.h, main.c's mode-0
+input and `script_action`), `shop_sort` / `shop_cmp` / `cat_fitted` and the preview block in
+`assembly_parts_tab` (garage.c), `bld_open(ui, d)` and the `GA_START` case (garage_builds.inc).
+
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
