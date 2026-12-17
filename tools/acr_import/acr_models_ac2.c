@@ -1709,11 +1709,14 @@ static int g_motions(glb *g, ac2_src *a, int set, int lg, const part_nodes *pn, 
     return made;
 }
 
-/* [Gen2] The arena's eight stages (AC2DATA.BIN 150-157) as Gen 1 stage
+/* [Gen2] The arena's eight stages (AC2DATA.BIN 150-157) and the VS mode's
+ * fourteen (170-183, Phase B step B4) as Gen 1 stage
  * files in <out>/gen2/ac2/stages/<id> (acr_stages_ac2.h). A stage that
  * can't be read is left out; the parts are kept either way. */
 static void export_stages(ac2_src *a, const char *out_dir) {
-    for (unsigned id = ACR_AC2_ARENA_FIRST; id < ACR_AC2_ARENA_FIRST + ACR_AC2_ARENA_COUNT; ++id) {
+    for (unsigned k_ = 0; k_ < ACR_AC2_ARENA_COUNT + ACR_AC2_VS_COUNT; ++k_) {
+        /* [Gen2] B4: then the VS mode's fourteen (170-183) */
+        const unsigned id = k_ < ACR_AC2_ARENA_COUNT ? ACR_AC2_ARENA_FIRST + k_ : ACR_AC2_VS_FIRST + k_ - ACR_AC2_ARENA_COUNT;
         size_t n = 0;
         uint8_t *d = src_read(a, id, &n);
         if (!d) continue;
