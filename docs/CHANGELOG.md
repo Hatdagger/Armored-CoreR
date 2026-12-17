@@ -44,6 +44,14 @@ SLUS_200.14's own draw code (run in an emulator) and its pictures from the disc.
 **Way back.** Revert this change (`battle_hud_gen2.c`, the `gen2` HUD fields, `export_hud`, the motion 61 read,
 `gen2_ac_shield`).
 
+## 2026-12-17: [Gen2] AC2 mission maps' own unit models (MTs, Strung's AC) exported
+
+**Why.** Owner, 2026-12-16: much more Gen 2 progress; AC2's story missions still draw MoA's MT as a stand-in.
+
+**Now.** `acr_ac2_stage_export` (`tools/acr_import/acr_stages_ac2.c`) finds a mission map's own unit models (4+
+meshes, after or unplaced among the stage's objects) and writes them as `unit-K.obj` / `.mtl` beside `visual.obj`,
+with their textures. Map 125 gives Strung's AC and its two MTs, 137 and 108 one MT each. Arena stages are unchanged
+(no such models). The game does not use them yet. Notes: docs/research/gen2-stages.md.
 ## 2026-12-17: [Gen 2] Armored Core 2's own fight sounds and computer voice
 
 **Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 10: AC2's sound effects and voice lines from the disc).
