@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Hangar life (the hub's room has more going on)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". This is the hub slice.
+
+**Now.** With VISUALS = UPGRADED (the standard) the hangar behind the main menu gains, in `hangar3d.c`
+(`life_solid`, `life_fx`): a roof crane carrying a crate, a crew (one pacing the right walkway, one at the left
+rail, one walking a new catwalk on the left wall), a status board with moving bars on the right, green chase lamps
+running up the gantry towers, amber beacons on the bay door, dust twinkling in the roof light, one wall lamp that
+stutters, and a slow side-to-side drift of the camera. All of it is drawn from the clock; nothing is saved.
+
+**Way back.** VISUALS = ORIGINAL shows the room as it was (`hangar3d_life(0)`). Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: Hireable AI wingmen (YES / WINGMAN / NO) and ACR ARENA pilots read right
 
 **Why.** Owner, 2026-12-17 ("queue up a lot of improvements ... I want to be surprised"), idea 1 of the

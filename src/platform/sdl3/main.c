@@ -2873,7 +2873,8 @@ static void draw_hangar_ac(int ph, float hud_w, unsigned ms) {
     const float half_w = fmaxf(fabsf(mn[0]), fabsf(mx[0])) > 50 ? fmaxf(fabsf(mn[0]), fabsf(mx[0])) : 0.3f * height;
     float eye[3], target[3];
     hangar3d_view hv;
-    hangar3d_camera(height, half_w, eye, target, &hv);
+    hangar3d_life(g_settings.visuals);   /* VISUALS = ORIGINAL: the room as it was */
+    hangar3d_camera(height, half_w, ms, eye, target, &hv);
     float proj[16], viewm[16];
     acr_mat_perspective(proj, 52.0f * 3.14159265f / 180.0f, (float)w / (float)h, 30.0f, 80000.0f);
     proj[9] = -0.36f;   /* lens shift: the AC sits in the top part of the screen, over the console */
