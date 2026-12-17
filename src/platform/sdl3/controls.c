@@ -145,7 +145,24 @@ static const char *mouse_name(int code) {
     }
 }
 
+/* The device player 1 last pressed something on (training prompts). */
+static int g_last_device = -1;
+int controls_last_device(void) {
+    if (g_last_device >= 0) return g_last_device;
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    SDL_free(ids);
+    return n > 0 || !MOUSE_ON ? CONTROLS_DEV_PAD : CONTROLS_DEV_KEYS;
+}
+
 void controls_mouse_event(const SDL_Event *e) {
+    if ((e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) ||
+        (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && real_mouse(e->button.which)) ||
+        (e->type == SDL_EVENT_MOUSE_WHEEL && real_mouse(e->wheel.which)))
+        g_last_device = CONTROLS_DEV_KEYS;
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+        (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (e->gaxis.value > 16000 || e->gaxis.value < -16000)))
+        g_last_device = CONTROLS_DEV_PAD;
     if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && real_mouse(e->button.which) && e->button.button < 32)
         g_mouse_down |= 1u << e->button.button;
     if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button < 32) g_mouse_down &= ~(1u << e->button.button);
@@ -211,6 +228,23 @@ static const char *input_name(int code) {
     case SDL_GAMEPAD_BUTTON_TOUCHPAD: return "TOUCHPAD";
     default: return "?";
     }
+}
+
+const char *controls_pad_label(int slot, int action) {
+    if (action < 0 || action >= CT_COUNT) return "?";
+    return input_name(g_bind[g_dual[slot & 1]][action]);
+}
+
+const char *controls_key_label(int action) {
+    static char buf[2][48];
+    static int turn;
+    if (action < 0 || action >= CK_COUNT) return "?";
+    char *b = buf[turn ^= 1];
+    const char *k = key_name(g_key[action]);
+    const char *m = MOUSE_ON && g_mouse[action] ? mouse_name(g_mouse[action]) : "";
+    if (m[0]) SDL_snprintf(b, sizeof buf[0], "%s / %s", k, m);
+    else SDL_snprintf(b, sizeof buf[0], "%s", k);
+    return b;
 }
 
 /* Start, Back and the d-pad keep their jobs (menus, reset, moving). */

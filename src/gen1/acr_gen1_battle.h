@@ -134,6 +134,9 @@ typedef struct acr_gen1_weapon {
      * the cadence matches AC2's over time instead of rounding to whole
      * steps (feel pass, 2026-12-10). */
     uint8_t  gen2_reload;
+    /* [Gen2] its row in AC2's weapon table ([gen2] gen2_weapon_row; 0 = a
+     * Gen 1 weapon): AC2's AI treats a few rows on their own (acr_gen2_ai.c). */
+    uint8_t  gen2_row;
     /* Splash (model shots, timed shells): the explosion model the shot ends
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
      * and whether it is a timed shell (full attack, bursts at its fuse). */

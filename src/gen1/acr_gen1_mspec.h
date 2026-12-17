@@ -475,6 +475,9 @@ void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 /* A radio / COM line shown by the map itself (a locked door's line). */
 /* Flag `name` of the running spec is set (0 when it has none). */
 int acr_gen1_mspec_flag(const struct acr_gen1_battle *b, const char *name);
+/* Raises flag `name` of the running spec from outside the script (the
+ * training overlay's lessons, 2026-12-17); 0 when the spec has no such flag. */
+int acr_gen1_mspec_set_flag(struct acr_gen1_battle *b, const char *name);
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 
 /* The floor under fighter `fighter`, as the missions engine keeps it on

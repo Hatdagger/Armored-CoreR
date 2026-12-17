@@ -275,18 +275,62 @@ look, circle blade (or shield), cross boost, triangle change weapon, square fire
   AI reacts with chance +0x3C (pilot data); it reacts only when the projectile is heading at it (both angle
   differences under 20 deg). It then picks a heading 90 deg off the bearing (side by the sign); step 1 looks
   along it (a ray, `0x130E00`) and gives up when something is within 15; step 2 moves that way (`0x130F48`) with the booster held while energy is over 10 %.
-- **Special move (`0x1339B8`, block +0x2630)**, picked at init (`0x134290`) from pilot data +0x1C80 (0-2), or, when
-  that is 3 or more, type 0 for one leg type (legs +0x88 == 2) and none otherwise (inits at 0x3C3840):
-  - types 0 and 1 (`0x133D00` -> `0x133A40`, blade): with a blade in hand (unit +0xB32 == 0), once the target has
-    been inside a distance/angle window (`0x133BD8`) for enough frames and energy allows, press forward +
-    circle (a blade lunge); a jump step presses cross (and cross + circle) for an air lunge. Defaults: 10 %,
-    25 deg, distance 50, 5, 3, 40, 300 frames.
-  - type 2 (`0x134208` -> `0x133E70`, shield; unit +0xB32 == 2): threat = incoming projectile (`0x1340D0`) + the
-    target near and aiming (`0x134110`), x 0.5; raises the shield (circle) when the threat is over a limit and
-    energy is above a floor (defaults 40 %, 20 %, 30 frames).
-- **Extension (`0x134368`, block +0x26C0, unit +0x1860)**: L3 (pad 0x2) by a plan per extension kind, for example
-  `0x1343F8` uses it when the target is in state 11 or 13, within the angle limits and the point 50 ahead is in
-  the area; `0x134590` once, after 60 frames. (Which kind gets which plan: still to read.)
+- **Special move (`0x1339B8`, block +0x2630)**, set up by `0x134290(state, left-arm part, P)`: the type is the
+  left-arm part's byte +0x80 (record w7 low byte: ELS-2772, ELS-3443, ZLS-T/100, LS-MOONLIGHT 0; ZLS-400/SL 1; the
+  four shields 2); with no left-arm part (or a byte of 3 and up), 0 for blade arms (arms +0x88 = w11 low byte 2,
+  ZAW-2/SAMURAI) and 3 (none) otherwise. Inits (table `0x3C3840`): 0 and 1 `0x133D00`, 2 `0x134208`. Each frame
+  the plan runs (none for type 3); `0x133A30` sets a plan (+0x80) with step (+2) and its frame count (+4), which
+  the frame routine counts up while neither changes.
+  - **Blade** (`0x133A40`, numbers from P + 0x1C40, defaults when byte 0 is 0): two windows (`0x133BD8`: the line
+    clear, |height gap +0xE4| under h, ground distance in d0..d1, |+0x100| under a):
+    1. With the arm kind (+0xB32, `0x146FB8`: the left part's kind, or 0 for blade arms, 3 none) 0: target in
+       (h 5, 0..50 m, 25 deg) for more than n frames (0) and the energy share at least 10 %: press forward +
+       circle (0x2010, a lunge) unless the circle timer is busy, and start counting again.
+    2. Only with build bit 26 on the ground, or arm kind 1: in a ground swing (state 11) press cross; else target
+       in (h 3, 40..300 m, 25 deg) for more than n frames (0) and the energy share over +0x28 (never set, so 0):
+       press cross + circle (0x6000, the jump slash).
+    The init writes +0x14 twice (r[1] then r[0x11]), so the second window's energy floor stays 0.
+  - **Shield** (`0x133E70`, arm kind 2): threat = (a shot coming in (`0x1340D0`) + a bladed target near and facing
+    (`0x134110`: fall(ground distance, 12, 3) x (1 - |+0x108| / pi), only when the target's arm kind is 0)) x 0.5.
+    Both use `0x133F78`, a cover test (pitch and bearing from the AC's middle within 20 + shield cover +0x87C /
+    +0x880; 20 is in radians, so it always passes). Shield down: raise (circle) when the energy share is over up
+    (40 %) and the threat at least 0.0001. Shield up (+0x19 = 1): lower when the energy share is at most down
+    (20 %), or once it has been up hold (30) frames and the threat is under 0.1.
+- **Extension (`0x134368`, block +0x26C0)**, set up by `0x1347B0(state, extension part)`: plan by the part's byte
+  +0x80 (w7 low byte), table `0x3C3850`:
+
+  | Kind | Parts | Plan |
+  |---|---|---|
+  | 0 | BEX-BB210 | `0x1343F8`: the target in a blade swing (state 11 or 13), both angles (+0x100, +0x108) under 60 deg, more than 50 m free behind (`0x130E00` at yaw + 180) and the point 50 m behind at least 50 inside the area: press L3 (the back booster) |
+  | 1 | BEX-BD150 | `0x134588`: nothing |
+  | 2 | BEX-BRM-04, BEX-BRM-02 | `0x134590`: once, from frame 61, press L3 if it is off (+0x1860) |
+  | 3, 4 | EEX-AM45, ZEX-RS/HOUND, BEX-BAMS-287, ZEX-AL/REX | `0x134738`: against a target with EWM-FIN-B00 (row 0x47) `0x1345E0`, else as kind 2 (`0x1346E8`) |
+
+  `0x1345E0` keeps the extension on exactly while `0x134630` says so: on unless the target has FIN-B00 ammo and
+  other missile ammo, the AC's own extension ammo (+0xAC8) is under twice the FIN ammo, and the target does not
+  hold the FIN-B00. ACR has no AC2 extensions yet; the AI's L3 presses are dropped.
+- **Build bits** (+0x7A0 as a word, `0x145F30` at the AC set-up): by leg kind from table `0x3C8E48` (two legs bit
+  16; four legs 16, 17; caterpillar 17, 18, 22; hover 22, 25); 17 and 18 for pilot kind 4 and up; 19 blade arms;
+  20 / 21 a part's +0x8D bits; 24 a global option (gp-0x4110 bit 0x800, not known); 26 pilot kind 2 and up. Bit 17
+  picks the standing cannon (below); bit 24 lets the missile style fire on full locks; bit 26 the jump slash.
+
+## Missiles and back cannons in full
+
+- **Missiles (`0x137790`)**: the counters W+0x30.. are the most locks seen, the locks held when the lock was lost,
+  how many to wait for (starts at the weapon's most locks) and the locks now. Locked: locks now = unit +0xFA.
+  Lost: wait for max(1, held - 1) (or 1). Vertical missiles (rows 0x44, 0x53) need 200 m of headroom, others a clear
+  line (else the routine returns non-zero, which restarts the lock count). Then: while the sight is still
+  gathering locks (unit +0xFC) and fewer than wanted are held, fire only when the locks are full (+0x13A = 1) or
+  equal the missiles left, with chance x (0.5 + 0.5 x locks / most), at a target with build bit 24; otherwise fire
+  with the plain chance and wait for one more next time, up to the most seen. ACR feeds +0xFC as "a missile is
+  selected, the cursor is on a target and the locks aren't full" and +0x13A as "the locks are full" (their game
+  writers were not found; a reading of how they are used).
+- **Back cannons (style 3)**: the init (`0x138000`) picks `0x137D68` when build bit 17 is set (four legs,
+  caterpillar, pilot kind 4+): fire as a gun (`0x137DB8`: locked and the lock gate passes, chance W+0x10; else
+  the free cone, W+0x14) whenever the line is clear and the target in range. Otherwise `0x137A90`: standing, with
+  the flags bit 0 clear, inside the area by 10 m, in range, the line clear and both angles under 45 deg, press fire
+  (which kneels); kneeling (state 14), in the sights: let go of forward, back, the strafes and cross (~0x4C50) and
+  fire as a gun; else (inside the area) let go of them with chance 0.8. ACR's AC2 body doesn't kneel yet.
 
 ## Angles
 
@@ -325,12 +369,14 @@ timers, turning (`0x131370` with its predictor `0x1315F0`) and the view tilt (`0
 - The turn press checks where holding the turn would leave the AC against the target's bearing (+0xF4), not the
   heading asked for, with the signed turn speed (0 when standing on the ground).
 
-Not ported: the special moves (`0x1339B8`: blade lunges, the shield) and the extensions (`0x134368`); the
-kneeling cannon variant (unit +0x7A2 bit 1, unknown); missiles (style 2) are simplified (fire when the locks stop
-growing, at the lock chance). The ACR blade and shield still go through ACR's own rules for those.
+Since 2026-12-17 the special moves, the extensions, the missiles in full and both cannon styles are ported too,
+and checked the same way (18,500 cases in all; the VU0 vector subtract `0x276940`, `memset` and the stage ray
+`0x130E00` are replaced by plain stand-ins in the check). The AI's circle presses swing the blade or raise and
+lower the shield through the AC2 body's own rules; L3 (extensions) is dropped until ACR has AC2 extensions.
 Stand-ins in the battle: the AC's height (Gen 1's 10 m), room above it (100 m), no inside parts, back R / L
 by the launcher side.
 
 ## Still to read
 
-Which extension gets which plan; the special moves' and extensions' C port; missile style 2 in full.
+Who writes unit +0xFC and +0x13A (the missile lock state), what sets the global option behind build bit 24, and
+the AC spec byte that becomes the pilot kind (+0x71) for arena Ravens (taken as 0, as for the player).

@@ -8,7 +8,10 @@ Random cases through the AI's leaf routines in SLUS_200.14 and the same ones in 
 the score shapes (0x130A18 / 0x130A80 / 0x130AF0), the stay bonus (0x130B78), the heading
 (0x130D20), the 8-way move (0x130F48), the gun range score (0x137368), the behaviour scores
 (0x135170 ..), the behaviour inits (0x135838, 0x1360C0, 0x136660), a weapon's AI set-up
-(0x1386F0) and the button timers (0x1349D0, 0x134B00, 0x134C18, 0x134C80). The state, the
+(0x1386F0) and the button timers (0x1349D0, 0x134B00, 0x134C18, 0x134C80), the special moves' set-up and
+plans (0x134290, 0x133A40 blade, 0x133E70 shield), the extensions (0x1347B0, then 70
+frames of 0x134368 with its plans) and the missile and cannon firing (0x137790,
+0x137A90, 0x137D68). The state, the
 own AC and the target are fake blocks behind the game's pointers (gp-0x4C54, -0x4C50, -0x4C4C).
 
 Floats are compared within a small tolerance: the PS2 FPU cuts results toward zero and the
@@ -39,6 +42,17 @@ for o in range(0x30000, 0x1a0000, 4):
     struct.pack_into('<I', code, o, w)
 mu.mem_write(0x100000, bytes(code))
 mu.mem_write(0x29e158, struct.pack('<2I', 0x03e00008, 0))     # printf: return
+# memset (0x29E048) stores 128 bits at a time, which unicorn can't run: a byte loop instead
+mu.mem_write(0x29e048, struct.pack('<8I', 0x10C00005, 0, 0xA0850000, 0x24840001, 0x1000FFFB, 0x24C6FFFF, 0x03E00008, 0))
+# 0x276940 (a vector a1 - a2 into a0) runs on VU0: the same in plain FPU code
+_vs = []
+for o in range(0, 16, 4):
+    _vs += [0xC4000000 | 5 << 21 | 0 << 16 | o, 0xC4000000 | 6 << 21 | 1 << 16 | o, 0x46000001 | 1 << 16 | 0 << 11 | 0 << 6,
+            0xE4000000 | 4 << 21 | 0 << 16 | o]
+mu.mem_write(0x276940, struct.pack('<%dI' % (len(_vs) + 2), *_vs, 0x03E00008, 0))
+# 0x130E00 (the free distance along a yaw: the stage's collision) returns the float at FREE
+FREE = 0x1138000
+mu.mem_write(0x130e00, struct.pack('<4I', 0x3C010114, 0xC4208000, 0x03E00008, 0))
 mu.mem_write(STUB, struct.pack('<2I', 0x44C8F800, 0))          # ctc1 t0, $31: round to zero
 mu.reg_write(UC_MIPS_REG_T0, 1); mu.emu_start(STUB, STUB + 4)
 mu.mem_write(GP - 0x4c54, struct.pack('<3I', S, U, T))
@@ -138,7 +152,7 @@ for i in range(600):
     add('binit %d %s' % (bid, ' '.join(map(str, row))), ' '.join(H(v) for v in got))
 
 # ---- a weapon's AI set-up (0x1386F0: a0 = the weapon's AI block, a1 = its table, a2 = the slot)
-STYLE = {0: 0, 0x137460: 1, 0x137790: 2, 0x137a90: 3, 0x1380e8: 4, 0x138210: 5, 0x1382c8: 6, 0x138380: 7, 0x1385a8: 8}
+STYLE = {0: 0, 0x137460: 1, 0x137790: 2, 0x137a90: 3, 0x137d68: 3, 0x1380e8: 4, 0x138210: 5, 0x1382c8: 6, 0x138380: 7, 0x1385a8: 8}
 W = X + 0x200; PT = X + 0x1000
 for i in range(1000):
     clear()
@@ -184,6 +198,143 @@ for i in range(1500):
     call(0x1317e8)
     add('aim %s %s %s %s %s %s %s' % (H(yaw), H(pit), H(ps), H(bear), H(ry), H(pto), H(rp)), '%x' % struct.unpack('<I', mu.mem_read(S + 0xc, 4))[0])
 
+# ---- the special moves and extensions (0x134290, 0x133A40, 0x133E70, 0x1347B0, 0x134368)
+STG = X + 0x8000; PART = X + 0x9000; ARMS = X + 0x9200; SHOT = X + 0x9400
+mu.mem_write(GP - 0x4d0c, struct.pack('<I', STG))
+REENT = struct.unpack('<I', mu.mem_read(0x430abc, 4))[0]
+def seed(v): mu.mem_write(REENT + 0x58, struct.pack('<I', v))
+FN = {0: 0, 0x133a40: 1, 0x133e70: 2}
+EXTFN = {0: 0, 0x1343f8: 1, 0x134588: 2, 0x134590: 3, 0x1346e8: 3, 0x134738: 4, 0x1345e0: 5}
+SB = S + 0x2630
+def u8s(n): return [R.randint(0, 255) for _ in range(n)]
+for i in range(600):
+    clear()
+    left = R.choice([0, 1, 2, 3, 7, 255]); arms = R.choice([0, 1, 2])
+    raw = u8s(0x40)
+    if R.random() < 0.4: raw[0] = 0
+    if R.random() < 0.4: raw[0x20] = raw[0x21] = 0
+    mu.mem_write(PIL + 0x1c40, bytes(raw))
+    mu.mem_write(PART, bytes(0x100)); mu.mem_write(PART + 0x80, bytes([left if left != 255 else 0]))
+    mu.mem_write(ARMS, bytes(0x100)); mu.mem_write(ARMS + 0x88, bytes([arms]))
+    wi(U + 0x770, ARMS)
+    call(0x134290, a=(S, 0 if left == 255 else PART, PIL))
+    b = mu.mem_read(SB, 0x90)
+    fl = struct.unpack_from('<12f', b, 0x14); ints = struct.unpack_from('<2i', b, 0x10)[0], struct.unpack_from('<i', b, 0x24)[0]
+    q = struct.unpack_from('<i2fi', b, 0x40); fn = FN[struct.unpack_from('<I', b, 0x80)[0]]
+    vals = [b[0], fn, ints[0], ints[1], struct.unpack_from('<i', b, 0x40)[0], struct.unpack_from('<i', b, 0x4c)[0]]
+    fs = [struct.unpack_from('<f', b, o)[0] for o in (0x14, 0x18, 0x1c, 0x20, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x44, 0x48)]
+    add('spinit %d %d %s' % (left, arms, ' '.join(map(str, raw))), ' '.join(map(str, vals)) + ' ' + ' '.join(H(v) for v in fs))
+
+def sit(u):
+    """The sensing values and the AC fields the special moves read, random."""
+    v = dict(line=R.randint(0, 1), e4=u(-8, 8), gd=u(0, 320), ry=u(-1.2, 1.2), es=u(0, 1), ft=u(-3, 3),
+             arm=R.choice([0, 1, 2, 3]), st=R.choice([0, 0, 5, 8, 11, 13]), air=R.randint(0, 1),
+             fl=R.choice([0, 0, 0x04000000]), busy=R.choice([0, 0, 0, 1]), up=R.randint(0, 1),
+             pos=[u(-50, 50), u(-20, 0), u(-50, 50)], yaw=u(-3, 3), ht=u(5, 15), cov=[u(0, 1), u(0, 1)],
+             tpos=[u(-50, 50), u(-20, 0), u(-50, 50)], tarm=R.choice([0, 0, 1, 2, 3]), tst=R.choice([0, 8, 11, 13]),
+             shot=R.randint(0, 1), spos=[u(-60, 60), u(-30, 5), u(-60, 60)])
+    return v
+def put(v):
+    wi(S + 0x280c, v['line']); wf(S + 0xe4, v['e4']); wf(S + 0xd4, v['gd']); wf(S + 0x100, v['ry']); wf(S + 0xd0, v['es'])
+    wf(S + 0x108, v['ft'])
+    mu.mem_write(U + 0xb32, bytes([v['arm']])); wi(U + 0xc, v['st'], '<H'); wi(U + 0xe, v['air'], '<H')
+    wi(U + 0x7a0, v['fl'], '<I'); mu.mem_write(U + 0x19, bytes([v['up']]))
+    for k in range(3): wf(U + 0x50 + 4 * k, v['pos'][k]); wf(T + 0x50 + 4 * k, v['tpos'][k]); wf(SHOT + 0x80 + 4 * k, v['spos'][k])
+    wf(U + 0x64, v['yaw']); wf(U + 0xc30, v['ht']); wf(U + 0x87c, v['cov'][0]); wf(U + 0x880, v['cov'][1])
+    mu.mem_write(T + 0xb32, bytes([v['tarm']])); wi(T + 0xc, v['tst'], '<H')
+    wi(S + 0x3028, SHOT if v['shot'] else 0)
+    if v['busy']: wi(S + 0x27b2 + 0xe, 1, '<H'); wi(S + 0x27b2 + 0x10, 0x2000, '<H')
+def sit_txt(v):
+    return ' '.join([str(v['line']), H(v['e4']), H(v['gd']), H(v['ry']), H(v['es']), H(v['ft']), str(v['arm']), str(v['st']),
+                     str(v['air']), str(v['fl']), str(v['busy']), str(v['up'])] + [H(x) for x in v['pos']] +
+                    [H(v['yaw']), H(v['ht']), H(v['cov'][0]), H(v['cov'][1])] + [H(x) for x in v['tpos']] +
+                    [str(v['tarm']), str(v['tst']), str(v['shot'])] + [H(x) for x in v['spos']])
+for i in range(3000):
+    clear(); u = lambda a, b: f32(R.uniform(a, b)); v = sit(u); put(v)
+    blade = R.random() < 0.6
+    n0, n1 = R.randint(0, 6), R.randint(0, 6)
+    pr = dict(f0=R.randint(0, 5), e0=u(0, 1), ang=u(0, 1), dmax0=u(0, 120), hmax0=u(0, 8), f1=R.randint(0, 5), e1=u(0, 1),
+              dmin=u(0, 80), dmax1=u(50, 320), hmax1=u(0, 8), held=R.randint(0, 40), upf=u(0, 1), dnf=u(0, 1), hold=R.randint(0, 40))
+    if blade:
+        wi(SB + 8, n0); wi(SB + 0xc, n1); wi(SB + 0x10, pr['f0']); wf(SB + 0x14, pr['e0']); wf(SB + 0x18, pr['ang'])
+        wf(SB + 0x1c, pr['dmax0']); wf(SB + 0x20, pr['hmax0']); wi(SB + 0x24, pr['f1']); wf(SB + 0x28, pr['e1'])
+        wf(SB + 0x30, pr['dmin']); wf(SB + 0x34, pr['dmax1']); wf(SB + 0x38, pr['hmax1'])
+        call(0x133a40, a=(SB, SB + 0x40))
+        got = '%x %d %d' % (struct.unpack('<I', mu.mem_read(S + 0xc, 4))[0], struct.unpack('<i', mu.mem_read(SB + 8, 4))[0],
+                            struct.unpack('<i', mu.mem_read(SB + 0xc, 4))[0])
+    else:
+        wi(SB + 0x40, pr['held']); wf(SB + 0x44, pr['upf']); wf(SB + 0x48, pr['dnf']); wi(SB + 0x4c, pr['hold'])
+        call(0x133e70, a=(SB, SB + 0x40))
+        got = '%x %d' % (struct.unpack('<I', mu.mem_read(S + 0xc, 4))[0], struct.unpack('<i', mu.mem_read(SB + 0x40, 4))[0])
+    add('special %d %s %d %d ' % (1 if blade else 2, sit_txt(v), n0, n1) +
+        ' '.join(str(pr[k]) if isinstance(pr[k], int) else H(pr[k]) for k in
+                 ('f0', 'e0', 'ang', 'dmax0', 'hmax0', 'f1', 'e1', 'dmin', 'dmax1', 'hmax1', 'held', 'upf', 'dnf', 'hold')), got)
+
+# the extensions: the set-up and 70 frames of the plan through the frame routine 0x134368
+EB = S + 0x26c0
+for i in range(800):
+    clear(); u = lambda a, b: f32(R.uniform(a, b)); v = sit(u); put(v)
+    kind = R.choice([0, 0, 1, 2, 3, 4, 7, 255])
+    mu.mem_write(PART, bytes(0x100)); mu.mem_write(PART + 0x80, bytes([0 if kind == 255 else kind]))
+    nw = R.randint(0, 3); rows = [R.choice([0x40, 0x44, 0x47, 0x47, 0x50]) for _ in range(nw)]
+    cls = [R.choice([0, 1, 1]) for _ in range(nw)]; am = [R.choice([0, 0, 4, 20]) for _ in range(nw)]
+    cur = R.randint(0, 3); ea = R.choice([0, 3, 10, 60]); on = R.randint(0, 1)
+    mu.mem_write(T + 0xb30, bytes([nw])); mu.mem_write(T + 0x1c, bytes([cur]))
+    for k in range(nw):
+        wi(T + 0x8b0 + 0x80 * k, rows[k]); mu.mem_write(T + 0x8b4 + 0x80 * k, bytes([cls[k]])); wi(T + 0x8c8 + 0x80 * k, am[k], '<H')
+    wi(U + 0xac8, ea, '<H'); mu.mem_write(U + 0x1860, bytes([on]))
+    free = R.choice([f32(R.uniform(0, 100)), 1000.0]); wf(FREE, free)
+    for k, o in enumerate((0, 8, 0x10, 0x18)): wf(STG + 0x170 + o, f32([R.uniform(0, 300), R.uniform(0, 300), R.uniform(-300, 0), R.uniform(-300, 0)][k]))
+    area = struct.unpack('<4f', bytes(mu.mem_read(STG + 0x170, 4)) + bytes(mu.mem_read(STG + 0x178, 4)) + bytes(mu.mem_read(STG + 0x180, 4)) + bytes(mu.mem_read(STG + 0x188, 4)))
+    call(0x1347b0, a=(S, 0 if kind == 255 else PART))
+    seq = ['%d' % EXTFN[struct.unpack('<I', mu.mem_read(EB + 8, 4))[0]]]; on0 = on
+    flips = sorted(R.sample(range(70), 3))
+    for f in range(70):
+        if f in flips: on ^= 1; mu.mem_write(U + 0x1860, bytes([on]))
+        wi(S + 0xc, 0)
+        call(0x134368, a=(S,))
+        seq.append('%x.%d.%d' % (struct.unpack('<I', mu.mem_read(S + 0xc, 4))[0], struct.unpack('<H', mu.mem_read(EB, 2))[0],
+                                 struct.unpack('<i', mu.mem_read(EB + 4, 4))[0]))
+    add('ext %d %s %d %s %s %s %d %d %d %s %s %s' % (kind, sit_txt(v), nw, ' '.join(map(str, rows)), ' '.join(map(str, cls)),
+                                                 ' '.join(map(str, am)), cur, ea, on0, ' '.join(map(str, flips)), H(free),
+                                                 ' '.join(H(a) for a in area)), ' '.join(seq))
+
+# ---- missiles (0x137790) and back cannons (0x137A90, 0x137D68): a weapon block W, its table PT
+W = X + 0x200; PT = X + 0x1000
+for i in range(4000):
+    clear(); u = lambda a, b: f32(R.uniform(a, b))
+    style = R.choice([2, 2, 3, 3, 33])
+    k = [R.randint(0, 6) for _ in range(4)]
+    ts, lk, locks, busy, full = R.randint(0, 1), R.randint(0, 1), R.randint(0, 6), R.randint(0, 1), R.choice([0, 1, 2])
+    row = R.choice([0x40, 0x44, 0x47, 0x53, 0x50]); ammo = R.choice([locks, R.randint(0, 20)])
+    ml = R.choice([2, 4, 6]) if style == 2 else R.choice([0, 2, 4, 6])   # no 0 / 0 (the PS2 has no NaN)
+    head = u(100, 300); line = R.randint(0, 1); tf = R.choice([0, 0x01000000]); lc = R.choice([u(0, 1), 0.0, 1.0])
+    fc = R.choice([u(0, 1), 0.0]); rng = u(50, 400); dist = u(0, 450); ry = u(-1.2, 1.2); rp = u(-1.2, 1.2)
+    st = R.choice([0, 0, 14]); flg = R.choice([0, 0, 1]); prev = R.choice([0, 0x8000])
+    pos = [u(-60, 60), u(-5, 0), u(-60, 60)]; area = [u(0, 100), u(0, 100), u(-100, 0), u(-100, 0)]
+    lf = R.randint(0, 20); hd = [R.randint(0, 30), R.randint(0, 40), R.randint(0, 40), R.randint(0, 400)]
+    still = R.randint(0, 60); cone = [R.choice([0, 10, 30]), R.choice([0, 10, 30])]; sd = R.randint(1, 1 << 30)
+    wi(U + 0x130, ts); wi(U + 0x13e, 2 if lk else 0, '<H'); wi(U + 0xfa, locks, '<H'); wi(U + 0xfc, busy, '<H'); wi(U + 0x13a, full, '<h')
+    wf(U + 0xda8, head); wi(S + 0x280c, line); wi(T + 0x7a0, tf, '<I'); wi(U + 0xc, st, '<H'); wi(S + 0x27e0, flg); wi(S + 0x10, prev)
+    wf(S + 0xcc, dist); wf(S + 0x100, ry); wf(S + 0x104, rp); wi(S + 0x303a, still, '<H')
+    for j in range(3): wf(U + 0x50 + 4 * j, pos[j])
+    for j, o in enumerate((0, 8, 0x10, 0x18)): wf(STG + 0x170 + o, area[j])
+    mu.mem_write(X, bytes(0x80)); wi(X, row); wi(X + 0x18, ammo, '<H'); mu.mem_write(X + 0xc, bytes([ml])); wf(X + 0x20, rng)
+    mu.mem_write(W, bytes(0xc0)); wf(W + 0x10, lc); wf(W + 0x14, fc); wi(W + 0x24, lf, '<H')
+    for j in range(4): wi(W + 0x30 + 4 * j, k[j])
+    mu.mem_write(PT + 0x400, bytes(0x20)); mu.mem_write(PT + 0x40c, bytes(cone))
+    mu.mem_write(PT + 0x40f, bytes([hd[0], hd[1], hd[2]])); wi(PT + 0x412, hd[3], '<H')
+    seed(sd)
+    call({2: 0x137790, 3: 0x137a90, 33: 0x137d68}[style], a=(W, PT, X, W + 0x30))
+    ret = 1 if v0() else 0
+    got = '%x %d %s %d %d %d %d %d %d %d' % (struct.unpack('<I', mu.mem_read(S + 0xc, 4))[0], ret,
+                                          H(struct.unpack('<f', mu.mem_read(W + 0x14, 4))[0]), *struct.unpack('<4i', mu.mem_read(W + 0x30, 16)),
+                                          struct.unpack('<H', mu.mem_read(W + 0x24, 2))[0], *mu.mem_read(PT + 0x40c, 2))
+    add('fire %d %s %d %d %d %d %d %d %d %d %d %s %d %d %s %s %s %s %s %s %s %d %d %d %s %s %d %s %d %d %d %d' % (
+        style, ' '.join(map(str, k)), ts, lk, locks, busy, full, row, ammo, ml, line, H(head), tf, sd, H(lc), H(fc), H(rng), H(dist),
+        H(ry), H(rp), ' '.join(H(x) for x in pos), st, flg, prev, ' '.join(H(a) for a in area), ' '.join(map(str, hd)), still,
+        ' '.join(map(str, cone)), lf, 0, 0, 0), got)
+
 out = subprocess.run([sys.argv[2]], input='\n'.join(cases) + '\n', capture_output=True, text=True).stdout.strip().split('\n')
 def close(w, g):
     if w == g: return True
@@ -202,5 +353,8 @@ for c, w, g in zip(cases, want, out):
         bad[op] = bad.get(op, 0) + 1
         if bad[op] <= 4: print('DIFF', c[:160], '| game', w, '| port', g)
 print("cases", tot, "differences", bad or 0)
+print("presses: special", sum(1 for c, w in zip(cases, want) if c.startswith("special") and w.split()[0] != "0"),
+      "extension frames", sum(sum(1 for t in w.split()[1:] if not t.startswith("0.")) for c, w in zip(cases, want) if c.startswith("ext")),
+      "fire", sum(1 for c, w in zip(cases, want) if c.startswith("fire") and w.split()[0] != "0"))
 print("results that are not 0: scores", sum(1 for c, w in zip(cases, want) if c.startswith("score") and w != "00000000"), "turns", sum(1 for c, w in zip(cases, want) if c.startswith("turn") and w != "0"))
 sys.exit(1 if bad or len(out) != len(cases) else 0)

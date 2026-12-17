@@ -185,6 +185,15 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
             a->shield.yaw = (uint16_t)(v[5] < 0 ? 0 : v[5] > 360 ? 360 : v[5]);
         }
     }
+    {   /* [Gen2] the parts' kinds for AC2's own AI; an import from before
+         * them: a shield, a left-arm blade, blade arms, no extension */
+        b->ai_left_kind = b->shield_energy ? 2 : b->arm_l.present && b->has_blade ? 0 : 255;
+        b->ai_arms_type = b->has_blade && !b->arm_l.present ? 2 : 0;
+        b->ai_ext_kind = 255;
+        u8_of(text, "ai_left_kind", &b->ai_left_kind);
+        u8_of(text, "ai_arms_type", &b->ai_arms_type);
+        u8_of(text, "ai_ext_kind", &b->ai_ext_kind);
+    }
     {   /* [Gen2] the FCS (optional: imports from before have none) */
         acr_gen2_fcs *f = &out->fcs;
         int n = 0;
