@@ -17,6 +17,30 @@ ranks, hidden bonus objectives and better pay for an S, for replay value in our 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves keep a `grades` line that older builds
 ignore; nothing else depends on it.
 
+## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
+
+**Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
+about 17 fps against 42 in a fight on the software test renderer, half of it the hangar's glow and steam sprites,
+and every fight sent the whole stage to the graphics chip again each frame. Owner asked for queued improvements
+without approvals, 2026-12-16; looks must stay the same.
+
+**Now.**
+- `hangar3d.c` `flush_sprites`: one draw per run of sprites with the same blending instead of one draw each
+  (hub 796 -> 519 draws a frame), still sorted far to near. Each sprite is an octagon cut to the radius where its
+  puff still changes a pixel by half a colour step or more (alpha falls off as (1 - d)^2), instead of the whole
+  square. Same picture: against the old build at a frozen hangar clock, 10-28 of 147,000 pixels differed, by 1-4
+  colour steps (rounding along the new triangle edges). Hub 56.4 -> 53.7 ms a frame (17.7 -> 18.6 fps).
+- `acr_render_mesh_kept` (new, `src/render/acr_render_kept.inc`, both back ends): a mesh that stays as it is
+  goes into a vertex buffer once, found by its pointer; `demo_stage_draw` uses it for the stage's faces and far
+  ground. `demo_stage_place_area` marks moved arrays changed, `demo_stage_free_draw` drops them first. Count and
+  first/last vertex are checked as a guard. Falls back to the old path without buffer entry points, with the
+  table (512) full or while the HUD fades. `ACR_NO_KEPT=1` turns it off to compare. No change on the software
+  renderer (it does the same work either way); the gain is on real graphics chips, phones most, unmeasured here.
+  Checked on screen headless with desktop GL and the GLES build (`-DACR_RENDER_GLES=ON`).
+
+**Way back.** Revert this change. Or, for the stage buffers alone: run with `ACR_NO_KEPT=1`, or change
+`acr_render_mesh_kept(` back to `acr_render_mesh(` in `demo_stage_draw`. For the sprites alone: restore
+`flush_sprites` in `hangar3d.c` from before this change.
 ## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
 
 **Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
