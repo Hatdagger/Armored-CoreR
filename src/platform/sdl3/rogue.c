@@ -1,4 +1,5 @@
 #include "rogue.h"
+#include "career.h"
 #include "acr_gen1_rogue_mod.h"
 #include "stage_list.h"
 #include "pref_path.h"
@@ -175,10 +176,10 @@ static void save_run(void) {
     char path[1200];
     size_t n = acr_gen1_rogue_write(&R.run, text, sizeof text);
     solo_path(0, path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
     n = acr_gen1_save_write(&R.run.hangar, text, sizeof text);
     solo_path(1, path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
 }
 
 /* Personal bests (2026-12-16): "rogue-bests-<save>.toml", the save's own. */
@@ -198,7 +199,7 @@ static void bests_save(void) {
     char path[1200], text[1024];
     bests_path(path, sizeof path);
     const size_t n = acr_gen1_rogue_bests_write(&R.bests, text, sizeof text);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
 }
 static int upgrades_held(const acr_gen1_rogue *r) {
     int n = 0;
@@ -274,7 +275,7 @@ static void save_defeated_ghost(const acr_gen1_rogue_foe *g, int ghost_attempt, 
         "rank = %d\nbeaten_by_attempt = %d\nparts = [", hex, g->pilot, g->ac, (int)g->rank, attempt + 1);
     for (int s = 0; s < SLOT_COUNT && n < (int)sizeof text - 8; ++s) n += SDL_snprintf(text + n, sizeof text - (size_t)n, "%s%d", s ? ", " : "", g->parts[s]);
     if (n < (int)sizeof text - 64) n += SDL_snprintf(text + n, sizeof text - (size_t)n, "]\noptions = %d\nhuman_plus = %d\n", g->options, g->ai.rebel);
-    SDL_SaveFile(path, text, (size_t)n);
+    acr_save_file(path, text, (size_t)n);
 }
 
 /* ---- setup ---- */
@@ -521,6 +522,7 @@ const rogue_fight *rogue_fight_info(void) { return &R.fight; }
 
 void rogue_fight_over(int result) {
     if (!R.live) return;
+    career_rogue(R.fight.bonus ? "BONUS ROUND" : R.fight.name[1], result == 1, 0);   /* the pilot career (career.h) */
     if (R.fight.bonus) {
         /* A bonus round: a win adds an upgrade that fits the build; a loss
          * costs nothing. Then the pop-up, then PREPARATION as usual. */

@@ -11,10 +11,24 @@
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
+#define NEAR(a, b, e) (fabs((double)(a) - (double)(b)) <= (e))
+
 static void run(acr_gen2_link *l, acr_gen1_ac *g1, acr_gen1_input in, int rate, int steps)
 {
     acr_gen2_input i = acr_gen2_link_input(&in, 0);
     for (int k = 0; k < steps; ++k) acr_gen2_link_step(l, g1, &i, rate, NULL, 20000);
+}
+
+/* Steps at rate with a held tilt (1 up, -1 down, 2 both, 0 none). */
+static void look(acr_gen2_link *l, acr_gen1_ac *g1, int dir, int rate, int steps)
+{
+    acr_gen1_input in;
+    memset(&in, 0, sizeof in);
+    acr_gen2_input i = acr_gen2_link_input(&in, 0);
+    for (int k = 0; k < steps; ++k) {
+        acr_gen2_link_step(l, g1, &i, rate, NULL, 20000);
+        acr_gen2_link_look(l, g1, dir);
+    }
 }
 
 static void fresh(acr_gen2_link *l, acr_gen1_ac *g1, uint16_t yaw)
@@ -57,6 +71,22 @@ int main(void)
     fresh(&l, &g1, 0);
     run(&l, &g1, right, 60, 20);
     EXPECT(g1.yaw > 0 && g1.yaw < 2048);
+    {   /* Sync 2026-12-17: a half push of the right stick (or mouse aim)
+         * turns slower; the d-pad / a full push (127) as AC2's buttons. */
+        const uint16_t full = g1.yaw;
+        acr_gen1_input half = right, push = right;
+        half.stick_rx = 64; push.stick_rx = 127;
+        EXPECT(acr_gen2_link_input(&half, 0).turn_amount == 64);
+        EXPECT(acr_gen2_link_input(&right, 0).turn_amount == 0);
+        fresh(&l, &g1, 0);
+        run(&l, &g1, half, 60, 20);
+        EXPECT(g1.yaw > 0 && g1.yaw < full);
+        fresh(&l, &g1, 0);
+        run(&l, &g1, push, 60, 20);
+        EXPECT(g1.yaw == full);
+        half.modern = 1;   /* SP-MODERN's own stick rules: not this */
+        EXPECT(acr_gen2_link_input(&half, 0).turn_amount == 0);
+    }
 
     /* Gen 1's own pace (22 steps a second) still runs 60 AC2 frames a second. */
     fresh(&l, &g1, 0);
@@ -140,6 +170,27 @@ int main(void)
         EXPECT(f.gen2_temp_limit == 5800000 && f.gen2_cool > 2900 && f.gen2_cool < 3000 && f.gen2_cool_over > 8800 && f.gen2_cool_over < 8900);
     }
 
+    {   /* [Gen2] B6: AC2's view tilt: speeds up over 20 frames to 0.027 rad a frame, stops at 67.5 degrees */
+        fresh(&l, &g1, 0);
+        look(&l, &g1, 1, 60, 1);
+        EXPECT(NEAR(l.pitch_speed, ACR_GEN2_LOOK_ACCEL, 1e-6) && g1.pitch_fine > 0);
+        look(&l, &g1, 1, 60, 19);
+        EXPECT(NEAR(l.pitch_speed, ACR_GEN2_LOOK_TOP, 1e-6));
+        look(&l, &g1, 0, 60, 2);
+        EXPECT(NEAR(l.pitch_speed, ACR_GEN2_LOOK_TOP - 2 * ACR_GEN2_LOOK_BRAKE, 1e-6));
+        look(&l, &g1, 0, 60, 1);
+        EXPECT(NEAR(l.pitch_speed, 0.0, 1e-6));               /* stops in 3 frames */
+        look(&l, &g1, 1, 22, 200);
+        EXPECT(NEAR(l.pitch, ACR_GEN2_LOOK_LIMIT, 1e-6));
+        EXPECT(g1.pitch > 760 && g1.pitch < 772);           /* 1.1781 rad = 768 Gen 1 units, over Gen 1's 751 */
+        look(&l, &g1, 2, 60, 1);                            /* both: level, eased out over 27 frames */
+        EXPECT(l.pitch == 0.0f && l.look_hold == ACR_GEN2_LOOK_HOLD && g1.pitch > 700);
+        look(&l, &g1, 2, 60, ACR_GEN2_LOOK_HOLD);
+        EXPECT(g1.pitch == 0);
+        look(&l, &g1, -1, 60, 1);                           /* a fresh press frees it at once */
+        EXPECT(l.pitch < 0.0f);
+    }
+
     {   /* the AI's overboost: lit far off on full energy, put out up close; the charge is never called off */
         fresh(&l, &g1, 0);
         run(&l, &g1, none, 60, 30);
@@ -155,7 +206,7 @@ int main(void)
         acr_gen2_link_step(&l, &g1, &ob, 60, NULL, 20000);
         EXPECT(l.ac.ob_charge > 0);
         EXPECT(!acr_gen2_link_ai_overboost(&l, 400.0f, 1));     /* charging: a press would cancel it */
-        run(&l, &g1, fwd, 60, ACR_GEN2_OB_CHARGE_FRAMES + 10);
+        run(&l, &g1, fwd, 60, ACR_GEN2_OB_IGNITE_FRAMES + 5);
         EXPECT(l.ac.state == ACR_GEN2_ST_OVERBOOST);
         EXPECT(!acr_gen2_link_ai_overboost(&l, 400.0f, 1));     /* on and still far: keep going */
         EXPECT(acr_gen2_link_ai_overboost(&l, 50.0f, 1));       /* arrived: put it out */

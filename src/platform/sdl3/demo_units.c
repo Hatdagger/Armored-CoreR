@@ -660,6 +660,7 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
         }
         g_custom_on = 1;
         SDL_Log("mission %s \"%s\": our own mission on map %02d, layout %s", g_custom.id, g_custom.name, map, g_custom.layout);
+        if (SDL_getenv("ACR_AI_CLASSIC")) g_spec.ours_classic = 1;   /* testing aid: without the unit tactics */
     } else {
         if (how && !SDL_strcmp(how, "off")) return NULL;
         size_t len = 0;

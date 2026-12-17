@@ -349,6 +349,11 @@ typedef struct acr_gen1_mspec {
      * (acr_gen1_unit_set_ours) unless the file says ai = "disc" (then
      * the disc's kinds, as before 2026-12-09). */
     uint8_t  ours_ai;
+    /* Our mission files: `ai = "classic"` plays our enemy AI without the
+     * unit tactics of 2026-12-17 (cover, flanking, falling back, focus fire,
+     * calls for help; acr_gen1_battle.c "Unit tactics"). The platform's
+     * ACR_AI_CLASSIC=1 sets it too (to compare). */
+    uint8_t  ours_classic;
     /* Our mission files: placements (bit n) on the player's side (team 0;
      * `allies`), and placements held back until an event spawns them
      * (`later` and the waves; they are not made at their section). */

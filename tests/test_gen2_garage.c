@@ -186,6 +186,34 @@ static void test_parse(void) {
     CHECK(!acr_gen2_shop_find(&shop, 9999));
 }
 
+/* [Gen2] Another Age's new parts (shop-aa.toml, from an AA disc import) are
+ * added after AC2's; an id AC2's shop already has is skipped. The two below
+ * are as acr-import wrote them from the AA disc. */
+static void test_another_age(void) {
+    static const char k_aa[] =
+        "# Armored Core 2: Another Age's new parts\n"
+        "[[part]]\nf = 4005\ncat = \"legs\"\nname = \"ZLR-ARROW\"\ntype = \"FLOAT LEGS\"\nprice = 97000\nmaker = 0\naa = 1\n"
+        "w = [2477, 2954, 0, 0, 16856, 0, 0, 2880, 412, 478, 965, 4, 3930, 648, 130, 1135, 1220, 0, 3265, 22000, 5070, 10, 122, 10, 30, 0, 16256, 52429, 16268, 39322, 16281, 26214]\n"
+        "[[part]]\nf = 4027\ncat = \"arm_r\"\nname = \"EWG-RF-10LB\"\ntype = \"RIFLE\"\nprice = 39900\nmaker = 1\naa = 1\n"
+        "w = [498, 14, 0, 0, 16784, 0, 0, 0, 1, 57, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n"
+        "weapon = [350, 120, 60, 23]\n"
+        "[[part]]\nf = 3420\ncat = \"core\"\nname = \"NOT AC2'S\"\nprice = 1\naa = 1\n";
+    static acr_gen2_shop s;
+    s = shop;
+    CHECK(acr_gen2_shop_parse_more(k_aa, &s) == shop.count + 2);
+    const acr_gen2_shop_part *legs = acr_gen2_shop_find(&s, 4005), *rifle = acr_gen2_shop_find(&s, 4027);
+    CHECK(legs && legs->aa && legs->cat == ACR_GEN2_CAT_LEGS && legs->price == 97000);
+    CHECK(acr_gen2_legs_own_booster(legs));                                     /* hover: no booster */
+    CHECK(rifle && rifle->aa && rifle->has_weapon && rifle->weapon[0] == 350);
+    CHECK(!strcmp(acr_gen2_shop_find(&s, 3420)->name, "ZCX-F/ROOK"));         /* AC2's part wins */
+    CHECK(!acr_gen2_shop_find(&s, 3420)->aa);
+    acr_gen2_garage_ac ac;
+    acr_gen2_garage_ac_default(&ac);
+    int rm = 0;
+    CHECK(acr_gen2_equip(&s, &ac, ACR_GEN2_SLOT_ARM_R, 4027, &rm) == ACR_GEN2_EQ_OK);
+    CHECK(acr_gen2_shop_parse_more(NULL, &s) == shop.count + 2);
+}
+
 static void test_default_fits(void) {
     acr_gen2_garage_ac ac;
     acr_gen2_garage_ac_default(&ac);
@@ -282,7 +310,7 @@ static void test_options(void) {
 static void test_garage_and_shop(void) {
     acr_gen2_garage g;
     acr_gen2_garage_new(&g);
-    CHECK(g.all_parts == 1 && g.credits == 0);
+    CHECK(g.all_parts == 1 && g.credits == 0 && g.versus_gen1 == 0);
     CHECK(acr_gen2_owned(&g, 3420) == 1 && acr_gen2_spare(&g, 3420) == 0);
     CHECK(acr_gen2_buy(&shop, &g, 3422) == ACR_GEN2_SHOP_NO_CREDITS);
     g.credits = 100000;
@@ -311,12 +339,14 @@ static void test_garage_and_shop(void) {
     snprintf(g.ac.emblem, sizeof g.ac.emblem, "g:12");          /* [Gen2] AC2's preset emblem 12 */
     snprintf(g.stored[1].emblem, sizeof g.stored[1].emblem, "u:user-003\"x");   /* a stray quote is dropped */
     g.credits = -1234;
+    g.versus_gen1 = 1;   /* [Gen2] B4 */
     static char text[16384];
     const int n = acr_gen2_garage_write(&g, text, sizeof text);
     CHECK(n > 0);
     acr_gen2_garage r;
     CHECK(acr_gen2_garage_parse(text, &r));
     CHECK(r.credits == -1234 && r.all_parts == 0 && !strcmp(r.ac.name, "MY AC"));
+    CHECK(r.versus_gen1 == 1);
     CHECK(!memcmp(r.ac.slot, g.ac.slot, sizeof r.ac.slot) && r.ac.options == 0x24);
     CHECK(acr_gen2_owned(&r, 3620) == 2 && acr_gen2_owned(&r, 3420) == 1 && r.own_count == g.own_count);
     CHECK(!r.stored_used[0] && r.stored_used[1] && r.stored[1].slot[ACR_GEN2_SLOT_CORE] == 3420);
@@ -353,6 +383,7 @@ static void test_earn(void) {
 
 int main(void) {
     test_parse();
+    test_another_age();
     test_earn();
     test_default_fits();
     test_fitting();

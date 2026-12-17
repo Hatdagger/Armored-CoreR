@@ -127,6 +127,12 @@ opponent, by arena and rank: `MOA 3 GREAT S. / MAX`; AC2 left out), STAGE. Comma
 Checked with no screen on 2026-12-15: 4 copies on 127.0.0.1, MoA rank 3 on Green Silo, 8 ACs: 59 checks in step on
 every guest, no desync; the NETWORK screen's rows at 640x480.
 
+## AI wingmen in empty co-op seats (2026-12-17)
+
+In a co-op mission or co-op Arena, PLAYERS is the seats on the players' side; seats no player took at the start are
+flown by named ACR ARENA / DEEP LEAGUE Ravens (fighters after the players, labelled "(AI)"), and the co-op Arena has
+a foe copy per seat. Details: docs/WINGMEN.md "Co-op seats".
+
 ## Versus missions in a big match (step 5b, 2026-12-13)
 
 Owner: "versus missions with squads of up to 3 or 4" "per side". A mission file with `side_b_at = [x, y, z,

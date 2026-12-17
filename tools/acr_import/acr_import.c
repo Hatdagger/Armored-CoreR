@@ -310,6 +310,11 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
     acr_disc disc;
     memset(stats, 0, sizeof *stats);
     if (!acr_disc_open(&disc, disc_path, err, err_size)) return 0;
+    if (acr_disc_is_aa(&disc)) {         /* [Gen2] Another Age: its new parts beside AC2's (AC2 imported first) */
+        const int ok = acr_export_aa_parts(&disc, out_dir, &stats->aa_parts, err, err_size);
+        acr_disc_close(&disc);
+        return ok;
+    }
     if (acr_disc_is_ac2(&disc)) {        /* Armored Core 2 (Gen 2): part models beside the Gen 1 import */
         const int ok = make_dirs(out_dir, 1) && acr_export_ac2_models(&disc, out_dir, &stats->ac2_parts, err, err_size);
         if (!ok && err && !err[0]) set_err(err, err_size, "cannot create", out_dir);

@@ -306,6 +306,23 @@ static int in_box(const acr_gen1_battle *b, int i, int32_t range, uint16_t box_w
 
 static int32_t sight_range(const acr_gen1_weapon *w) { return w->lock_range ? w->lock_range : w->range; }
 
+int acr_gen1_battle_aim_info(const acr_gen1_battle *b, int i, int32_t *dyaw, int32_t *dpitch, int32_t *box_w,
+                             int32_t *box_h) {
+    const int t = acr_gen1_battle_target_any(b, i);
+    tview tv;
+    if (t < 0 || !view_of(b, t, &tv) || !tv.alive) return 0;
+    const acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_weapon *w = f->weapons && f->current < f->weapons ? &f->weapon[f->current] : NULL;
+    const int boxed = w && w->kind != ACR_GEN1_BLADE && w->box_w;
+    const uint32_t dist = sight_angles_to(b, i, t, dyaw, dpitch);
+    /* past the sight's reach (or the blade's few hundred units): no pull */
+    const int32_t reach = boxed ? sight_range(w) : 6000;
+    if ((int64_t)dist > (int64_t)reach) return 0;
+    *box_w = boxed ? w->box_w : 0;
+    *box_h = boxed ? w->box_h : 0;
+    return 1;
+}
+
 static void drop_locks(acr_gen1_fighter *f) {
     f->lock_wait = f->lock_lead = 0;
     f->locked = 0;
@@ -2030,7 +2047,16 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
      * +0x48 = 0), so switching waits out the reload (and the post-shot
      * hold, during which the wait doesn't count). A kneeling AC stands up
      * (0x800830A8). Leaving the blade (not in the game's cycle) is at once. */
-    if (f->switch_pending && (!f->cooldown || blade_current)) {
+    /* [Gen 2] AC2 switches at once, mid-reload too (0x147e40 sets the
+     * weapon in hand on the press), and each weapon keeps its own reload,
+     * counted down only while it is in hand (0x14a47c): the one put away
+     * keeps what it had left, the one drawn picks up what it kept. */
+    if (f->gen2 && f->switch_pending && !blade_current) {
+        f->gen2_wait[f->current] = f->cooldown;
+        f->cooldown = f->gen2_wait[f->switch_to];
+        f->gen2_wait[f->switch_to] = 0;
+    }
+    if (f->switch_pending && (!f->cooldown || blade_current || f->gen2)) {
         f->current = f->switch_to;
         f->switch_pending = 0;
         drop_locks(f);
@@ -3647,6 +3673,31 @@ static int unit_thinks(const acr_gen1_battle *b, int ui) { return ((b->tick_coun
  * or 60 (the cruiser): then never. */
 #define PICK_M1_FAR_A 59
 #define PICK_M1_FAR_B 60
+/* Unit tactics (2026-12-17, see "Unit tactics" below) play in our mission
+ * files unless the file says ai = "classic". */
+static int tactics_on(const acr_gen1_battle *b) {
+    const acr_gen1_mspec *s = b->mission.spec;
+    return s && s->ours_ai && !s->ours_classic;
+}
+/* Focus fire (unit tactics): a candidate's score (smaller is picked) is
+ * scaled down the more hurt it is, to 60% at no AP left, and halved while
+ * a team-mate's call for help names it (o_focus). */
+#define TAC_HURT_PULL  40
+static int64_t tactics_pick_score(const acr_gen1_battle *b, const acr_gen1_unit *u, int id, int64_t score) {
+    int32_t ap = 0, ap_max = 0;
+    if (is_unit(id)) {
+        const acr_gen1_unit *o = &b->unit[id - ACR_GEN1_MAX_FIGHTERS];
+        ap = o->ap;
+        ap_max = o->ap_max;
+    } else {
+        ap = b->f[id].ap;
+        ap_max = b->f[id].ap_max;
+    }
+    if (ap_max > 0 && ap >= 0 && ap < ap_max)
+        score = score * (100 - TAC_HURT_PULL + (int64_t)TAC_HURT_PULL * ap / ap_max) / 100;
+    if (u->o_alert && u->o_focus == id + 1) score /= 2;
+    return score;
+}
 static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
     const acr_gen1_unit *u = &b->unit[ui];
     const int n = acr_gen1_battle_fighters(b);
@@ -3673,6 +3724,7 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
                 if (k != ui && b->unit[k].active && (b->unit[k].team & 1) == (u->team & 1) && b->unit[k].target == id) ++on;
             score = score * on / mates;
         }
+        if (u->brain == ACR_GEN1_BRAIN_OURS && tactics_on(b)) score = tactics_pick_score(b, u, id, score);
         if (m1 && j < n) {
             /* +0x30 is the section of the floor under the AC (the ground
              * routine 0x8007E238), so "on the cruiser" = its deck under the
@@ -6048,8 +6100,168 @@ static int ours_walk(acr_gen1_battle *b, acr_gen1_unit *u, int d) {
     return ours_move(b, u, dx, dz);
 }
 
+/* ---- Unit tactics ----
+ * Owner, 2026-12-17 (autonomous improvement night): make our own mission
+ * AI smarter: units use cover, flank, fall back when hurt, focus fire and
+ * call for help, with the difficulty kept fair. All ours, not the disc's,
+ * and only in our mission files (tactics_on; `ai = "classic"` or the
+ * platform's ACR_AI_CLASSIC=1 plays the AI as before). Nothing here changes
+ * damage, AP, reach or fire rates: only where units stand and whom they aim
+ * at. Way back: docs/CHANGELOG.md, 2026-12-17 "Unit tactics".
+ * - Fall back: a walker, heavy, glider, vehicle, flyer, hover or AC unit
+ *   that drops under TAC_FLEE_PCT of its AP backs off for TAC_FLEE_TICKS
+ *   (still facing and firing), once a fight. Turrets and creatures don't.
+ * - Call for help: a unit hit (at most every TAC_HELP_CD ticks) names its
+ *   attacker to its side's units within TAC_HELP_R; for TAC_ALERT ticks
+ *   they favour that target (unit_pick halves its score).
+ * - Focus fire: a hurt enemy scores up to TAC_HURT_PULL percent nearer in
+ *   unit_pick, so a squad finishes what it started (team-mate sharing as
+ *   before still spreads them over the player and the allies).
+ * - Flank: one walker, glider or vehicle in three keeps circling its
+ *   target's side instead of holding (each next one the other way: pincers).
+ * - Cover: a walker, heavy or glider in its range band whose gun is
+ *   reloading (TAC_DUCK_WAIT ticks or more) steps sideways behind cover
+ *   when a step or two that way (TAC_PEEK each) puts the map between it and its
+ *   target; reloaded, it steps back out (peeks). One that can't see its
+ *   target steps the way that has a line, else comes forward. AC units do
+ *   the same round their target (BALANCED, SNIPER, COVER and RESERVE).
+ *   Boss ACs keep their own pattern: they only call for help. */
+#define TAC_FLEE_PCT    30       /* percent of its AP */
+#define TAC_FLEE_TICKS  130      /* about 6 s at 22 ticks a second */
+#define TAC_FLEE_FAR    2500     /* this far past its band (AC units: past where it is) */
+#define TAC_FLEE_MAX    8000     /* but no farther off its target than this (or where it is) */
+#define TAC_HELP_R      7000
+#define TAC_HELP_CD     110
+#define TAC_ALERT       180
+#define TAC_PEEK        520      /* world units sideways a cover spot is looked for */
+#define TAC_DUCK_WAIT   28       /* gun wait left worth ducking for (AC units: TAC_ACU_DUCK_WAIT) */
+#define TAC_ACU_DUCK_WAIT 25
+#define TAC_FLANK_EVERY 3
+
+/* 1 when the map stops a line from `a` to `e` (world units), as unit_sees:
+ * breakables don't hide. */
+static int tactics_blocked(const acr_gen1_battle *b, const int32_t a[3], const int32_t e[3]) {
+    if (!b->stage) return 0;
+    int32_t hit_t;
+    int area = -1;
+    if (!acr_gen1_stage_segment_area(b->stage, a, e, &hit_t, &area)) return 0;
+    if (area < 0) return 1;
+    for (int i = 0; i < b->gim.breakables; ++i)
+        if (b->gim.breakable[i].area == area) return 0;
+    return 1;
+}
+
+/* Would its target see it `dx`, `dz` world units from where it stands
+ * (its chest, 2/3 up)? */
+static int tactics_seen_from(const acr_gen1_battle *b, const acr_gen1_unit *u, const tview *t, int32_t dx, int32_t dz) {
+    const int32_t e[3] = { t->x / 64, (t->y - t->up) / 64, t->z / 64 };
+    const int32_t p[3] = { u->x / 64 + dx, u->y / 64 - (int32_t)u->height * 2 / 3, u->z / 64 + dz };
+    return !tactics_blocked(b, e, p);
+}
+
+/* Every tick: the clocks. */
+static void tactics_tick(acr_gen1_unit *u) {
+    if (u->o_flee) --u->o_flee;
+    if (u->o_alert && !--u->o_alert) u->o_focus = 0;
+    if (u->o_help_cd) --u->o_help_cd;
+}
+
+/* Every think: hits since its last look; falling back, calling for help. */
+static void tactics_look(acr_gen1_battle *b, int ui, int can_flee) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (!u->o_ap_seen) {                             /* its first look */
+        u->o_ap_seen = u->ap > 0 ? u->ap : 1;
+        if (!u->acu && ui % TAC_FLANK_EVERY == 1 &&
+            (u->o_cls == ACR_GEN1_OURS_WALKER || u->o_cls == ACR_GEN1_OURS_GLIDER || u->o_cls == ACR_GEN1_OURS_VEHICLE)) {
+            u->o_role = 1;
+            u->o_side = (uint8_t)((ui / TAC_FLANK_EVERY) & 1);
+        }
+        return;
+    }
+    const int hurt = u->ap < u->o_ap_seen;
+    u->o_ap_seen = u->ap > 0 ? u->ap : 1;
+    if (!hurt || u->ap <= 0) return;
+    if (can_flee && !u->o_fled && u->ap_max > 0 && (int64_t)u->ap * 100 < (int64_t)u->ap_max * TAC_FLEE_PCT) {
+        u->o_fled = 1;
+        u->o_flee = TAC_FLEE_TICKS;
+        u->o_duck = 0;
+        ++b->tactics.flee;
+    }
+    const int by = u->hit_by;
+    tview v;
+    if (u->o_help_cd || by < 0 || team_of(b, by) == (u->team & 1) || !view_of(b, by, &v) || !v.alive) return;
+    u->o_help_cd = TAC_HELP_CD;
+    ++b->tactics.help;
+    for (int k = 0; k < b->units; ++k) {
+        acr_gen1_unit *o = &b->unit[k];
+        if (!o->active || o->down || o->ap <= 0 || o->brain != ACR_GEN1_BRAIN_OURS || (o->team & 1) != (u->team & 1)) continue;
+        const int64_t dx = (o->x - u->x) / 64, dz = (o->z - u->z) / 64;
+        if (dx * dx + dz * dz > (int64_t)TAC_HELP_R * TAC_HELP_R) continue;
+        if (k != ui && o->target != by) ++b->tactics.answered;
+        o->o_focus = (uint8_t)(by + 1);
+        o->o_alert = TAC_ALERT;
+    }
+}
+
+/* Which way to go this think for a ground unit of ours (walkers, heavies,
+ * gliders, vehicles), before the plain range band; 0 = the band decides. */
+static int tactics_decide(acr_gen1_battle *b, acr_gen1_unit *u, const tview *t) {
+    const int cls = u->o_cls;
+    if (!t || cls == ACR_GEN1_OURS_TURRET || cls == ACR_GEN1_OURS_CREATURE || cls == ACR_GEN1_OURS_FLYER ||
+        cls == ACR_GEN1_OURS_HOVER)
+        return 0;
+    const ours_wpn *w = &k_ours_wpn[u->o_wpn];
+    const int32_t d = ours_dist(u, t);
+    if (u->o_flee) {                                  /* falling back, still facing it */
+        const int32_t to = w->far_ + TAC_FLEE_FAR < TAC_FLEE_MAX ? w->far_ + TAC_FLEE_FAR : TAC_FLEE_MAX;
+        if (d >= to) u->o_move = OURS_IDLE;
+        else if (cls != ACR_GEN1_OURS_VEHICLE && urand(b, 100) < 25) u->o_move = u->o_side ? OURS_RIGHT : OURS_LEFT;
+        else u->o_move = OURS_BACK;
+        return 1;
+    }
+    if (d > w->far_ || d < w->near_) { u->o_duck = 0; return 0; }
+    if (cls != ACR_GEN1_OURS_VEHICLE) {
+        /* a step either way: right is its facing + 1024 (ours_walk) */
+        const int32_t rx = acr_gen1_sin((uint16_t)((u->yaw + 1024) & 4095)) * TAC_PEEK / 4096;
+        const int32_t rz = acr_gen1_cos((uint16_t)((u->yaw + 1024) & 4095)) * TAC_PEEK / 4096;
+        if (u->los && u->timer >= TAC_DUCK_WAIT && !u->burst) {
+            const int first = (int)(urand(b, 2));     /* which side it tries first; a step, then two */
+            for (int i = 0; i < 4; ++i) {
+                const int right = (first + i) & 1, far = 1 + i / 2;
+                if (tactics_seen_from(b, u, t, (right ? rx : -rx) * far, (right ? rz : -rz) * far)) continue;
+                u->o_move = right ? OURS_RIGHT : OURS_LEFT;
+                u->o_side = (uint8_t)right;
+                u->o_duck = 1;
+                ++b->tactics.duck;
+                return 1;
+            }
+        } else if (!u->los) {
+            if (u->o_duck && u->timer < TAC_DUCK_WAIT / 2) {   /* about reloaded: back out the way it came */
+                u->o_side ^= 1;
+                u->o_move = u->o_side ? OURS_RIGHT : OURS_LEFT;
+                u->o_duck = 0;
+                ++b->tactics.peek;
+                return 1;
+            }
+            if (u->o_duck) { u->o_move = OURS_IDLE; return 1; }   /* stays in cover while it reloads */
+            for (int right = 0; right < 2; ++right)
+                if (tactics_seen_from(b, u, t, right ? rx : -rx, right ? rz : -rz)) {
+                    u->o_move = right ? OURS_RIGHT : OURS_LEFT;
+                    u->o_side = (uint8_t)right;
+                    return 1;
+                }
+            u->o_move = OURS_FWD;
+            return 1;
+        }
+    }
+    u->o_duck = 0;
+    if (u->o_role) { u->o_move = u->o_side ? OURS_RIGHT : OURS_LEFT; return 1; }   /* a flanker keeps circling */
+    return 0;
+}
+
 /* Which way to go, every think: the range band. */
 static void ours_decide(acr_gen1_battle *b, acr_gen1_unit *u, const tview *t) {
+    if (tactics_on(b) && tactics_decide(b, u, t)) return;
     const ours_wpn *w = &k_ours_wpn[u->o_wpn];
     if (!t) { u->o_move = OURS_IDLE; return; }
     const int32_t d = ours_dist(u, t);
@@ -6133,7 +6345,9 @@ static void ours_fly(acr_gen1_battle *b, acr_gen1_unit *u, const tview *t) {
     const ours_cls *c = &k_ours_cls[u->o_cls];
     int32_t want_x = 0, want_z = 0;
     if (t) {
-        const int32_t d = ours_dist(u, t), r = (w->near_ + w->far_) / 2;
+        const int32_t d = ours_dist(u, t);
+        int32_t r = (w->near_ + w->far_) / 2;
+        if (u->o_flee) r = w->far_ + TAC_FLEE_FAR < TAC_FLEE_MAX ? w->far_ + TAC_FLEE_FAR : r > TAC_FLEE_MAX ? r : TAC_FLEE_MAX;
         const int64_t dx = (t->x - u->x) / 64, dz = (t->z - u->z) / 64;
         const int32_t len = d > 0 ? d : 1;
         /* around it (its side picks the way), and in or out toward the radius */
@@ -6203,8 +6417,11 @@ static void ours_tick(acr_gen1_battle *b, int ui) {
     }
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
+    const int tac = tactics_on(b);
+    if (tac) tactics_tick(u);
     if (u->o_ticks) --u->o_ticks;
     else {
+        if (tac) tactics_look(b, ui, u->o_cls != ACR_GEN1_OURS_TURRET && u->o_cls != ACR_GEN1_OURS_CREATURE);
         ours_decide(b, u, t);
         u->o_ticks = (uint8_t)(OURS_THINK + urand(b, OURS_THINK));
     }
@@ -7040,6 +7257,56 @@ static void acu_weapons(acr_gen1_battle *b, int ui, const tview *t) {
     }
 }
 
+/* Unit tactics for an AC unit (see "Unit tactics"), every think after
+ * acu_decide: falling back hurt, ducking round its target out of sight
+ * while its hand weapon reloads and back out when it is ready. */
+static void acu_tactics(acr_gen1_battle *b, int ui, const tview *t) {
+    acr_gen1_unit *u = &b->unit[ui];
+    tactics_look(b, ui, !u->a_boss);
+    if (!t || u->a_boss) return;                     /* a boss keeps its own pattern: it only calls for help */
+    const int tactic = acu_tactic_now(b, u);
+    const acu_band *bd = &k_acu_band[tactic];
+    const int64_t dx = u->x / 64 - t->x / 64, dz = u->z / 64 - t->z / 64;
+    const int32_t d = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
+    const uint16_t bearing = angle_of(dx, dz);           /* from the target to it */
+    if (u->o_flee) {
+        const int32_t side = u->o_side ? 1 : -1;
+        int32_t to = d + TAC_FLEE_FAR;               /* off, but never far past TAC_FLEE_MAX (the area box) */
+        if (to > TAC_FLEE_MAX) to = d > TAC_FLEE_MAX ? d : TAC_FLEE_MAX;
+        acu_round(t, (uint16_t)((bearing + side * 120) & 4095), to, &u->a_goal_x, &u->a_goal_z);
+        if (!u->a_dodge && !u->a_air && urand(b, 100) < 2 * bd->dodge) u->a_dodge = ACU_DODGE_TICKS;
+        return;
+    }
+    if (tactic == ACR_GEN1_ACU_RUSH || tactic == ACR_GEN1_ACU_FLANK || u->a_hand == ACR_GEN1_OWPN_NONE) return;
+    const int ready = u->a_hand_timer < TAC_ACU_DUCK_WAIT && !u->a_burst;
+    if (u->los && ready) { u->o_duck = 0; return; }
+    if (!u->los && !ready && !u->o_duck) return;     /* out of sight already: acu_decide's way */
+    /* a spot as far off, a little round either way: hidden to duck, seen to peek */
+    const int first = (int)urand(b, 2);
+    for (int i = 0; i < 4; ++i) {
+        const int32_t side = (first + i) & 1 ? 1 : -1;
+        int32_t gx, gz;
+        acu_round(t, (uint16_t)((bearing + side * 300 * (1 + i / 2)) & 4095), d, &gx, &gz);
+        const int seen = tactics_seen_from(b, u, t, gx - u->x / 64, gz - u->z / 64);
+        if (u->los && !seen) {                       /* reloading in sight: duck */
+            u->a_goal_x = gx;
+            u->a_goal_z = gz;
+            u->o_side = (uint8_t)(side > 0);
+            u->o_duck = 1;
+            ++b->tactics.duck;
+            return;
+        }
+        if (!u->los && ready && seen) {               /* reloaded out of sight: peek */
+            u->a_goal_x = gx;
+            u->a_goal_z = gz;
+            u->o_duck = 0;
+            ++b->tactics.peek;
+            return;
+        }
+    }
+    if (!u->los && u->o_duck && !ready) { u->a_goal_x = u->x / 64; u->a_goal_z = u->z / 64; }   /* stays hidden while it reloads */
+}
+
 static void acu_tick(acr_gen1_battle *b, int ui) {
     acr_gen1_unit *u = &b->unit[ui];
     {   /* target: its group leader's; a leader (or one alone) picks the nearest */
@@ -7051,9 +7318,11 @@ static void acu_tick(acr_gen1_battle *b, int ui) {
     }
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
+    if (tactics_on(b)) tactics_tick(u);
     if (u->a_think) --u->a_think;
     else {
         acu_decide(b, ui, t);
+        if (tactics_on(b)) acu_tactics(b, ui, t);
         u->a_think = (uint16_t)(OURS_THINK + urand(b, OURS_THINK));
     }
     if (t) {

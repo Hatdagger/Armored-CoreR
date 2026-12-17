@@ -119,6 +119,19 @@ The round is the usual two minutes: a team loses when all its ACs are down
 - **On screen**: your teammate's name over their AC; on the radar your
   target is red, other enemies orange, your teammate light blue.
 
+### Gen 2 ACs (Gen 2 builds only)
+
+Added 2026-12-17 (Phase B step B5). In the ACR Gen 2 test app, a player whose GEN 2 GARAGE > AC DATA > VERSUS AC
+says GEN 2 flies that Armored Core 2 AC in an online VERSUS, as in split screen: AC2 movement and weapons, the AC2
+HUD, **R3 = OVER BOOST** (L3 with DUAL ANALOG; F12 on a keyboard). The other player may fly Gen 1 or Gen 2.
+
+- Both PCs need the same Armored Core 2 import as well as the same Master of Arena one. Each PC builds the other
+  player's AC from its parts and checks it against theirs; if they differ: "THE TWO PCS BUILD DIFFERENT GEN 2 ACS".
+- AC2's VS stages (AC2 VS ARENA 1-8, AC2 VS MAP 1-6) are in the online stage list when imported.
+- How: the AC2 bodies live inside the match (`rules.ext`, `src/gen2/acr_gen2_vs.h`), so rollback saves and replays
+  them and the desync check covers them (each fighter's MOVEMENT section). The AC2 maths are floats built without
+  fused multiply-adds, so different CPUs agree. Gen 2 builds speak link protocol 9 and never link with older ones.
+
 ## How it works
 
 - `src/gen1/acr_gen1_match.{h,c}`: the fight plus the round around it
@@ -208,6 +221,52 @@ host never got in. (In this sandbox the software GL driver hung when curl starte
 **Way back.** Remove `net_lobby.c` and `net_relay.c` from `ACR_GAME_SOURCES` and their calls in `main.c`,
 `net_menu.c` and `net_brief_ui.c` (all marked with "lobby"), or simply build with `-DACR_RELAY_URL=`: the
 screens then say there is no lobby server and everything works by briefing as before.
+
+## Quick match
+
+Added 2026-12-17. NETWORK > LOBBIES has two rows under the list: **QUICK MATCH: VERSUS** and **QUICK MATCH:
+CO-OP** (the two of you against 2 AI ACs). One press finds someone; nobody to pick, no codes.
+
+1. **Look.** The open lobbies are read. A joinable quick lobby of the same kind (same build and data) is joined at
+   once.
+2. **Wait.** None: this PC lists its own quick lobby (relay `mode` 4 = versus, 5 = co-op; not shown on the LAN,
+   whose players would land in the hubs) on a random stage this import has, and waits. The screen counts the
+   seconds. Two players who pressed at the same moment both host: each keeps reading the list, and the one whose
+   lobby id is larger joins the other. A join that fails (the lobby closed, or no link in 12 s) hosts instead.
+3. **Found.** The classic direct match starts at once, no hubs: versus, or co-op against 2 AI (copies of your two
+   builds), two-minute rounds, intro titled QUICK MATCH / QUICK CO-OP. Versus is a normal online 1v1; co-op fights
+   (four ACs) are never recorded for AI pilot training.
+4. **Nobody in 30 s** (or no lobby server, or the link can't open): the fight starts offline with an AI, always
+   labelled "(AI)":
+   - versus: an AI ghost pilot, a Community Arena player's build, paint and trained pilot when this PC has the list
+     (intro QUICK MATCH: AI GHOST), else a random arena AC (QUICK MATCH: VS AI);
+   - co-op: an AI wingman (a random arena AC, "WINGMAN <PILOT> (AI)", on your team) with you against 2 arena ACs
+     (intro QUICK CO-OP: AI WINGMAN).
+   Two minutes, a random stage. Booked nowhere (`g_rogue_fight` 7: no ladder, credits, record or rankings) and
+   never recorded for AI pilot training (the recorder only takes the Arena and versus). Afterwards you are back on
+   NETWORK with the result at the bottom ("... NOTHING BOOKED.").
+
+A lobby from a quick match is tagged QUICK on the LOBBIES list; picking it by hand also starts the direct match.
+
+Code: `src/platform/sdl3/quick_match.{h,c}` (the steps and the screen text), `arena_quick_ghost` in `arena.c`,
+the rows in `net_menu.c`, `net_found.quick` and `lobby_host_id` in `net_lobby.c`, the glue in `main.c` (look for
+`quick`). No relay change: lobbies already took modes 0-9.
+
+Testing (two copies on one PC, as checked 2026-12-17 at 640x480):
+```
+node relay/dev_server.mjs 8787                    # the relay
+python3 stun.py                                   # any STUN answerer on 127.0.0.1:3478 (the sandbox has no internet STUN)
+ACR_RELAY=http://127.0.0.1:8787 ACR_STUN=127.0.0.1:3478 ACR_QUICK=vs armored-corer <import>            # copy 1 (own HOME)
+ACR_RELAY=http://127.0.0.1:8787 ACR_STUN=127.0.0.1:3478 ACR_QUICK=vs armored-corer <import> --guest-port 7791   # copy 2, a few s later
+```
+`ACR_QUICK=vs|coop` opens NETWORK from the hub and presses QUICK MATCH once (with `ACR_NO_TITLE=1`).
+`ACR_QUICK_WAIT_MS=6000` shortens the wait; `ACR_QUICK_NO_GHOST=1` skips the Community ghost; `ACR_QUICK_STAGE=N`
+fixes the AI fight's stage; `ACR_ROGUE_AUTOWIN=1 ACR_AUTOEND_MS=5000` ends the AI fight. Logs say `quick match: ...`.
+
+**Way back.** Remove `quick_match.c` from `ACR_GAME_SOURCES`, the two rows and `NM_QUICK` in `net_menu.{h,c}`,
+`arena_quick_ghost`, and every `quick` line in `main.c` (`g_quick_*`, `QUICK_HOST_OPEN`, the `g_quick_go` block,
+the `g_rogue_fight == 7` branches, `!g_quick_net` on the hub branch). `net_found.quick` and `lobby_host_id` are
+harmless to keep. Old builds ignore quick lobbies' modes (they show as another build anyway).
 
 ## Over the internet: mission briefings
 
