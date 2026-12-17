@@ -2385,7 +2385,10 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
  * (0x3C2988..) name the six the battle HUD draws with: four 256 x 256
  * 4-bit sheets (A-D), the 8-bit radar scope sheet (E, 256 x 128) and the
  * speed dial (F, 128 x 128: its alpha runs round the ring, read by the
- * GS alpha test as the speed climbs). */
+ * GS alpha test as the speed climbs). Three 64 x 64 4-bit sheets hold the
+ * lock-on markers (0x159080's sprite tables at 0x3C9710, tools/gen2/hud_sight.py):
+ * the leader line, LOCK, digits and the missile lock boxes (sight-a), arcs
+ * (sight-b) and the brackets (sight-c). */
 static const struct { uint64_t tex0; const char *name; } k_hud_tex[] = {
     { 0x8007ec0622411180ull, "hud-a" },   /* AP, energy, fonts, labels */
     { 0x8007ec0622c11180ull, "hud-b" },   /* weapon slot names, panels */
@@ -2393,6 +2396,9 @@ static const struct { uint64_t tex0; const char *name; } k_hud_tex[] = {
     { 0x8007ec0622c11580ull, "hud-d" },   /* frames, radar ring */
     { 0x8007e085e13139c0ull, "hud-e" },   /* radar scopes */
     { 0x8007ed05dd30b980ull, "hud-f" },   /* the speed dial's ring */
+    { 0x8007ed859a405980ull, "sight-a" }, /* lock markers: LOCK, digits, boxes */
+    { 0x8007eda59a4059c0ull, "sight-b" }, /* arcs */
+    { 0x8007edc59a405a00ull, "sight-c" }, /* lock markers: brackets */
 };
 
 /* The texel colours are doubled here and the PNG's alpha too (PS2 128 =

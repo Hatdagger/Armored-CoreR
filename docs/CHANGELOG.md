@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's radar blips and lock-on sight for an AC2 AC you fly
+
+**Why.** After AC2's HUD (#447) the radar dots and the sight were still ACR's own. Both are now read from the game.
+
+**Now.** Behind `ACR_GEN2` only, for GEN 2 PILOT (docs/research/gen2-hud.md "Radar blips", "The sight"):
+- The radar shows AC2's blips: small triangles, red level with you, bluer above and yellower below, placed by
+  your radar's own range, and redrawn only on each sweep of your radar (the head's scanning interval, e.g. 80
+  frames for EHD-NIGHTEYE), standing still between. A head without a radar shows no blips, as in AC2; a back
+  radar unit's longer range counts (`acr_gen2_radar`).
+- The sight is AC2's octagon (tan of the box, corners cut 25 in 1,000), amber, red once locked; the lock-on
+  markers are AC2's own pictures from the disc (brackets and arcs by weapon kind, LOCK, the distance in AC2 units,
+  the numbered missile lock boxes); the missile cursor is AC2's red cross; the aiming guide's dashes are AC2's red.
+- acr-import writes the markers' three 64 x 64 textures (`gen2/ac2/hud/sight-a..c.png`; RE-IMPORT DISC for AC2).
+  Without them the Gen 1 sight stays.
+- `tools/gen2/hud_sight.py`: prints the marker tables from SLUS_200.14.
+
+**Way back.** Revert this change (`blips`, the sight functions in `battle_hud_gen2.c`, `g2s` in main.c, the
+sight sheets in `k_hud_tex`, `acr_gen2_radar`).
+
 ## 2026-12-17: [Gen2] AC2's own battle HUD for an AC2 AC you fly, and the shield arm's guard pose
 
 **Why.** The Gen 2 pilot's HUD (B1) was a first guess. AC2's real HUD is now read from the game: its layout from

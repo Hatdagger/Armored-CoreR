@@ -18,6 +18,7 @@
 #define GEN2_GARAGE_H
 
 #include "garage.h"
+#include "acr_gen2_garage.h"
 
 /* Once at start-up (and after a re-import): where the disc import is. */
 void gen2_garage_init(const char *import_dir);
@@ -51,5 +52,7 @@ const char *gen2_garage_active_dir(void);
  * the part or the shop isn't there. The battle HUD's design goes by the
  * head's (battle_hud_gen2.c). */
 int gen2_garage_part_maker(int f);
+/* The shop's record of a part (NULL: not there), e.g. for its radar. */
+const acr_gen2_shop_part *gen2_garage_part(int f);
 
 #endif

@@ -30,6 +30,11 @@ alpha doubled; ACR tints by colour x 160 / 128 to match).
 | hud-d | `0x8007ec0622c11580` (4HH) | Zio's rounded frames, the radar ring, PAUSE and menus |
 | hud-e | `0x8007e085e13139c0` (8-bit 256 x 128) | four radar screens (44 x 88 halves, mirrored) and a compass |
 | hud-f | `0x8007ed05dd30b980` (8-bit 128 x 128) | the speed dial's ring: its alpha runs 216 to 0 round the ring |
+| sight-a | `0x8007ed859a405980` (4HL 64 x 64, tbp 0x1980) | lock markers: the leader line, LOCK, the 8 x 8 digits, the missile lock boxes 1-12 |
+| sight-b | `0x8007eda59a4059c0` (4HL 64 x 64) | arcs (not drawn by ACR yet) |
+| sight-c | `0x8007edc59a405a00` (4HL 64 x 64) | lock markers: the brackets and arcs round a target |
+
+File 10 also has a 64 x 64 4HH sheet at tbp 0x1980 (an alphabet and the pad's button signs), not used here.
 
 ## Pieces
 
@@ -64,10 +69,52 @@ Fonts (`0x3C2968`, all hud-a unless said): 0 `0x112ED8` 36 x 28 (u (d % 4) x 36 
 Colours: the HUD colour by the player's choice (`0x3C2A20`: (205, 115, 30) the standard, (170, 77, 118),
 (141, 67, 196), (50, 114, 201), (50, 175, 148), (54, 153, 69), (169, 164, 53)). ACR maps HUD COLOR onto these.
 
+## Radar blips (2026-12-17)
+
+`0x11EAE0` builds the contact list each sweep, `0x11EFE0` draws it (from piece 0's dispatcher, `0x11EA18`).
+
+- **Sweep.** `0x13EB40` runs per AC: every unit +0x7B2 frames (the head's *scanning interval*, record w19:
+  NIGHTEYE 80, RW 72, ONE-NT 66, EGRET 56, 8008/S 42, WACS 16, 2000/SV 70) it eases the radar's current range
+  (unit +0xC88) a tenth of the way to the radar's own (unit +0x7B4; the head's float w15-16), then rebuilds the list.
+  Between sweeps the blips stand still: the list holds positions already turned into the AC's frame (`0x11EE78`).
+- **What shows.** Other ACs that aren't destroyed (type 2), and with the radar's flags (unit +0x7A8) mission objects
+  and missiles (type 1), each when its distance **on the flat** (x and z, `0x123B90`) is under the range. A head
+  without a radar (w14 bit 0x100 clear: GE/OHR, GN-92, GARD, AG/TURRET, DOME) has no blips at all.
+- **Where.** Offset x = int(x x -44 / range) - 4, y = int(z x 44 / range) - 4 (the AC faces -z, +x is its left), an
+  8 x 8 quad (`0x112E88`) at (radar middle + offset + 1): ahead is up, 44 pixels at the range.
+- **Picture.** Sheet A's triangle (u 132, v 148, 8 x 8; `0x11F230`, type != 0; type 0 would be the dot at u 140).
+- **Colour** (`0x11F128`): red (255, 64, 64) level, blending toward blue (64, 64, 255) above and yellow
+  (255, 255, 64) below (y grows down), all the way at 125 units (`0x3C2A08`). Table `0x3C3500`.
+- Back radar units (type RADAR: ZRS-554/BW 470, ERM-TE3000 630, ZRL-774/WH 780, BRLT-B10000 890, BRS-B-OSPREY
+  1160) have their range at the same place; ACR takes the longer of head and back. Their sweep time isn't read yet
+  (ACR: 30 frames, `ACR_GEN2_BACK_RADAR_SCAN`).
+
+ACR (`battle_hud_gen2.c` blips, `acr_gen2_radar`): the same, for the enemy and the other ACs and units in the fight.
+
+## The sight and lock-on markers (2026-12-17)
+
+`0x158F50` draws them for the weapon in hand (unit +0xF4 is its lock record, docs/research/gen2-fcs.md). Colours
+`0x3C9D50`: amber (208, 143, 24), red (240, 50, 35) once locked.
+
+- **Sight** (`0x159788`, record byte 2 bit 0): eight GS lines, an octagon 1,000 units out along the aim, half-sizes
+  tan(inner box) x 1,000, corners cut by 25. Red while the target is locked (target +0xE bit 8).
+- **Aiming guide** (record byte 2 bit 1): three short red dashes moving out from the AC every 3 frames.
+- **Markers** (`0x159080`, a marker per target, +0x130, 12 of 0x80): shown while the target is in the box (+0xE bits
+  2-8); the marker eases a quarter of the way to the target each frame. Pictures by the weapon's lock kind (its row's
+  byte 0: 0 guns and rockets, 1 missiles, 2 back cannons): group = kind, and once locked also group kind + 3 (side
+  brackets and LOCK), all in the marker's colour. Then the distance ("%4d", sight-a's digits 8 apart) at (43, 22) /
+  (58, 29) / (46, 20) from the target, and for missiles one red numbered box per missile locked on (1-6 over the
+  target, 7-12 under). Tables: groups `0x3C9710`, boxes `0x3C9760`, digits `0x3C9B20`; `tools/gen2/hud_sight.py`
+  prints them.
+- **Missile cursor** (`0x1595D0`): a red cross, 15 pixels each way.
+
+ACR draws these for your AC2 AC once the import has the sight pictures (main.c's sight block; older imports keep the
+Gen 1 sight).
+
 ## Not read yet
 
-- Radar blips: the radar's compass and blips go through VU0 code the emulator leaves out; ACR draws its own dots.
 - Pieces 14-16 (REMNANTS of ENEMIES, an arc gauge of unit +0x30, a value at camera +0x98 with a degree sign) and
   who sets the flags at `0x3B8C9C`. ACR shows 18, 19 and 33 always.
 - Which radar screen (unit +0x7A7) each head has; ACR uses the second.
-- The lock sight and lock boxes are still ACR's Gen 1 ones.
+- Missiles and mission objects as blips (ACR's HUD state doesn't carry missiles yet); the back radars' sweep time.
+- sight-b's arcs: where AC2 uses them.

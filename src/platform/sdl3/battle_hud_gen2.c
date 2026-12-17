@@ -121,10 +121,11 @@ static const struct { uint16_t first, count; } k_el[2][7] = {
     { { 49, 2 }, { 51, 6 }, { 57, 7 }, { 64, 11 }, { 75, 4 }, { 79, 3 }, { 82, 4 } },
 };
 
-enum { SH_A, SH_B, SH_C, SH_D, SH_E, SH_F, SHEETS };
+enum { SH_A, SH_B, SH_C, SH_D, SH_E, SH_F, SH_SA, SH_SB, SH_SC, SHEETS };
+#define SHEETS_HUD SH_SA   /* the HUD needs these; the sight sheets came later (older imports lack them) */
 static uint32_t g_tex[SHEETS];
 static int g_tex_w[SHEETS], g_tex_h[SHEETS];
-static int g_ok, g_tried;
+static int g_ok, g_sight, g_tried;
 static uint64_t g_tried_ms;
 
 static uint32_t load_png(const char *path, int *w, int *h) {
@@ -157,15 +158,16 @@ int battle_hud_gen2_ready(const char *import_dir) {
     if (g_tried && now - g_tried_ms < 5000) return 0;
     g_tried = 1;
     g_tried_ms = now;
-    static const char *const k_name[SHEETS] = { "hud-a", "hud-b", "hud-c", "hud-d", "hud-e", "hud-f" };
-    int ok = 1;
+    static const char *const k_name[SHEETS] = { "hud-a", "hud-b", "hud-c", "hud-d", "hud-e", "hud-f", "sight-a", "sight-b", "sight-c" };
+    int ok = 1, sight = 1;
     for (int i = 0; i < SHEETS; ++i) {
         char path[1024];
         SDL_snprintf(path, sizeof path, "%s/gen2/ac2/hud/%s.png", import_dir, k_name[i]);
         if (!g_tex[i]) g_tex[i] = load_png(path, &g_tex_w[i], &g_tex_h[i]);
-        if (!g_tex[i]) ok = 0;
+        if (!g_tex[i]) *(i < SHEETS_HUD ? &ok : &sight) = 0;
     }
     g_ok = ok;
+    g_sight = ok && sight;
     return g_ok;
 }
 
@@ -302,6 +304,67 @@ static const col k_other = { 208, 143, 24, 128 };     /* 0x3C2950: the other wea
  * pictures, the left half drawn and mirrored) added in the HUD colour, the
  * frame, the compass letters going round it (N E S W at 56 from the
  * middle, turned with the AC), and the other ACs. */
+/* ---- the radar's blips (0x11EAE0 builds the list, 0x11EFE0 draws it) ----
+ *
+ * Every sweep (the head's scanning interval, unit +0x7B2 frames) AC2 lists
+ * what is within the radar's range on the flat (unit +0xC88, eased a tenth
+ * of the way to the radar's own range each sweep) and turns it into the
+ * AC's frame then. The blips stand still until the next sweep. Each is
+ * sheet A's 8 x 8 triangle (u 132, v 148; 0x11F230) at 44 / range pixels a
+ * unit from the screen's middle, ahead up, coloured by height (0x11F128):
+ * red level, going blue above and yellow below, fully at 125 units
+ * (0x3C2A08), colours from 0x3C3500. */
+#define G2_UNIT 20.875f   /* Gen 1 world units in an AC2 unit (acr_gen2_link.h) */
+#define BLIPS (BATTLE_HUD_MAX_OTHERS + 1)
+static struct {
+    int on, n;
+    uint64_t at;
+    float range;
+    int16_t x[BLIPS], y[BLIPS];
+    col c[BLIPS];
+} g_blip;
+
+static col blip_colour(float up) {
+    static const col k_level = { 255, 64, 64, 128 }, k_above = { 64, 64, 255, 128 }, k_below = { 255, 255, 64, 128 };
+    float t = (up < 0 ? -up : up) / 125.0f;
+    if (t > 1.0f) t = 1.0f;
+    const col o = up > 0 ? k_above : k_below;
+    return (col){ (int)((float)k_level.r + (float)(o.r - k_level.r) * t), (int)((float)k_level.g + (float)(o.g - k_level.g) * t),
+                  (int)((float)k_level.b + (float)(o.b - k_level.b) * t), 128 };
+}
+
+static void blips(const battle_hud_state *s) {
+    if (s->gen2.radar_range <= 0.0f) { g_blip.on = 0; return; }
+    const uint64_t now = SDL_GetTicks();
+    const int scan = s->gen2.radar_scan > 0 ? s->gen2.radar_scan : 30;
+    if (!g_blip.on || now < g_blip.at || now - g_blip.at >= (uint64_t)scan * 1000u / 60u) {
+        g_blip.range = g_blip.on ? g_blip.range + (s->gen2.radar_range - g_blip.range) * 0.1f : s->gen2.radar_range;
+        g_blip.on = 1;
+        g_blip.at = now;
+        g_blip.n = 0;
+        const float a = (float)s->heading * (6.2831853f / 4096.0f), sn = SDL_sinf(a), cs = SDL_cosf(a);
+        const float k = 44.0f / g_blip.range;
+        for (int i = -1; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {
+            float dx, dz, up;
+            if (i < 0) {
+                if (!s->enemy_on_radar) continue;
+                dx = (float)s->enemy_dx; dz = (float)s->enemy_dz; up = (float)s->enemy_up;
+            } else {
+                dx = (float)s->other[i].dx; dz = (float)s->other[i].dz; up = (float)s->other[i].up;
+            }
+            dx /= G2_UNIT; dz /= G2_UNIT; up /= G2_UNIT;
+            if (dx * dx + dz * dz >= g_blip.range * g_blip.range) continue;   /* 0x11EE20: the flat distance */
+            const float fwd = dx * sn + dz * cs, rgt = dx * cs - dz * sn;
+            g_blip.x[g_blip.n] = (int16_t)(int)(rgt * k);
+            g_blip.y[g_blip.n] = (int16_t)(int)(-fwd * k);
+            g_blip.c[g_blip.n] = blip_colour(up);
+            ++g_blip.n;
+        }
+    }
+    for (int i = 0; i < g_blip.n; ++i)   /* 8 x 8, its middle at (568, 72) + the offset */
+        spr(R, SH_A, 132, 148, 8, 8, 564.0f + g_blip.x[i], 68.0f + g_blip.y[i], 8, 8, g_blip.c[i]);
+}
+
 static void radar(const battle_hud_state *s, int maker, col c) {
     const int sc = s->gen2.scope < 0 || s->gen2.scope > 3 ? 1 : s->gen2.scope;
     if (g_tex[SH_E]) {
@@ -321,21 +384,7 @@ static void radar(const battle_hud_state *s, int maker, col c) {
         const float t = (float)i * 1.5707963f - a;
         spr(R, SH_A, (float)k_letter[i].u, (float)k_letter[i].v, 12, 8, 564 + 56 * SDL_sinf(t), 69 - 56 * SDL_cosf(t), 12, 8, c);
     }
-    /* The other ACs (ours: AC2's blips are not yet read from the game):
-     * dots inside the screen's circle, the radar's range to its edge. */
-    const float range = s->radar_range > 0 ? (float)s->radar_range : 5000.0f, kk = 42.0f / range;
-    const float sn = SDL_sinf(a), cs = SDL_cosf(a);
-    for (int i = -1; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {
-        int dx, dz, ally;
-        if (i < 0) { if (!s->enemy_on_radar) continue; dx = s->enemy_dx; dz = s->enemy_dz; ally = 0; }
-        else { dx = s->other[i].dx; dz = s->other[i].dz; ally = s->other[i].ally; }
-        const float fwd = (float)dx * sn + (float)dz * cs, rgt = (float)dx * cs - (float)dz * sn;
-        const float bx = rgt * kk, by = -fwd * kk;
-        if (bx * bx + by * by > 42.0f * 42.0f) continue;
-        const col bc = ally ? (col){ 70, 180, 200, 128 } : k_red;
-        box(R, 567 + bx - 2, 72 + by - 2, 4, 4, bc);
-    }
-    box(R, 566, 71, 2, 2, c);   /* the AC itself */
+    blips(s);
 }
 
 /* Piece 1 (0x1160E0): AP, four big digits ("%04d"), red when low. */
@@ -564,4 +613,129 @@ void battle_hud_gen2_draw(const battle_hud_state *s, float hud_w, int frame) {
     speed(s, maker, c);
     over_boost(s, frame);
     lamps(s);
+}
+
+/* ---- the FCS sight and the lock-on markers (0x158F50) ----
+ *
+ * AC2 draws these over the 3D view each frame for the weapon in hand: the
+ * sight (0x159788), the markers on the targets in it (0x159080) and, for
+ * missiles, the cursor (0x1595D0). Its colours (0x3C9D50): amber
+ * (208, 143, 24) and red (240, 50, 35) once locked. main.c works out where
+ * they fall on the screen (the sight's corners, the targets); these draw
+ * them. */
+
+int battle_hud_gen2_sight_ok(void) { return g_sight; }
+
+static const col k_amber = { 208, 143, 24, 128 }, k_lock_red = { 240, 50, 35, 128 };
+
+/* A line `width` HUD units across in AC2's normal blend. */
+static void thick_line(float x0, float y0, float x1, float y1, col c, float width) {
+    const float dx = x1 - x0, dy = y1 - y0, len = SDL_sqrtf(dx * dx + dy * dy);
+    const int n = width > 1.0f ? (int)(width + 0.5f) : 1;
+    const float nx = len > 0 ? -dy / len : 0, ny = len > 0 ? dx / len : 0;
+    for (int i = 0; i < n; ++i) {
+        const float o = (float)i - (float)(n - 1) * 0.5f;
+        acr_hud_line(x0 + nx * o, y0 + ny * o, x1 + nx * o, y1 + ny * o, tint(c.r), tint(c.g), tint(c.b), 255);
+    }
+}
+
+/* The sight (0x159788): the inner lock box as an octagon, 1,000 units out
+ * along the AC's aim, half-sizes tan(inner box) x 1,000 and corners cut by
+ * 25, eight GS lines; amber, red while the target is locked (+0xE bit 8). */
+void battle_hud_gen2_sight(const float hx[8], const float hy[8], float width, int locked) {
+    const col c = locked ? k_lock_red : k_amber;
+    for (int k = 0; k < 8; ++k) thick_line(hx[k], hy[k], hx[(k + 1) & 7], hy[(k + 1) & 7], c, width);
+}
+
+/* The missile cursor (0x1595D0): a red cross 15 pixels each way. */
+void battle_hud_gen2_missile_cursor(float hud_w, int frame, float hx, float hy, float width) {
+    set_frame(hud_w, frame);
+    thick_line(hx - 15 * g_sx, hy, hx + 15 * g_sx, hy, k_lock_red, width);
+    thick_line(hx, hy - 15 * g_sy, hx, hy + 15 * g_sy, k_lock_red, width);
+}
+
+/* The aiming guide's dashes in AC2's red (0x159A00 draws them with 0x3C9D70). */
+void battle_hud_gen2_guide(float x0, float y0, float x1, float y1, float width) { thick_line(x0, y0, x1, y1, k_lock_red, width); }
+
+/* Generated from SLUS_200.14 by tools/gen2/hud_sight.py --table: the
+ * markers' pictures. sheet (0 sight-a, 2 sight-c), u0 v0 u1 v1 (texels x
+ * 16, the GS's; u1 < u0 is mirrored), x0 y0 x1 y1 (pixels of the 640 x 448
+ * screen from the target). */
+typedef struct g2_mk { uint8_t sheet; int16_t u0, v0, u1, v1; int8_t x0, y0, x1, y1; } g2_mk;
+static const g2_mk k_mk[] = {
+    { 2, 8, 584, 632, 696, -20, -22, 20, -14 },
+    { 2, 8, 696, 632, 584, -20, 14, 20, 22 },
+    { 0, 8, 8, 888, 184, 18, 10, 74, 22 },
+    { 0, 8, 840, 1016, 1016, -32, -23, 32, -11 },
+    { 0, 8, 1016, 1016, 840, -32, 11, 32, 23 },
+    { 0, 8, 8, 888, 184, 33, 17, 88, 28 },
+    { 2, 328, 8, 632, 504, -20, -16, -1, 15 },
+    { 2, 632, 8, 328, 504, 0, -16, 19, 15 },
+    { 0, 8, 8, 888, 184, 22, 9, 77, 20 },
+    { 2, 648, 8, 888, 248, -26, -23, -11, -8 },
+    { 2, 888, 8, 648, 248, 10, -23, 25, -8 },
+    { 2, 648, 248, 888, 8, -26, 12, -11, 27 },
+    { 2, 888, 248, 648, 8, 10, 12, 25, 27 },
+    { 0, 776, 200, 1016, 440, -31, -7, -16, 8 },
+    { 0, 1016, 200, 776, 440, 15, -7, 30, 8 },
+    { 0, 8, 456, 504, 568, 44, 11, 75, 18 },
+    { 2, 648, 264, 888, 696, -38, -14, -23, 13 },
+    { 2, 888, 264, 648, 696, 22, -14, 38, 13 },
+    { 0, 8, 456, 504, 568, 58, 18, 89, 25 },
+    { 0, 8, 456, 504, 568, 46, 10, 77, 17 },
+    { 0, 8, 200, 136, 328, -29, -32, -21, -24 },
+    { 0, 136, 200, 264, 328, -19, -32, -11, -24 },
+    { 0, 264, 200, 392, 328, -9, -32, -1, -24 },
+    { 0, 392, 200, 520, 328, 1, -32, 9, -24 },
+    { 0, 520, 200, 648, 328, 11, -32, 19, -24 },
+    { 0, 648, 200, 776, 328, 21, -32, 29, -24 },
+    { 0, 8, 328, 136, 456, -29, 24, -21, 32 },
+    { 0, 136, 328, 264, 456, -19, 24, -11, 32 },
+    { 0, 264, 328, 392, 456, -9, 24, -1, 32 },
+    { 0, 392, 328, 520, 456, 1, 24, 9, 32 },
+    { 0, 520, 328, 648, 456, 11, 24, 19, 32 },
+    { 0, 648, 328, 776, 456, 21, 24, 29, 32 },
+};
+static const struct { uint8_t first, count; } k_mk_group[6] = {
+    { 0, 3 }, { 3, 3 }, { 6, 7 }, { 13, 3 }, { 16, 3 }, { 19, 1 }
+};
+#define MK_BOXES 20
+static const int8_t k_mk_num[3][2] = { { 43, 22 }, { 58, 29 }, { 46, 20 } };
+static const uint16_t k_mk_digit[10][2] = { { 0, 36 }, { 8, 36 }, { 16, 36 }, { 24, 36 }, { 32, 36 }, { 0, 44 }, { 8, 44 }, { 16, 44 }, { 24, 44 }, { 32, 44 } };
+
+static void mk_pic(const g2_mk *p, float hx, float hy, col c) {
+    const int sh = SH_SA + p->sheet;
+    if (!g_tex[sh]) return;
+    acr_hud_sprite(g_tex[sh], g_tex_w[sh], g_tex_h[sh], (float)p->u0 / 16.0f - 0.5f, (float)p->v0 / 16.0f - 0.5f,
+                   (float)(p->u1 - p->u0) / 16.0f, (float)(p->v1 - p->v0) / 16.0f, hx + (float)p->x0 * g_sx, hy + (float)p->y0 * g_sy,
+                   (float)(p->x1 - p->x0) * g_sx, (float)(p->y1 - p->y0) * g_sy, tint(c.r), tint(c.g), tint(c.b), alpha(c.a),
+                   ACR_HUD_ALPHA);
+}
+
+/* A marker (0x159080): the kind's pictures (0 guns and rockets, 1 missiles,
+ * 2 back cannons: the weapon row's byte 0), and once locked the kind's
+ * LOCK set as well, in amber or red; the distance ("%4d", sight-a's 8 x 8
+ * digits); for missiles a numbered red box per missile locked on (1-6
+ * over it, 7-12 under). */
+void battle_hud_gen2_lock_marker(float hud_w, int frame, float hx, float hy, int kind, int locked, int distance, int locks) {
+    set_frame(hud_w, frame);
+    if (!g_sight) return;
+    if (kind < 0 || kind > 2) kind = 0;
+    const col c = locked ? k_lock_red : k_amber;
+    for (int g = kind; g <= kind + 3; g += 3) {
+        if (g > 2 && !locked) break;
+        for (int i = k_mk_group[g].first; i < k_mk_group[g].first + k_mk_group[g].count; ++i) mk_pic(&k_mk[i], hx, hy, c);
+    }
+    char num[16];
+    SDL_snprintf(num, sizeof num, "%4d", distance < 0 ? 0 : distance > 9999 ? 9999 : distance);
+    for (int i = 0; num[i]; ++i) {
+        if (num[i] < '0' || num[i] > '9') continue;
+        const int d = num[i] - '0';
+        const g2_mk p = { 0, (int16_t)(k_mk_digit[d][0] * 16 + 8), (int16_t)(k_mk_digit[d][1] * 16 + 8),
+                          (int16_t)(k_mk_digit[d][0] * 16 + 120), (int16_t)(k_mk_digit[d][1] * 16 + 120),
+                          (int8_t)(k_mk_num[kind][0] + 8 * i), k_mk_num[kind][1], (int8_t)(k_mk_num[kind][0] + 8 * i + 8),
+                          (int8_t)(k_mk_num[kind][1] + 8) };
+        mk_pic(&p, hx, hy, c);
+    }
+    for (int i = 0; i < locks && i < 12; ++i) mk_pic(&k_mk[MK_BOXES + i], hx, hy, k_lock_red);
 }

@@ -96,6 +96,12 @@ typedef struct battle_hud_state {
         int locked;                          /* LOCKED lit: the FCS has a lock */
         float alt;
         int scope;                           /* the radar screen's picture, 0-3 */
+        /* The AC's radar (acr_gen2_radar): its range in AC2 units (0: no
+         * radar, no blips) and the frames between sweeps; the blips stand
+         * still between sweeps as AC2's do. The other ACs' up (other[].up,
+         * enemy_up) colours them by height. */
+        float radar_range;
+        int radar_scan;
     } gen2;
 } battle_hud_state;
 
@@ -105,6 +111,17 @@ typedef struct battle_hud_state {
  * falls back to the first-guess gauges then. */
 int  battle_hud_gen2_ready(const char *import_dir);
 void battle_hud_gen2_draw(const battle_hud_state *s, float hud_w, int frame);
+/* AC2's sight, missile cursor, aiming guide and lock-on markers
+ * (battle_hud_gen2.c, from 0x158F50), for an AC2 AC you fly. 0 from
+ * _sight_ok until an import with the sight pictures (hud/sight-*.png) is
+ * there: the Gen 1 ones are drawn then. Points are HUD grid positions;
+ * `width` the line width DISPLAY > LOCK SIGHT asks for. kind: 0 guns and
+ * rockets, 1 missiles, 2 back cannons; distance in AC2 units. */
+int  battle_hud_gen2_sight_ok(void);
+void battle_hud_gen2_sight(const float hx[8], const float hy[8], float width, int locked);
+void battle_hud_gen2_missile_cursor(float hud_w, int frame, float hx, float hy, float width);
+void battle_hud_gen2_guide(float x0, float y0, float x1, float y1, float width);
+void battle_hud_gen2_lock_marker(float hud_w, int frame, float hx, float hy, int kind, int locked, int distance, int locks);
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an
  * older import): the HUD is then drawn with plain text and boxes. */

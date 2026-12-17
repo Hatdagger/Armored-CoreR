@@ -37,6 +37,11 @@ int gen2_garage_part_maker(int f) {
     return p ? p->maker : -1;
 }
 
+const acr_gen2_shop_part *gen2_garage_part(int f) {
+    if (f <= 0 || f > 65535 || !shop_load()) return NULL;
+    return acr_gen2_shop_find(&g_shop, (uint16_t)f);
+}
+
 static void save_file(char *out, size_t size) {
     char *d = acr_save_path();
     SDL_snprintf(out, size, "%sgen2-garage.toml", d ? d : "");
