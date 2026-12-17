@@ -100,6 +100,13 @@ typedef struct acr_gen2_ac {
     uint8_t events;         /* scratch: this frame's inputs may change the state */
     uint8_t changed;        /* scratch: the state or substate changed this frame */
     uint8_t shield_up;      /* [Gen2] a left-arm shield is raised (unit +0x19) */
+    /* [Gen2] 2026-12-17, for the drawn model's motion (gen2_ac.c): what this
+     * frame's buttons held, as AC2's state frame handlers see them. */
+    uint8_t held_dir;       /* acr_gen2_dir of this frame's input, 8 = none */
+    int8_t  held_turn;      /* +1 right, -1 left, 0 none */
+    uint8_t held_boost;     /* the booster held and not charging */
+    uint8_t jump_rise;      /* the jump's own rise plays (unit +0xd00, 0x13c0d0): set by the
+                             * squat's take-off, cleared once anything else picks the air motion */
 } acr_gen2_ac;
 
 #define ACR_GEN2_KMH_PER_SPEED 216.0f   /* HUD: speed x 60 x 60 x 60 x 10 / 1000, shown / 10 */

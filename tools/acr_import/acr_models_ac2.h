@@ -80,7 +80,7 @@ int acr_export_ac2_models_split(const char *split_dir, const char *out_dir, uint
  * GEN 2 TEST's: `folder` gets ac.glb (with its motions), gait.toml and
  * build.toml (src/gen2/acr_gen2_acfile.h). Parts are shop packages (F block
  * ids), 0 = none; back units by their first-set package (F 3620-3651, the
- * right one drawn with its right-side model); arm_l a laser blade or a
+ * left one drawn with its left-side model, F 3660 + k); arm_l a laser blade or a
  * shield. option_mask: bit n = F 3750 + n. 1 if written. */
 typedef struct acr_ac2_custom {
     const char *name;
