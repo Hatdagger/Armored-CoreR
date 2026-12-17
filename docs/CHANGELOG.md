@@ -41,6 +41,14 @@ state plays, the idle loop) match the disc. The owner had said the animations fe
 **Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
 right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
 `blend_of_state` in `gen2_ac.c` from before this change.
+## 2026-12-17: [Gen2] Tester's guide: Another Age import step
+
+**Why.** Another Age's new parts merged (Gen 2 project); testers need the extra import step.
+
+**Now.** docs/GEN2-TESTING.md step 2 adds the optional Another Age RE-IMPORT DISC. Docs only.
+
+**Way back.** Revert the PR.
+
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
