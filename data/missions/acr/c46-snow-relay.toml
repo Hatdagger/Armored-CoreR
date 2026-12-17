@@ -1,0 +1,66 @@
+# C46 Snow Relay: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch. A second Uplink Hack (C36's keys: `uplink`, win "uplink",
+# an allied hacker you `defend`), on Project Phantasma's snowy base (map 63,
+# Destroy Receiving Base; no mission of ours there before). Chrome's attacks
+# come in on a clock (time triggers) from three sides: east, west, then an AC
+# pair from the north. The hack only climbs while no enemy is in the zone.
+#
+# The plated cross in the middle is at floor 0; rock hills rise in the north-
+# east and south-west corners (2,000-4,000 up), out of the way. You drop in on
+# the map's own start, 12,000 south.
+
+id        = "C46"
+name      = "Snow Relay"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 63
+reward    = 46000
+layout    = "none"
+fence     = 22000
+fog       = [7000, 22000]   # snow haze
+intro     = "insert"   # the AC pair is held back, so not a rival intro
+
+uplink    = [0, 0, 3000, 150]
+win       = "uplink"
+
+enemy_damage = 60
+enemy_impact = 50
+
+# 50: our relay truck (the hacker); lose it and the job is over
+unit = ["13:2", 0, 0, -1200, 0, 9000]
+allies = [50]
+defend = [50]
+# 51-53: the relay's squatters, already on the cross
+unit = ["16:2", -1500, 0, 1500, 2048]
+unit = ["16:2", 1500, 0, 1800, 2048]
+unit = ["16:2", 0, 0, 3000, 2048]
+# 54-56: from the east (0:20): two heavy MTs and a light MT
+unit = ["16:1", -15000, 0, 1000, 1024]
+unit = ["16:1", -15000, 0, -1500, 1024]
+unit = ["16:2", -17000, 0, 0, 1024]
+# 57-60: from the west (0:55): spider MTs and two hover gunships
+unit = ["50:3", 15000, 0, 1000, 3072]
+unit = ["50:3", 15000, 0, -1000, 3072]
+unit = ["4:1", 16000, -500, 2500, 3072]
+unit = ["4:1", 16000, -500, -2500, 3072]
+# 61-62: an AC pair from the north (1:35)
+squad_card  = [0, 10, 1, 2, 0, 255, 44, 255, 1, 3, 0, 0, 3]    # C40's card build
+squad_paint = [56, 56, 60, 20, 24, 30, 8, 8, 10, 40, 10, 10]   # winter white, red joints
+squad_ap     = 55
+squad_damage = 50
+ac_unit = ["Whiteout", "FROST", 4, 2, -1500, 0, 16000, 2048, "FLANK", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Snowblind", "RIME", 3, 1, 1500, 0, 16500, 2048, "RUSH", 1]     # WG-MG500, WM-S40/2
+
+later = [54, 55, 56, 57, 58, 59, 60, 61, 62]
+trigger = ["time", 20, 0, 0, 0, "spawn", 54, 55, 56]
+trigger = ["time", 20, 0, 0, 0, "say", "Heavy MTs coming in from the east side!"]
+trigger = ["time", 55, 0, 0, 0, "spawn", 57, 58, 59, 60]
+trigger = ["time", 55, 0, 0, 0, "say", "West side: spider MTs and gunships!"]
+trigger = ["time", 95, 0, 0, 0, "spawn", 61, 62]
+trigger = ["time", 95, 0, 0, 0, "say", "Two Chrome ACs from the north. Keep them off the truck!"]
+
+pages = [
+  "Chrome's receiving base in the\nsnow has a relay we can tap. Our\ntruck will dig through it, but\nonly if the zone is clear.",
+  "Clear the @1relay zone@0 and hold it\nfor the hack. Keep @1our truck@0\nalive. Chrome will counter from\nthe east, the west, then north.",
+  "Theater of operations: \n  Snow base\nEnemy forces:\n  MT x6\n  Spider MT x2, Gunship x2, AC x2\nObjective: Finish the hack\n  Protect: relay truck",
+]

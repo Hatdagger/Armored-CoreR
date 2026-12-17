@@ -81,8 +81,15 @@ So EAW-S604 (rank 13 Stoic's arms) is B 373.
   opaque. Greyscale: the game tints them with the paint.
 - Untextured lone triangles are markers (muzzle, mounts, head camera, feet):
   left out of the OBJs, empty nodes in the glTFs.
-- Still untextured: boosters, the arms' extra TEX0 (…9fd0) and some leg and
-  core pieces with a TEX0 outside their own package (probably a shared page).
+- Still untextured: boosters and some leg and core pieces with a TEX0
+  outside their own package (probably a shared page).
+- The arms' extra TEX0 (0x8007af05dd309fd0: TBP0 0x1fd0, 8-bit, 128 x 128) is
+  the **emblem**: all 23 arms models (B 351-373) draw exactly one strip with
+  it, a square (UV 0-1) on top of the left shoulder (mesh 0, +x side, facing
+  up). acr-import gives it the glb material `emblem`; ACR draws the pilot's
+  emblem there (2026-12-17). AC2's 40 preset emblems are F 3800 (a JOIN
+  package of 40 such 128 x 128 textures, alpha 0x80 = opaque), written as
+  `gen2/ac2/emblems/NN.png`.
 
 ## glTF
 
