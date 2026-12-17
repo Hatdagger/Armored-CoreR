@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Rain and steam vents (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Third part of the map ambience slice.
+
+**Old behaviour.** Night City had drifting ash and Flooded City sea spray; Green Silo's floor was bare.
+
+**Now.** See docs/GRAPHICS.md "RAIN and STEAM VENTS". With VISUALS on UPGRADED: rain with splash rings on the
+floor on Night City and Flooded City (in place of the ash / spray), and six steam vents on Green Silo's outer
+ring. Looks only.
+
+**Files.** `src/platform/sdl3/weather.{h,c}`, `weather_vents.inc` (the vent spots), `atmos.{h,c}` (`ATMOS_RAIN`
+and the two stages' switch), one `weather_draw` line in `main.c`, `CMakeLists.txt`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. Rain only: remove
+the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `weather_rain` (`weather.c`); ash and
+spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
+No file changes.
+
 ## 2026-12-17: Victory camera (PR 503) removed: the end camera (PR 501) is the only one
 ## 2026-12-17: Big-match arena 183 Frost Crown, cover on Crossfire Quay's apron
 

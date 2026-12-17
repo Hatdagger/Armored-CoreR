@@ -89,6 +89,7 @@
 #include "atmos.h"
 #include "skylife.h"
 #include "beacons.h"
+#include "weather.h"
 #include "battle_hud.h"
 #include "fight_intro.h"
 #include "fight_replay.h"   /* watching a fight again (docs/REPLAYS.md) */
@@ -11090,6 +11091,7 @@ int main(int argc, char **argv) {
         if (g_settings.visuals && g_stage_on)   /* GRAPHICS > VISUALS: snow, sand, motes... drifting by stage (atmos.h) */
             atmos_draw(atmos_kind(g_stage.id), sky_eye, cam_fwd, g_paused);
         if (g_settings.visuals && g_stage_on) beacons_draw(&g_stage, sky_eye, cam_fwd, g_paused);   /* red warning lights on tall tops (beacons.h) */
+        if (g_settings.visuals && g_stage_on) weather_draw(&g_stage, sky_eye, cam_fwd, g_paused);   /* rain splashes, steam vents (weather.h) */
         if (g_settings.heat_haze) {   /* GRAPHICS > HEAT HAZE: last in the 3D, so the HUD is never bent */
             acr_haze hz[ACR_HAZE_MAX];
             const int nh = fx_haze(&battle, hz, ACR_HAZE_MAX);
