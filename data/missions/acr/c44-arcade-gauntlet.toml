@@ -1,0 +1,62 @@
+# C44 Arcade Gauntlet: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch (owner: "queue up a lot of improvements ... I want to be
+# surprised"). Our Long Arcade (map 176, C33's): one covered street up the west
+# side, across the top and down the east side. Nothing waits in plain sight
+# past the first block: each stretch of the street springs its own ambush
+# (`later` units brought in by `area` triggers), one of them from behind.
+#
+# Unit x is the map file's (as C33's adds: x 22,500 is your street, the west
+# one); trigger boxes are game axes as `start_at` (your street is game x
+# -22,500), so the two have opposite signs.
+
+id        = "C44"
+name      = "Arcade Gauntlet"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 176
+reward    = 38000
+layout    = "none"
+fence     = 30000
+music     = 50
+intro     = "recon"    # the AC pair is held back, so not a rival intro
+
+# core XXA-S0 ... (C43's card): the street's last guards, a light pair
+squad_card  = [3, 4, 4, 9, 0, 1, 255, 255, 0, 4, 0, 0, 5]
+squad_paint = [10, 10, 12, 44, 40, 8, 20, 20, 24, 6, 6, 6]
+squad_ap     = 50
+squad_damage = 45
+enemy_damage = 50
+enemy_impact = 50
+
+# 50-52: the first block, in plain sight up the west street
+unit = ["16:2", 21500, 0, -15000, 2048]
+unit = ["16:2", 23500, 0, -14000, 2048]
+unit = ["16:1", 22500, 0, -11000, 2048]
+# 53-55: ambush 1 (halfway up): two spider MTs ahead, a light MT behind you
+unit = ["50:3", 21800, 0, 7000, 2048]
+unit = ["50:3", 23200, 0, 9500, 2048]
+unit = ["16:2", 22500, 0, -24500, 0]
+# 56-58: ambush 2 (the top crossing): two energy MTs and a hover gunship
+unit = ["55:1", 6000, 0, 22000, 1024]
+unit = ["55:1", -4000, 0, 23000, 1024]
+unit = ["4:1", 1000, -500, 22500, 1024]
+# 59-60: the last guards, an AC pair coming up the east street
+ac_unit = ["Lamplight", "WICK", 24, 2, -22000, 0, 4000, 2048, "RUSH", 1]    # WG-RF/E energy rifle, WM-S60/4
+ac_unit = ["Curfew", "BELL", 3, 4, -23000, 0, 7000, 2048, "COVER", 1]      # WG-MG500, WM-MVG404
+later = [53, 54, 55, 56, 57, 58, 59, 60]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Murakumo shut the arcade. Expect company in every block."]
+trigger = ["area", -25500, -3000, -19500, 19000, "spawn", 53, 54, 55]
+trigger = ["after", 1, 2, 0, 0, "say", "Spider MTs ahead! And one closing from behind!"]
+trigger = ["area", -19500, 19500, 19500, 26500, "spawn", 56, 57, 58]
+trigger = ["after", 1, 4, 0, 0, "say", "Energy MTs at the crossing. Gunship overhead."]
+trigger = ["area", 18000, 18000, 26500, 26500, "spawn", 59, 60]
+trigger = ["after", 2, 6, 0, 0, "say", "Two ACs coming up the east street. Last ones."]
+
+win       = "destroy all"
+
+pages = [
+  "Murakumo has shut the Long Arcade\nand dug in all along it. Fight\nthrough the whole street: up the\nwest side, across, down the east.",
+  "Destroy @1every guard@0. They hide\nuntil you reach their block, and\none group will come from behind.\nTwo ACs hold the far end.",
+  "Theater of operations: \n  Long Arcade\nEnemy forces:\n  MT x6, Spider MT x2\n  Gunship x1, AC x2\nObjective: Destroy all",
+]
