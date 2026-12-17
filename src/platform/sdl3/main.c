@@ -1149,6 +1149,29 @@ static int g_net_ob;
                          ((g_gen2_menu && !g_rogue_fight) || (g_gen2_arena && g_rogue_fight == 2)))
 #define GEN2_PILOT_GARAGE() (g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE || (g_gen2_arena && g_rogue_fight == 2))
 
+/* [Gen2] Sync 2026-12-17: the shared effects' rig for an AC2 AC, from
+ * where gen2_ac_draw put its booster and left arm. Main's HEAT HAZE (#373)
+ * and the boost flames need a drawn rig (fx.c g_rig_ok), which only the
+ * Gen 1 model draw set, so AC2 ACs boosted with no flame or shimmer. */
+static void gen2_fx_rig(int who, const gen2_ac *g, float yaw) {
+    fx_rig rig;
+    SDL_zero(rig);
+    float nz[2][3], root[3], tip[3];
+    int nn = 0;
+    const int got = gen2_ac_rig(g, nz, &nn, root, tip);
+    if (!got) return;   /* not drawn yet: the stand-in spot */
+    rig.back[0] = -sinf(yaw); rig.back[2] = -cosf(yaw);
+    rig.nozzles = nn;
+    SDL_memcpy(rig.nozzle, nz, sizeof nz);
+    if (got == 2) {
+        rig.blade_ok = 1;
+        SDL_memcpy(rig.blade_root, root, sizeof root);
+        SDL_memcpy(rig.blade_tip, tip, sizeof tip);
+    }
+    fx_part_colour(NULL, NULL, rig.flame, rig.beam);   /* the default orange / blue until AC2's are read */
+    fx_set_rig(who, &rig);
+}
+
 /* The pilot's AC: GEN 2 PILOT's pick. GEN 2 GARAGE AC (the standard): the AC
  * built in GEN 2 GARAGE (B2, gen2_garage_active_dir, looked up once a fight:
  * it may build the AC), else the test AC; or a roster entry. B4: a split
@@ -1286,12 +1309,14 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     if (pilot_) {   /* [Gen2] B1: you, as your AC2 AC (B4: either split screen player) */
         gen2_ac_follow(pilot_, g_g2p[who].live ? &g_g2p[who].link.ac : NULL);
         gen2_ac_draw(pilot_, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
+        gen2_fx_rig(who, pilot_, yaw);
         demo_model_shadow_next(0, 0, 0);
         return;
     }
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
         gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
+        gen2_fx_rig(who, g_gen2, yaw);
         demo_model_shadow_next(0, 0, 0);
         return;
     }
@@ -10128,6 +10153,7 @@ int main(int argc, char **argv) {
                 /* [Gen2] B1: you fly an AC2 AC: your controls go to its AC2 body,
                  * R3 (pressed this step) to its overboost (gen2_pilot_*) */
                 acr_gen2_input g2p_in_[2];
+                int g2p_look_[2] = { 0, 0 };   /* [Gen2] B6: the view tilt, by AC2's rules (acr_gen2_link_look) */
                 SDL_zero(g2p_in_);
                 g_r3_overboost = 0;
                 for (int k_ = 0; k_ < 2; ++k_) {   /* B4: either split screen player may fly one */
@@ -10145,6 +10171,8 @@ int main(int argc, char **argv) {
                                                                  in2[0].move > 0);
                         }
                         g2p_in_[k_] = acr_gen2_link_input(&in2[k_], gp_->ob);
+                        g2p_look_[k_] = in2[k_].look;
+                        in2[k_].look = 0;
                         in2[k_].move = in2[k_].turn = in2[k_].strafe = 0;
                         in2[k_].boost = in2[k_].boost_tapped = in2[k_].cruise = 0;
                     } else gp_->link.synced = 0;
@@ -10458,6 +10486,7 @@ int main(int argc, char **argv) {
                     }
                     acr_gen2_link_step(&gp_->link, &battle.f[k_].ac, &g2p_in_[k_], g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
+                    acr_gen2_link_look(&gp_->link, &battle.f[k_].ac, g2p_look_[k_]);
                     battle.f[k_].gen2_shield_up = gp_->link.ac.shield_up;
                 }
                 /* Effects watch every step, not only every frame: a fast shot

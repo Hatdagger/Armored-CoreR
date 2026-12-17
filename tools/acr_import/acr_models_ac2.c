@@ -21,6 +21,7 @@
 #include "acr_stages_ac2.h"   /* [Gen2] the arena stages */
 #include "acr_missions_ac2.h" /* [Gen2] the story missions */
 #include "acr_arena_ac2.h"    /* [Gen2] the arena's Ravens (roadmap step 3) */
+#include "acr_fx_ac2.h"       /* [Gen2] weapon and hit effects */
 
 #define AC2_PATH 1200
 #define AC2_TABLE_BYTES 32768u      /* (sector, sectors) pairs; the pair's index is the file id */
@@ -2493,6 +2494,20 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
     return ok;
 }
 
+/* [Gen2] AC2's weapon, hit and boost effects (disc files 1, 2, 3 and 10) into
+ * gen2/ac2/fx. Missing files only leave the effects out: Gen 2 ACs then keep
+ * Gen 1's effects. */
+static void export_fx(ac2_src *a, const char *out_dir) {
+    size_t n[4] = {0};
+    static const uint32_t ids[4] = {1, 2, 3, 10};
+    uint8_t *d[4];
+    for (int i = 0; i < 4; ++i) d[i] = src_read(a, ids[i], &n[i]);
+    char err[256] = "";
+    if (d[0] && d[1] && d[3] && acr_export_ac2_fx(d[0], n[0], d[1], n[1], d[2], n[2], d[3], n[3], out_dir, err, sizeof err) <= 0)
+        fprintf(stderr, "acr-import: AC2 effects left out: %s\n", err[0] ? err : "no effects found");
+    for (int i = 0; i < 4; ++i) free(d[i]);
+}
+
 /* [Gen2] AC2's preset emblems: F 3800 (a JOIN package) holds the 40 that
  * the garage's EMBLEM screen offers, each a 128 x 128 8-bit texture (the
  * 0x20 header, pixels, 256 RGBA with the CSM1 row swap; alpha 0x80 =
@@ -2600,6 +2615,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
         if (!acr_ac2_missions_export(missions_read, a, out_dir, why, sizeof why))
             fprintf(stderr, "Armored Core 2 missions left out: %s\n", why);
     }
+    if (ok) export_fx(a, out_dir);       /* [Gen2] weapon and hit effects */
     return ok;
 }
 
