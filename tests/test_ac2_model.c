@@ -80,6 +80,27 @@ int main(void) {
     }
     put32(d, 0, 0);                      /* not a model */
     CHECK(acr_ac2_model_tris(d, sizeof d, NULL, t, 4, NULL, 0, NULL) == 0);
+    {   /* [Gen2] AC2's preset emblems (F 3800): 128 x 128 8-bit textures in a package */
+        static unsigned char pk[0x100 + 2 * 0x4420];
+        static unsigned char pix[2][128 * 128], rgb[2][256 * 3], al[2][256];
+        memset(pk, 0, sizeof pk);
+        memcpy(pk, "JOIN", 4);
+        for (int k = 0; k < 2; ++k) {
+            const size_t h = 0x40 + 0x4420u * (size_t)k;
+            put32(pk, h, 0x4420); put32(pk, h + 4, 0x4000); put32(pk, h + 8, 1);
+            put32(pk, h + 16, 0xDD308000u); put32(pk, h + 20, 0x80000005u);   /* PSM 8-bit, 128 x 128 */
+            pk[h + 0x20 + 5] = (unsigned char)(7 + k);                         /* pixel 5 = index 7 / 8 */
+            const size_t pal = h + 0x20 + 0x4000;
+            pk[pal + 4 * 16] = 200; pk[pal + 4 * 16 + 3] = 0x80;               /* CSM1: stored 16 = index 8 */
+            pk[pal + 4 * 7 + 1] = 99; pk[pal + 4 * 7 + 3] = 0x40;
+        }
+        const int got = acr_ac2_preset_emblems(pk, sizeof pk, pix, rgb, al, 2);
+        CHECK(got == 2);
+        CHECK(pix[0][5] == 7 && pix[1][5] == 8);
+        CHECK(rgb[1][3 * 8] == 200 && al[1][8] == 255);      /* alpha 0x80 = opaque */
+        CHECK(rgb[0][3 * 7 + 1] == 99 && al[0][7] == 128);
+        CHECK(acr_ac2_preset_emblems(pk, 0x100, pix, rgb, al, 2) == 0);
+    }
     if (!fails) printf("ac2 model: ok\n");
     return fails != 0;
 }

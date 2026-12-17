@@ -1,0 +1,66 @@
+# C50 Hangar Lockdown: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch. Our Chrome Air Base (map 171, C28's: Chrome HQ's long
+# hall, lengthened; x -3,750..3,750, z -24,000..24,000, floor 0). Two of our
+# transports are parked at the south end of the hall; Chrome comes in from the
+# north bays in four waves (`wave`, each once the field is clear). An allied
+# AC unit and two MTs hold the line with you; lose a transport and it's over.
+
+id        = "C50"
+name      = "Hangar Lockdown"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 171
+reward    = 44000
+layout    = "none"
+start_at  = [0, 0, -14000, 0]   # in front of the transports, facing north up the hall
+intro     = "battle"   # your side and theirs (the AC pair is held back for wave 3)
+
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]   # C2's card build (owner's UTUROA)
+squad_paint = [34, 34, 38, 50, 40, 10, 10, 10, 12, 30, 30, 30]  # Chrome grey and yellow
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]       # ours: blue
+squad_ap     = 55
+squad_damage = 45
+enemy_damage = 50
+enemy_impact = 50
+
+# 50-51: our two transports at the south end
+unit = ["13:2", -1500, 0, -19500, 0, 12000]
+unit = ["13:2", 1500, 0, -19500, 0, 12000]
+# 52: our AC unit, 53-54: two of our MTs
+ac_unit = ["Bulwark", "HOLM", 4, 4, 0, 0, -16500, 0, "COVER", 1]   # WG-AR1000 rifle, WM-MVG404
+unit = ["16:2", -2200, 0, -12000, 0]
+unit = ["16:2", 2200, 0, -12000, 0]
+allies = [50, 51, 52, 53, 54]
+defend = [50, 51]
+
+# 55-58: Chrome's first push, already in the hall
+unit = ["16:2", -2000, 0, 4000, 2048]
+unit = ["16:2", 2000, 0, 4000, 2048]
+unit = ["16:2", 0, 0, 6000, 2048]
+unit = ["16:1", 0, 0, 9000, 2048]
+# 59-61: wave 1: indoor flyers from the north bays
+unit = ["10:1", -2000, -1500, 20000, 2048]
+unit = ["10:1", 2000, -1500, 20000, 2048]
+unit = ["10:1", 0, -1500, 22000, 2048]
+# 62-65: wave 2: heavy MTs and spider MTs
+unit = ["16:1", -1800, 0, 20000, 2048]
+unit = ["16:1", 1800, 0, 20000, 2048]
+unit = ["50:3", -2000, 0, 18000, 2048]
+unit = ["50:3", 2000, 0, 18000, 2048]
+# 66-67: wave 3: a Chrome AC pair
+ac_unit = ["Hangar Cat", "TOMCAT", 3, 1, -1500, 0, 21000, 2048, "RUSH", 2]   # WG-MG500, WM-S40/2
+ac_unit = ["Tailhook", "SKIPPER", 2, 2, 1500, 0, 22000, 2048, "FLANK", 2]    # WG-MGA1, WM-S60/4
+wave = [59, 60, 61]
+wave = [62, 63, 64, 65]
+wave = [66, 67]
+
+trigger = ["time", 2, 0, 0, 0, "say", "They're coming through the north bays. Keep them off the transports."]
+trigger = ["destroyed", 65, 64, 63, 62, "say", "That's their armour. Something else is coming in..."]
+
+win       = "destroy all"
+
+pages = [
+  "Chrome found our transports in\ntheir own air base hall. They\nare coming to take them back.",
+  "Keep @1both transports@0 alive and\ndestroy @1everything Chrome sends@0.\nThey'll come in waves from the\nnorth bays. Our AC holds with you.",
+  "Theater of operations: \n  Chrome Air Base\nAllies:\n  AC x1, MT x2, transport x2\nEnemy forces:\n  MT x6, flyer x3, Spider MT x2\n  AC x2\nObjective: Destroy all\n  Protect: transports",
+]
