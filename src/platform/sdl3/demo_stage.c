@@ -1069,6 +1069,10 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
 }
 
 static void demo_stage_free_draw(demo_stage *s) {
+    /* their copies on the graphics chip (acr_render_mesh_kept) go first */
+    acr_render_kept_drop(s->tris); acr_render_kept_drop(s->semi);
+    for (int i = 0; i < s->batches; ++i) acr_render_kept_drop(s->batch[i].v);
+    for (int i = 0; i < s->fars; ++i) acr_render_kept_drop(s->far[i].v);
     SDL_free(s->tris); SDL_free(s->semi); SDL_free(s->edges);
     SDL_free(s->tri_area); SDL_free(s->semi_area);
     s->tris = s->semi = s->edges = NULL;
@@ -1121,25 +1125,30 @@ void demo_stage_place_area(demo_stage *s, int area, const int32_t off[3]) {
     for (int i = 0; i < s->batches; ++i) move_vtx(s->batch[i].v, s->batch[i].area, s->batch[i].count, area, d);
     move_vtx(s->tris, s->tri_area, s->tri_count, area, d);
     move_vtx(s->semi, s->semi_area, s->semi_count, area, d);
+    for (int i = 0; i < s->batches; ++i) acr_render_kept_changed(s->batch[i].v);
+    acr_render_kept_changed(s->tris);
+    acr_render_kept_changed(s->semi);
 }
 
 void demo_stage_draw(const demo_stage *s, int pass) {
     if (!s->ok) return;
+    /* kept on the graphics chip (acr_render_mesh_kept): the stage changes only
+     * when an area moves (demo_stage_place_area says so) */
     if (pass == 0) {
-        for (int i = 0; i < s->fars; ++i) acr_render_mesh(s->far[i].v, s->far[i].count, s->far[i].texture, ACR_MESH_PS1_TEXEL);
+        for (int i = 0; i < s->fars; ++i) acr_render_mesh_kept(s->far[i].v, s->far[i].count, s->far[i].texture, ACR_MESH_PS1_TEXEL);
         for (int i = 0; i < s->batches; ++i)
             if (s->batch[i].count && !s->batch[i].semi)
-                acr_render_mesh(s->batch[i].v, s->batch[i].count, s->batch[i].texture,
+                acr_render_mesh_kept(s->batch[i].v, s->batch[i].count, s->batch[i].texture,
                                 ACR_MESH_PS1_TEXEL | (s->batch[i].overlay ? ACR_MESH_OVERLAY : 0));
-        if (s->tri_count) acr_render_mesh(s->tris, s->tri_count, 0, 0);
+        if (s->tri_count) acr_render_mesh_kept(s->tris, s->tri_count, 0, 0);
         if (s->edge_count) acr_render_lines(s->edges, s->edge_count);
     } else {
         /* See-through glass and the like: 50/50 (the PS1's default blend). */
         for (int i = 0; i < s->batches; ++i)
             if (s->batch[i].count && s->batch[i].semi)
-                acr_render_mesh(s->batch[i].v, s->batch[i].count, s->batch[i].texture,
+                acr_render_mesh_kept(s->batch[i].v, s->batch[i].count, s->batch[i].texture,
                                 ACR_MESH_PS1_TEXEL | ACR_MESH_SEMI | (s->batch[i].overlay ? ACR_MESH_OVERLAY : 0));
-        if (s->semi_count) acr_render_mesh(s->semi, s->semi_count, 0, ACR_MESH_SEMI);
+        if (s->semi_count) acr_render_mesh_kept(s->semi, s->semi_count, 0, ACR_MESH_SEMI);
     }
 }
 
