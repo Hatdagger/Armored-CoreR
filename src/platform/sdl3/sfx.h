@@ -50,6 +50,16 @@ typedef struct sfx_listen {
     int split;
     int view2;
     unsigned beeps2;
+    /* [Gen2] Each fighter's Armored Core 2 movement, where it moves by
+     * AC2's rules (acr_gen2_link.h; on = 0: no link, its Gen 2 sounds then
+     * go by what the Gen 1 fight shows): the AC2 state (ACR_GEN2_ST_*),
+     * the overboost charge's frames and the shield. Gen 2 builds only. */
+    struct { uint8_t on, state, shield_up; int16_t ob_charge; } gen2[ACR_GEN1_MAX_FIGHTERS];
+    /* [Gen2] The listening AC's computer voice (0-5, acr_gen2_acfile_voice;
+     * -1: none, a Gen 1 AC) and which lines it speaks: 1 test mode (GEN 2
+     * TEST: "main system engaging test mode"), 0 combat mode (the arena). */
+    int gen2_voice;
+    int gen2_test_mode;
 } sfx_listen;
 
 /* Once a frame, after the fight has stepped. `now_ns` is a steady clock. */
