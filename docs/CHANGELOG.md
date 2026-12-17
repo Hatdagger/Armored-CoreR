@@ -25,6 +25,108 @@ went past chapter 10 then reads as all ten cleared (the count is capped) and `st
 else depends on it. To keep the code and drop the arc: delete chapters 11-20 and the second row of
 `acr_gen1_story_arcs`, set `ACR_GEN1_STORY_ARCS` to 1, and put the test's counts back.
 
+## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
+
+**Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
+replays (PR 458) so replays can be saved to files, browsed in the hub and given to other players, with no disc
+data inside.
+
+**Now.** See docs/REPLAYS.md, "Saved replays and sharing them".
+- Replay viewer: START (F5) saves the watched fight as `<save folder>/replays/ACR-<date>-<time>-<title>.acrreplay`.
+  `replay_save()` in main.c; file format in `src/platform/sdl3/replay_file.{h,c}`; the step stream is
+  `fr_export` / `fr_import` in `fight_replay.c` (bases against a template made from the parts, pointers left out,
+  checks of the battle without its pointers).
+- Hub: DATA > REPLAYS (new last row, `M_REPLAYS` / `GC_REPLAYS` / `MODE_REPLAYS` 36, `replay_list.{h,c}`): the list,
+  WATCH, EXPORT A COPY (Documents/Armored-CoreR Replays), DELETE (A twice). A `.acrreplay` dropped on the window
+  while the list is up joins it.
+- WATCH sets the fight up from the file (each AC's parts and paint, the stage and map side) as a SPAR-like menu
+  fight (`g_rogue_fight` 5, `g_replay_watching`, back to `MODE_REPLAYS`), loads the steps and opens the viewer at
+  once; B leaves to the list. Nothing is booked.
+- Not saved: fights with mission units (missions, MT rounds), Gen 2 fights, online fights (not recorded).
+- The in-memory check every 30 steps now hashes the battle with its pointers zeroed (`fr_sanitize`), the same on
+  every PC.
+- New testing aids: ACR_REPLAY_SAVE=1 (with ACR_REPLAY_AT), ACR_REPLAY_DIR, ACR_REPLAY_WATCH=file
+  (+ ACR_REPLAY_WATCH_AT), ACR_REPLAY_LEAVE=1.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves don't change; the `replays/` folder and
+any exported `.acrreplay` files can be deleted by hand.
+
+## 2026-12-17: Fight replays and photo mode
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 2, save a fight, watch it
+from free cameras and take CRT-style screenshots.
+
+**Now.** See docs/REPLAYS.md, "Watching a fight again and photo mode".
+- Every offline fight is recorded in memory while it runs (`fight_replay.c`: 10 s bases, every AC's controls, the
+  game's own changes between steps). Hooked around `acr_gen1_battle_step` in main.c's step loop; `fr_reset` at the
+  end of SETUP_FIGHTERS. Skipped for the rankings (`g_rank`) and the title film (`g_rogue_fight == 6`).
+- After a round: Y / Tab opens the replay (CHASE, ORBIT, TV, FREE cameras, speeds, seeking). The live battle is
+  kept aside (`g_live_keep`) and put back on B. The result's own timers (menu fights' `rogue_over_at`, split VS
+  quit) wait while it is up. The HUD, height marker and result words are hidden; AI pilot training doesn't see the
+  replay's battle.
+- Pause menu: RESUME / PHOTO MODE / QUIT (was two rows). Photo mode saves PNGs to `<save folder>/photos/`.
+- REC light now on while a fight is recorded (Arena and VS; never missions, as before).
+- New testing aids: ACR_ROUND_MS, ACR_REPLAY_AT / _SEEK / _CAM / _PAUSE, ACR_PHOTO_AT / _STYLE / _DIR.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it (photos are plain
+files).
+## 2026-12-17: Arena seasons (monthly prizes, titles and emblems; ACR ARENA ladders start again each month)
+
+**Why.** Owner, 2026-12-17: keep improvement work going and merge it. Coordinator's pick: monthly seasons for the
+Community Arena, ACR ARENA and ACR DEEP LEAGUE, with end-of-season prizes and announcements. No factions.
+
+**Now.** Each calendar month (UTC) is a season. The three arenas' lists show the days left and your tier; Y opens a
+SEASON page. Best rank / wins (ACR ARENA, DEEP LEAGUE) and distinct builds beaten (Community Arena) earn a tier
+(CONTENDER .. CHAMPION / LEGEND) that pays 10,000-800,000 C at the month's end, with a title from CLASS C / BRONZE up
+and a drawn season emblem (GARAGE > EMBLEM > WON) from CLASS B / SILVER up; TOP RAVEN for your AC at #1-3 of the
+community rankings. A RAVEN NET mail with NEW MAIL lists it all. Then ACR ARENA and DEEP LEAGUE start again with you at
+the bottom (DEFEATED marks, won emblems, all-time best and record kept); the first win of a season over an AC paid
+before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. docs/SEASONS.md.
+
+**Way back.** `ACR_NO_SEASONS=1` stops the closes and ladder restarts. To take it out, revert the PR
+(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
+Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
+
+## 2026-12-17: AI wingmen fill empty co-op seats online (co-op missions and co-op Arena)
+
+**Why.** Owner's 2026-12-17 autonomous-work night; the other half of the wingmen idea (PR 466): named AI Ravens fill
+empty slots in co-op.
+
+**Now.** See docs/WINGMEN.md "Co-op seats".
+- NETWORK > HOST > BIG MATCH, MODE a co-op mission or CO-OP ARENA: PLAYERS is now the seats. Seats no player took
+  when the host starts are flown by ACR ARENA / DEEP LEAGUE Ravens (own build, paint, emblem, sliders, Human PLUS) on
+  the players' side, named "PILOT (AI)" over their ACs and in the team intro. The lobby says "(2 AI WINGMEN)".
+  Every PC picks the same Ravens from the match's seed.
+- Co-op Arena: one copy of the foe per seat (players and wingmen), not per player.
+- Wingmen fight the mission's units and keep up with the nearest player when nothing is within 7,000
+  (`acr_gen1_match_rules.follow_mask`, `acr_gen1_match_follow`: integer maths, inside the host-run match).
+- Versus big matches and versus missions are unchanged. Nothing is booked (no fees, no records) online.
+- No net_party version change: the seat count already travelled. All PCs must run this build (the build check
+  already refuses mixed builds).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). To keep the code but have no wingmen, set
+`nw_` to 0 in main.c's big match start (search "AI wingmen (2026-12-17"). Hosts can already avoid them by setting
+PLAYERS to the number of players coming.
+
+## 2026-12-17: Hireable AI wingmen (YES / WINGMAN / NO) and ACR ARENA pilots read right
+
+**Why.** Owner, 2026-12-17 ("queue up a lot of improvements ... I want to be surprised"), idea 1 of the
+coordinator's list: named AI Ravens with their own emblems and records fill empty mission slots, and you can hire
+your favourites again.
+
+**Now.** See docs/WINGMEN.md.
+- Our own mission files, flown alone: ACCEPT THIS MISSION? reads YES / WINGMAN / NO. WINGMAN opens HIRE A WINGMAN:
+  any ACR ARENA or DEEP LEAGUE Raven (98) flies its own AC beside you on our AI, for a fee taken off the report as
+  the Special deduction row. Favourites (X), the last one hired first, a record with you (sorties, won, kills, shot
+  down) and a loyalty discount, kept in `wingmen.txt` in the save folder.
+- The wingman fights units too (`acr_gen1_fighter.sees_units`, read by `acr_gen1_ai_look`; only the wingman has it),
+  comes back to you when nothing is near, has radio lines and a WING line on the HUD.
+- Fix: the ACR ARENA roster's `ai =` line was read through `SDL_clamp(SDL_strtol(...))` (the argument is evaluated
+  more than once): every ACR ARENA / DEEP LEAGUE pilot had shifted sliders and skill 0, Human PLUS 0. Now as written,
+  so those ladders are harder.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). `wingmen.txt` can be deleted. YES still flies
+alone, so key scripts are unchanged; `ACR_NO_WINGMEN=1` hides the WINGMAN choice.
 ## 2026-12-17: Calder City story (MISSIONS > CALDER CITY STORY)
 
 **Why.** Owner, 2026-12-17 ("skip 9, do the rest" on the coordinator's idea list): idea 7, a light story campaign
@@ -42,7 +144,54 @@ factions and no part unlocks.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves made since keep three `story_*` lines,
 which older builds ignore.
+## 2026-12-17: Accessibility: colour vision, text style, aim assist, menu buttons
 
+**Why.** Owner picked the coordinator's pitch #8 on 2026-12-17: colour-blind HUD options, text size, aim assist
+strength and button remapping in every menu.
+
+**Now.** See docs/ACCESSIBILITY.md.
+- SYSTEM > SETTINGS > ACCESSIBILITY: COLOR VISION (STANDARD / RED-GREEN / BLUE-YELLOW, every HUD and menu
+  colour through `acr_vision_map`), TEXT (STANDARD / BOLD / LARGE, same layout), AIM ASSIST (OFF / LOW / MEDIUM /
+  HIGH). All off as standard; `settings.toml` keys `color_vision`, `text_style`, `aim_assist`.
+- Aim assist is never on online, in split-screen versus, for modern controls or while AI pilot training records.
+  It writes part-way right-stick pushes before the input is recorded or sent (`acr_gen1_battle_aim_info`).
+- CONTROLS > MENUS tab: OK, BACK, tabs, INFO, EXTRA mapped on pad and keyboard (`controls.toml` `menu_pad_*`,
+  `menu_key_*`). Enter = OK and Esc = BACK always; main.c's `key_action` / `button_action` read the table.
+- Tests: `test_access` (new), `test_gen1_battle` (assist through the sim).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it; older builds
+ignore the new settings lines. Per-part notes in docs/ACCESSIBILITY.md.
+## 2026-12-17: Daily and weekly challenges (MISSION > CHALLENGES)
+
+**Why.** Coordinator's list on the owner's 2026-12-16 "queue up a lot of improvements ... merge it all" (owner: "skip
+9, do the rest"): idea 5, a set mission with a twist each day and an online leaderboard for it.
+
+**Now.** See docs/CHALLENGES.md.
+- Hub: MISSION > CHALLENGES (last row): today's daily (one twist, 15,000 C first-clear bonus) and this week's weekly
+  (two twists, 60,000 C), picked from the UTC date so everyone flies the same; your best, your rank, the top 4.
+- Twists HEAVY FIRE, HARDENED, BEAT THE CLOCK, LOW VISIBILITY, ON ALERT change the mission file while armed
+  (`src/gen1/acr_gen1_challenge.{h,c}`, called from `acr_gen1_custom_find`). Screen: `src/platform/sdl3/challenges.{h,c}`,
+  drawn as missions.c's MS_CHAL.
+- Challenge runs are not booked on the mission record and not sent to `/v1/results`.
+- main.c: `g_fight_ms` (live fight time, clock or not) handed over with `missions_set_fight_ms`.
+- Relay: `POST /v1/challenge`, `GET /v1/challenge/<board>`, table `challenge_runs`.
+- Save folder: `challenges.txt`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it; the relay's
+table is left unused.
+## 2026-12-17: Pilot career page (MISSION > PILOT CAREER): lifetime record, sortie log, titles
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 3, a pilot career page with
+lifetime stats, a kill log, mission grades and titles such as "DESERT FOX".
+
+**Now.** See docs/CAREER.md.
+- Hub MISSION column, last row PILOT CAREER: RECORD, SORTIE LOG (newest 40) and TITLES (20, A wears one).
+- Missions, every arena and the Rogue Arena book each sortie into `career.txt` (progress folder, kept across NEW
+  GAME / LOAD). A new title sends a RAVEN NET notice. Cleared, graded
+  missions (mission grades) mark the log's GR column and count for PERFECTIONIST via `career_grade()` in missions.c.
+- `ACR_NO_CAREER=1` books nothing (key scripts).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
 ## 2026-12-17: More boss AC showdowns (C63-C66)
 
 **Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: "add 3-4

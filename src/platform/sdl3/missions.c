@@ -1,4 +1,5 @@
 #include "missions.h"
+#include "career.h"
 #include "partner_gate.h"
 #include "ui_style.h"
 
@@ -21,6 +22,8 @@
 #include "sfx.h"
 #include "net_relay.h"
 #include "results.h"
+#include "wingmen.h"
+#include "challenges.h"
 #include "raven_news.h"
 
 #define WHITE UI_WHITE
@@ -36,7 +39,9 @@ enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_HUB,     /* MY MISSIONS > X: the MISSION HUB, published missions to browse and get (2026-12-17) */
        MS_RATE,    /* ... rating (or reporting) one */
        MS_GRADE,   /* the mission grade, before the report (docs/missions/GRADES.md) */
-       MS_STORY_END };   /* the Calder City story's ending (missions_story.inc) */
+       MS_CHAL,    /* MISSION > CHALLENGES: the daily and weekly challenges (challenges.h) */
+       MS_STORY_END,   /* the Calder City story's ending (missions_story.inc) */
+       MS_HIRE };  /* hiring a wingman (wingmen.h, docs/WINGMEN.md) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
 enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_STORY, MF_COUNT };   /* MF_STORY: the Calder City story (missions_story.inc), last so older key scripts keep their rows */
@@ -94,13 +99,13 @@ static struct missions_state {
     int chain_offered;                      /* the Enter Factory that started it was on the story's list */
     int chain_row;                          /* the Enter Factory row that started it (the list's cursor after) */
     int ending_ms;
+    int fly_story;                          /* the sortie is story chapter fly_story - 1 (0: not from the story folder) */
+    int story_end_due, story_page, story_ms;   /* the story's ending: due after the report; its page and time */
     /* The sortie's grade (our mission files; docs/missions/GRADES.md). */
     acr_gen1_grade_out gr;
     acr_gen1_hidden gr_hid[3];
     int gr_hids, gr_new_best, gr_ms, gr_secs, gr_enemies, gr_downed, gr_ap;
     unsigned gr_found_before;
-    int fly_story;                          /* the sortie is story chapter fly_story - 1 (0: not from the story folder) */
-    int story_end_due, story_page, story_ms;   /* the story's ending: due after the report; its page and time */
 } g_ms[2], *g_mp = &g_ms[0];
 /* Split screen's two hubs (multiplayer step 5): each player has their own
  * copy of this screen (cursor, open briefing, pictures, rolled variants);
@@ -607,7 +612,15 @@ static void as_rolled(int row, acr_gen1_mission_info *out) {
     acr_gen1_mission_variant(&M.list.m[row], M.rolled[row] ? M.rolled[row] : 1, out);
 }
 
+/* A daily / weekly challenge being flown (challenges.h): its twists are
+ * armed (acr_gen1_challenge_arm) until it ends. */
+static acr_gen1_challenge g_chal;
+static int g_chal_on;
+static void chal_disarm(void) { g_chal_on = 0; acr_gen1_challenge_arm(NULL, 0); }
+int missions_challenge(void) { return g_chal_on; }
+
 void missions_open(void) {
+    chal_disarm();
     roll_variants();
     M.screen = MS_FOLDERS;
     M.cur = M.top = 0;
@@ -722,6 +735,53 @@ int missions_launch(const char *id) {
     return 0;
 }
 
+void missions_open_challenges(void) {
+    missions_open();
+    challenges_open();
+    for (int k = 0; k < ACR_GEN1_CHAL_KINDS; ++k) {   /* its map's disc imported? */
+        const char *id = challenges_mission_of(k);
+        int ok = 0;
+        for (int i = 0; id && i < M.list.count; ++i)
+            if (!SDL_strcmp(M.list.m[i].id, id) && M.list.m[i].custom) ok = M.list.m[i].playable;
+        challenges_set_flyable(k, ok);
+    }
+    M.screen = MS_CHAL;
+}
+
+/* CHALLENGES > A: the challenge's mission with its twists armed. The list
+ * row stays as it is (the twists only reach this sortie): the mission file
+ * read again with them gives the clock, haze and squad numbers. */
+static int chal_fly(void) {
+    const acr_gen1_challenge *c = challenges_chosen();
+    if (!c) return 0;
+    for (int i = 0; i < M.list.count; ++i) {
+        if (SDL_strcmp(M.list.m[i].id, c->mission) || !M.list.m[i].custom) continue;
+        if (!M.list.m[i].playable) break;
+        M.cur = i;
+        wingmen_cancel();   /* a challenge is flown alone (its leaderboard): no hired wingman left over */
+        if (!prepare_sortie()) break;
+        g_chal = *c;
+        g_chal_on = 1;
+        acr_gen1_challenge_arm(c->mission, c->twists);
+        static acr_gen1_custom f;
+        static acr_gen1_mission_info tw;
+        if (acr_gen1_custom_find(c->mission, &f)) {
+            acr_gen1_custom_info(&f, &tw);
+            M.fly.time_ms = tw.time_ms;
+            M.fly.fog_start = tw.fog_start;
+            M.fly.fog_end = tw.fog_end;
+            M.fly.squad_ap_pct = tw.squad_ap_pct;
+            M.fly.squad_damage_pct = tw.squad_damage_pct;
+        }
+        SDL_Log("missions: challenge %s: %s with twists %u (clock %d ms)", c->board, c->mission, c->twists, (int)M.fly.time_ms);
+        return 1;
+    }
+    say(M.list.count ? "THIS CHALLENGE'S MAP NEEDS ITS DISC IMPORTED (SETTINGS > RE-IMPORT DISC)."
+                     : "CHALLENGES NEED MASTER OF ARENA IMPORTED.");
+    M.err = 1;
+    return 0;
+}
+
 int missions_launch_variant(const char *id, int variant) {
     missions_open();
     for (int i = 0; i < M.list.count; ++i)
@@ -751,6 +811,8 @@ static int g_kills;
 void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
 static int g_time_ms;   /* how long the mission took (0 unknown), for its online result */
 void missions_set_time(int ms) { g_time_ms = ms > 0 ? ms : 0; }
+static int g_fight_ms;   /* the fight's live time, clock or not (challenges) */
+void missions_set_fight_ms(int ms) { g_fight_ms = ms > 0 ? ms : 0; }
 /* Mission grades: how long the sortie took and its enemies (main.c, before missions_fight_over). */
 static int g_tally_secs, g_tally_enemies, g_tally_downed;
 void missions_set_tally(int secs, int enemies, int downed) {
@@ -930,6 +992,15 @@ int missions_perimeter_apply(struct acr_gen1_stage *s) {
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus) {
     const acr_gen1_mission_info *m = &M.fly;
     const int success = result == 1;
+    /* A daily / weekly challenge (challenges.h): its board and first-clear
+     * bonus; it isn't booked on the mission record nor sent as a result. */
+    const int chal = g_chal_on;
+    int32_t chal_pay = 0;
+    if (chal) {
+        chal_pay = challenges_fight_over(&g_chal, success, g_fight_ms,
+                                         ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0, M.h ? M.h->pilot_name : "");
+        chal_disarm();
+    }
     const int slot = moa_slot(m);
     M.chain_next = -1;
     /* Master of Arena: Enter Factory won -> the Final Mission at once, no
@@ -940,6 +1011,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         SDL_Log("missions: %s won: the Final Mission starts at once", m->id);
         return 0;
     }
+    char career_letter = 0;   /* the grade for the pilot career (career_grade), set below */
     if ((slot < 0 || acr_gen1_moa_has_report(slot)) && !m->training) {   /* (the training: no bill, no pay) */
         const int32_t price = M.h && M.cat ? acr_gen1_mission_ac_price(M.h, M.cat) : 0;
         const int32_t repair = acr_gen1_mission_repair_cost(ap_max, ap_left, price);
@@ -948,28 +1020,36 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
          * on a success as the game's own additions are. */
         const int32_t kill_pay = m->kill_pay > 0 ? m->kill_pay * g_kills : 0;
         if (kill_pay) SDL_Log("missions: %s: %d kill(s) x %d C = %d C special addition", m->id, g_kills, (int)m->kill_pay, (int)kill_pay);
-        /* The grade (docs/missions/GRADES.md): its pay is a special addition too. */
+        /* The grade (docs/missions/GRADES.md): its pay is a special addition too.
+         * A challenge run isn't graded: a twisted run isn't the mission's own. */
         int32_t grade_pay = 0;
         SDL_zero(M.gr);
-        if (graded(m)) {
+        if (graded(m) && !chal) {
             acr_gen1_grade_in gi = { success, ap_left, ap_max, g_tally_secs, g_tally_enemies, g_tally_downed, g_kills, ammo_cost, pay_of(m) };
             acr_gen1_mission_grade(m, &gi, &M.gr);
             M.gr_hids = hidden_of(m, M.gr_hid);
             M.gr_ap = ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0;
             M.gr_secs = g_tally_secs; M.gr_enemies = g_tally_enemies; M.gr_downed = g_tally_downed;
             if (success) grade_pay = M.gr.pay_grade + M.gr.pay_hidden;
+            if (success && M.gr.grade > ACR_GEN1_GRADE_NONE) career_letter = acr_gen1_grade_letter(M.gr.grade)[0];
             SDL_Log("missions: %s graded %s (score %d: AP %d time %d [%ds, par %d] enemies %d [%d/%d] ammo %d hidden %d [%d of %d]), +%d C",
                     m->id, acr_gen1_grade_letter(M.gr.grade), M.gr.score, M.gr.part[0], M.gr.part[1], g_tally_secs, (int)M.gr.par,
                     M.gr.part[2], g_tally_downed, g_tally_enemies, M.gr.part[3], M.gr.part[4], M.gr.met_count, M.gr_hids, (int)grade_pay);
         }
-        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay + grade_pay,
-                                         ammo_cost, repair, 0);
+        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay + grade_pay + chal_pay,
+                                         ammo_cost, repair, wingmen_bill());
+        if (wingmen_bill()) SDL_Log("missions: %s: wingman's fee %d C (deduction)", m->id, (int)wingmen_bill());
     }
+    if (!m->training)   /* the pilot career (career.h): the training isn't a sortie */
+        career_mission(m->id, m->name, success, g_together, g_kills,
+                       ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 101, g_time_ms, m->dust, bonus);
+    if (!m->training && career_letter)   /* mission grades -> the career (PERFECTIONIST: 5 S grades) */
+        career_grade(m->id, career_letter);
     g_kills = 0;
     g_tally_secs = g_tally_enemies = g_tally_downed = 0;
     /* The online standings: missions shipped with the game only
-     * (results_add skips the rest). */
-    if ((m->own || m->custom) && !m->user && !m->training)
+     * (results_add skips the rest). Not a challenge run. */
+    if ((m->own || m->custom) && !m->user && !m->training && !chal)
         results_add(m->id, success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
                     M.h ? M.h->pilot_name : "");
     /* RAVEN NEWS: a rival's open challenge on this mission (raven_news.h) */
@@ -982,13 +1062,14 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
      * menu's T+0 is still 18). */
     const char *booked = M.chained ? "MOA-18" : m->id;
-    acr_gen1_mission_book(&g_record, booked, success);
+    if (!chal) acr_gen1_mission_book(&g_record, booked, success);
     M.gr_new_best = 0;
-    if (graded(m) && !M.chained) {
+    if (graded(m) && !chal && !M.chained) {
         acr_gen1_mission_best(&g_record, m->id, &M.gr_found_before);
         M.gr_new_best = acr_gen1_mission_grade_book(&g_record, m->id, success ? M.gr.grade : 0, M.gr.met);
     }
-    story_after_fight(success);   /* the Calder City story moves on (missions_story.inc) */
+    if (!chal) story_after_fight(success);   /* the Calder City story moves on (missions_story.inc); not on a challenge run */
+    else M.fly_story = 0;
     M.rolled[M.fight_row] = 0;          /* flown: the next offer rolls again */
     roll_variants();
     const int back_to = M.chained ? M.chain_row : M.fight_row;
@@ -1016,7 +1097,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         M.report_pic = success ? (SDL_rand(2) ? 1 : 0) : 2;
         M.report_ms = 0;
         M.screen = MS_REPORT;
-        if (graded(m)) { M.gr_ms = 0; M.screen = MS_GRADE; }   /* the grade first, then the report */
+        if (graded(m) && !chal) { M.gr_ms = 0; M.screen = MS_GRADE; }   /* the grade first, then the report (not for a challenge run) */
     }
     if (M.screen != MS_ENDING) missions_mail_check();
     if (M.screen == MS_LIST) g_home_now = 1;   /* no report to show: straight back to the main menu */
@@ -1141,6 +1222,12 @@ static void code_input(garage_action a) {
         break;
     default: break;
     }
+}
+
+/* A wingman can be hired for this mission: our own mission files flown
+ * alone on this PC (not the training, not with a partner waiting). */
+static int hire_ok(const acr_gen1_mission_info *m) {
+    return m->custom && !m->own && acr_gen1_mission_map_ok(m->map) && !m->training && !g_gate && !SDL_getenv("ACR_NO_WINGMEN");
 }
 
 /* ---- MY MISSIONS > X: the MISSION HUB (2026-12-17, docs/missions/SHARING.md).
@@ -1315,6 +1402,7 @@ static void rate_input(garage_action a) {
     default: break;
     }
 }
+
 #include "missions_story.inc"
 
 static missions_command input(garage_action a) {
@@ -1331,6 +1419,13 @@ static missions_command input(garage_action a) {
         }
     } else M.pin_on = 0;
     switch (M.screen) {
+    case MS_CHAL: {
+        const int r = challenges_input(a);
+        if (r == CH_LEAVE) return MC_LEAVE;
+        if (r == CH_FLY) return chal_fly() ? MC_SORTIE : MC_NONE;
+        if (a == GA_EXTRA) say("LEADERBOARDS: ASKING RAVEN NET AGAIN.");
+        return MC_NONE;
+    }
     case MS_FOLDERS:
         if (a == GA_UP || a == GA_DOWN) { M.fcur = step(M.fcur, MF_COUNT, a); return MC_NONE; }
         if (a == GA_CANCEL) return MC_LEAVE;
@@ -1385,9 +1480,17 @@ static missions_command input(garage_action a) {
         }
         return MC_NONE;
     case MS_ASK:
-        if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) { M.ask = 1 - M.ask; return MC_NONE; }
+        if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) {
+            /* YES, WINGMAN (our own mission files), NO: left to right */
+            if (!hire_ok(&M.shown)) { M.ask = 1 - M.ask; return MC_NONE; }
+            static const int k_pos[3] = { 0, 2, 1 }, k_ask[3] = { 0, 2, 1 };   /* ask -> place, place -> ask */
+            const int fwd = a == GA_RIGHT || a == GA_DOWN;
+            M.ask = k_ask[(k_pos[M.ask] + (fwd ? 1 : 2)) % 3];
+            return MC_NONE;
+        }
         if (a == GA_CANCEL || (a == GA_OK && M.ask == 1)) { M.screen = MS_BRIEF; return MC_NONE; }
         if (a != GA_OK) return MC_NONE;
+        wingmen_cancel();
         {
             acr_gen1_fit_numbers n;
             const acr_gen1_sortie s = M.h && M.cat ? acr_gen1_sortie_from_fail(acr_gen1_garage_check(M.h, M.cat, &n))
@@ -1395,9 +1498,22 @@ static missions_command input(garage_action a) {
             if (s != ACR_GEN1_SORTIE_OK) { say(acr_gen1_sortie_message(s)); M.screen = MS_BRIEF; return MC_NONE; }
         }
         if (!prepare_sortie()) { say("NOT AVAILABLE YET."); M.screen = MS_BRIEF; return MC_NONE; }
+        if (M.ask == 2 && hire_ok(&M.fly)) {   /* the wingman list first */
+            wingmen_open(pay_of(&M.fly), M.h ? M.h->credits : 0);
+            M.screen = MS_HIRE;
+            return MC_NONE;
+        }
         if (g_gate) return MC_PARTNER;   /* (missions_go once player 2 is settled) */
         M.screen = MS_LIST;
         return MC_SORTIE;
+    case MS_HIRE: {
+        M.snd = -3;   /* (the list plays its own sounds) */
+        const int r = wingmen_input(a);
+        if (r < 0) { wingmen_cancel(); M.ask = 2; M.screen = MS_ASK; return MC_NONE; }   /* back to the box, on WINGMAN */
+        if (r == 0) return MC_NONE;
+        M.screen = MS_LIST;
+        return MC_SORTIE;
+    }
     case MS_STAND:
         if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_LIST;
         return MC_NONE;
@@ -1406,9 +1522,9 @@ static missions_command input(garage_action a) {
         if ((a == GA_OK || a == GA_CANCEL) && !g_get) M.screen = g_code_back == MS_HUB ? MS_HUB : g_get_ok ? MS_LIST : MS_CODE;
         else if (a == GA_CANCEL) { relay_free(g_get); g_get = NULL; M.screen = g_code_back == MS_HUB ? MS_HUB : MS_CODE; }   /* stop waiting */
         return MC_NONE;
+    case MS_STORY_END: return story_end_input(a);
     case MS_HUB: hub_input(a); return MC_NONE;
     case MS_RATE: rate_input(a); return MC_NONE;
-    case MS_STORY_END: return story_end_input(a);
     case MS_ENDING:
         if (a == GA_OK && M.ending_ms >= ENDING_MIN_MS) { ending_done(); g_home_open = 1; return MC_LEAVE; }
         return MC_NONE;
@@ -1951,8 +2067,10 @@ static void draw_brief(float hud_w) {
         const float aw = 300, ax = hud_w * 0.5f - aw * 0.5f, ay = 372;
         panel(ax, ay, aw, 48);
         acr_hud_text(ax + 16, ay + 10, "ACCEPT THIS MISSION?", WHITE);
-        acr_hud_text(ax + 60, ay + 28, "YES", M.ask == 0 ? 255 : 120, M.ask == 0 ? 220 : 135, M.ask == 0 ? 120 : 145);
-        acr_hud_text(ax + 200, ay + 28, "NO", M.ask == 1 ? 255 : 120, M.ask == 1 ? 220 : 135, M.ask == 1 ? 120 : 145);
+        const int hire_ = hire_ok(&M.shown);
+        acr_hud_text(ax + (hire_ ? 36 : 60), ay + 28, "YES", M.ask == 0 ? 255 : 120, M.ask == 0 ? 220 : 135, M.ask == 0 ? 120 : 145);
+        if (hire_) acr_hud_text(ax + 118, ay + 28, "WINGMAN", M.ask == 2 ? 255 : 120, M.ask == 2 ? 220 : 135, M.ask == 2 ? 120 : 145);
+        acr_hud_text(ax + (hire_ ? 236 : 200), ay + 28, "NO", M.ask == 1 ? 255 : 120, M.ask == 1 ? 220 : 135, M.ask == 1 ? 120 : 145);
     }
     hints(M.page + 1 < brief_pages() ? "LEFT/RIGHT: PAGE   A: NEXT PAGE   B: BACK"
                                      : M.view_only ? "LEFT: PAGE   B: BACK" : "LEFT: PAGE   A: ACCEPT   B: BACK");
@@ -2137,10 +2255,12 @@ void missions_draw(float hud_w, int elapsed_ms) {
     case MS_HUB: draw_hub(hud_w); break;
     case MS_RATE: draw_rate(hud_w); break;
     case MS_STAND: draw_standings(hud_w); break;
+    case MS_CHAL: header(hud_w, "CHALLENGES"); challenges_draw(hud_w); hints("UP/DOWN: CHOOSE   A: FLY IT   X: REFRESH   B: BACK"); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
+    case MS_HIRE: wingmen_draw(hud_w, elapsed_ms); return;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
-    case MS_GRADE: draw_grade(hud_w, elapsed_ms); break;
     case MS_STORY_END: draw_story_end(hud_w, elapsed_ms); break;
+    case MS_GRADE: draw_grade(hud_w, elapsed_ms); break;
     }
     if (M.screen == MS_GRADE) hints(M.gr_ms < GRADE_SHOW_MS ? "A: SHOW ALL" : "A: INCOME AND EXPENSE REPORT");
     if (M.screen == MS_REPORT && M.report_ms >= 46 * 1000 / 30)
