@@ -50,6 +50,22 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C41 | Hunter Pair | Raven's Nest | 111 (AC1 airfield) | destroy all: a heavy AC pair (Greenhide / BRISK, Quarry / TALLOW) behind four light MTs | none |
 | C42 | Two Squads | Chrome | 170 (our Hangar Row) | destroy all: two squads of three, the second (53-55, group 2) as a `wave` once the first is down | none |
 | C43 | Bridge Duel | Murakumo Millennium | 134 (AC1 causeway) | destroy all: an AC pair on the bridge deck (Night Heron / SABLE with an energy rifle, Low Tide / EBB) | none |
+| C44 | Arcade Gauntlet | Chrome | 176 (our Long Arcade) | destroy all: 3 MTs in sight; every other block hides an ambush brought in by `area` triggers as you reach it (2 spider MTs ahead and a light MT behind you halfway up; 2 energy MTs and a hover gunship at the top crossing; an AC pair, Lamplight / WICK and Curfew / BELL, up the east street) | none |
+| C45 | Blackbox Run | Raven's Nest | 51 (PP desert ruins, end to end) | destroy targets + `capture`: the wreck's 4 guards (2 spider MTs, a heavy MT, a helicopter) down and you at the wreck 34,000 north of your start; 4 light MTs and 2 tanks on the way are optional (1,000 per kill); 2 helicopters lift off at 2:30 (`time` trigger) | 6:00 (a race) |
+| C46 | Snow Relay | Murakumo Millennium | 63 (PP snowy base) | uplink (150 s, zone r 3,000 on the plated cross) with our relay truck to `defend`; Chrome's counters on a clock: heavy MTs from the east at 0:20, spider MTs and hover gunships from the west at 0:55, an AC pair (Whiteout / FROST, Snowblind / RIME) from the north at 1:35 | none |
+| C47 | Mirror Match | Raven's Nest | 58 (PP snowfield) | destroy all: you and 3 allied AC units (blue) against a rival team of 4 on the same heavy frame (C41's card), two pairs: RUSH + FLANK, BALANCED + SNIPER | none |
+| C48 | Ace Hunt | Chrome | 12 (Assist MTs's underground city) | destroy all: the ace Nightjar / CORVUS (energy rifle) and his escort of 6 units on the disc mission's own unit spots; a `destroyed` trigger brings his two wingmen (Nighthawk / RAVENNA, Whippoorwill / STRIX) in from the south road once he falls; 1,500 per kill | none |
+| C49 | Hold the Pass | Murakumo Millennium | 174 (our Twin Bastions) | survive: hold the road between the forts for 3:00 (a `"time", 180 ... "win"` trigger) and keep the supply truck alive (`defend`, 14,000 AP, 2 allied MTs); attacks at 0:00, 0:35, 1:15, 1:55 (an AC pair); downing every attacker also wins; 800 per kill | none (radio counts down) |
+| C50 | Hangar Lockdown | Murakumo Millennium | 171 (our Chrome Air Base hall) | destroy all, keep both transports (`defend`): you, an allied AC unit (Bulwark / HOLM, COVER) and 2 MTs at the south end; 4 MTs in the hall, then 3 `wave`s from the north bays: indoor flyers, heavy + spider MTs, an AC pair | none |
+| C51 | Bounty Gauntlet | Raven's Nest | 59 (PP walled compound, open ground west of it) | destroy all, 5 rounds (4 `wave`s): chicken walkers; siege MTs + moth snipers; helicopters + blue walkers; the prototype MT (14,000 AP) + heavy walkers; an AC trio. Small fee (20,000), 2,500 per kill | none |
+| C55 | Depot Sweep | Murakumo Millennium | 177 (our Rail Depot: three lines, four goods sheds) | destroy all: tanks, MTs, spider MTs, a siege MT and missile trucks line by line through the sheds; an AC pair (Switchman / POINTS, Brakevan / COUPLER) comes in when you cross the main line (`area` trigger) | none |
+| C56 | Last Train Out | Chrome | 177 (our Rail Depot) | survive 3:00 (`"time", 180, "win"`) or destroy all: keep three freight trucks (`defend`) alive with an allied AC (Signal Box / LAMP); attacks from both ends on a clock, the last an AC pair; 700 C a kill | none |
+| C57 | Silence the Battery | Chrome | 178 (our Battery Isles: eight gun islands in shallow sea) | destroy targets: seven heavy MTs, one on each outer island; gunships, helicopters and hovers over the water | none |
+| C58 | Isle Hunters | Murakumo Millennium | 178 (our Battery Isles) | destroy all: a Chrome squad of three on the islands (Lighthouse / BEACON SNIPER on the north one), two gunships as a `wave`; an allied AC (Tidewater / NEAP) | none |
+| C59 | Decapitation | Chrome | 179 (our Twin Command: two H-shaped posts back to back) | destroy targets: two command MTs (prototype MTs, 14,000 AP), one by each post; losing either brings out a guard AC pair | none |
+| C60 | Pad Defence | Chrome | 179 (our Twin Command) | destroy all: keep two transports (`defend`) by the south-west pad alive with two allied ACs; helicopters, then three `wave`s down the grass strip: tanks, gunships, an AC squad of three | none |
+| C61 | Frost Line Clash | Murakumo Millennium | 180 (our Frost Crossing: a plated cross in a snowfield, a round hill in each corner) | destroy all: you and two allied ACs against a Chrome squad of three on the cross and a RESERVE pair on the north hills | none |
+| C62 | Crossing Bounty | Raven's Nest | 180 (our Frost Crossing) | destroy all in four rounds (`wave`s): energy MTs, siege MTs and missile trucks, gunships, a hunter AC pair with two AC1 walkers; 1,500 C a kill | none |
 
 C39-C43 (2026-12-15; owner: "let's add more AC squads of 3 and AC pairs for players to encounter"): each mission's
 own `squad_card` / `squad_paint`, so every pair or squad has its own build and colours. Owner, 2026-12-15, also:
@@ -57,7 +73,17 @@ more enemy variety: C9 (tanks 51:2, spider MTs 50:3), C11 (siege MTs 62:2, moth 
 101:3), C18 (energy MTs 55:1), C23 (chicken walkers 101:1 / 101:2) and C29 (tanks 51:2) now mix `unit` lines of
 other discs' units into their MTs (each tried headless first: they walk or fly, target you and hit).
 
-Only C10, C20 and C37 have a clock (8:00), the jobs that are a race: flyers heading for a hangar, a wreck to
+C44-C51 (2026-12-17; owner: "queue up a lot of improvements, features and work to make the game better ... I want
+to be surprised"): one mission for each kind of job the keys can make that we didn't have yet: an ambush street
+(`area` triggers), a race to a wreck (`capture` + clock), a second Uplink Hack with counters on a clock, a 4-on-4 of AC
+units, an ace whose wingmen come for payback (`destroyed` trigger), a survival hold (`time` trigger `win`), a hangar
+defence (`defend` + `wave`) and a bounty run paid by the kill. New maps for our missions: PP 51 end to end, 58, 59, 63
+and Master of Arena 12. Each was flown headless (every unit made, triggers firing, the win reached with
+`ACR_UNITS_DOWN_EVERY`; C49's clock win with a shortened copy). Not owner-played yet. **Way back:** delete the eight
+files `data/missions/acr/c44-*.toml` .. `c51-*.toml` and take 8 off `test_gen1_mspec.c`'s count; nothing else
+uses them.
+
+Only C10, C20 and C37 have a clock (8:00), and C45 (6:00, 2026-12-17), the jobs that are a race: flyers heading for a hangar, a wreck to
 secure, a raid. Owner, 2026-12-14: "drop timer from most missions". Before that every mission had an 8:00 clock
 (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then C1 4:00, C2 none, C3-C12 3:00 to
 5:00). **Way back:** put `time = "8:00"` back in each file (and "Finish within @1eight minutes@0." / "Time limit:

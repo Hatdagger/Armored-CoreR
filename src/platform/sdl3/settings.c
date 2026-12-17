@@ -170,7 +170,7 @@ int settings_save(void) {
         "title_screen     = %d   # 2 intro movie + title screen (demos when idle), 1 title screen only, 0 straight to the hub\n"
         "player_emblems   = %d   # 1 other players' emblems show on their ACs online (their own pictures too), 0 not\n"
         "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n"
-        "gen2_pilot       = %d   # GEN 2 TEST: what you fly: 0 your own AC, 255 your GEN 2 GARAGE AC, else 1 + the AC2 AC's place in acs.toml\n",
+        "gen2_pilot       = %d   # GEN 2 TEST: what you fly: 0 your own AC, 255 your GEN 2 GARAGE AC, else 1 + the AC2 AC's place in acs.toml (AC2 ARENA: not 0 = your GEN 2 GARAGE AC)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.vibration, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
@@ -413,9 +413,9 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         acr_hud_text(lx + 16, fy, gen2_roster_count() > 1 ? "GEN 2 TEST AND THE GEN 2 TEST AC: WHICH AC2 BUILD YOU FIGHT."
                                                           : "ONLY THE TEST AC: RE-IMPORT THE ARMORED CORE 2 DISC FOR MORE.", HINT);
     if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2_PILOT && I_COUNT)
-        acr_hud_text(lx + 16, fy, g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? "GEN 2 TEST: YOUR GEN 2 GARAGE AC (ELSE THE TEST AC). R3: OVER BOOST."
-                                  : g_settings.gen2_pilot > 0 ? "GEN 2 TEST: YOU FLY THIS AC2 AC. R3 IS OVER BOOST."
-                                                            : "GEN 2 TEST: YOU FLY YOUR OWN AC FROM THE GARAGE.", HINT);
+        acr_hud_text(lx + 16, fy, g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? "GEN 2 TEST AND AC2 ARENA: YOUR GEN 2 GARAGE AC. R3: OVER BOOST."
+                                  : g_settings.gen2_pilot > 0 ? "GEN 2 TEST: THIS AC2 AC. AC2 ARENA: YOUR GEN 2 GARAGE AC."
+                                                            : "GEN 2 TEST AND AC2 ARENA: YOUR OWN GEN 1 AC.", HINT);
     if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2 && I_COUNT)
         acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
                                  : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."
