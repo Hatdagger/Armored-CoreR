@@ -65,6 +65,7 @@ typedef struct acr_gen2_input {
     uint8_t blade;                        /* left-arm (blade) button pressed this frame; with a
                                            * shield: raise / lower it */
     const acr_gen2_target *target;        /* the locked target, NULL none */
+    uint8_t extension;                    /* [Gen2] L3 (extension) pressed this frame */
 } acr_gen2_input;
 
 /* What the AC's motion set (AC2 B 421-492) decides: two-legged ACs walk at
@@ -106,6 +107,16 @@ typedef struct acr_gen2_ac {
     uint8_t events;         /* scratch: this frame's inputs may change the state */
     uint8_t changed;        /* scratch: the state or substate changed this frame */
     uint8_t shield_up;      /* [Gen2] a left-arm shield is raised (unit +0x19) */
+    /* [Gen2] 2026-12-17: the extension (unit +0x1860; acr_gen2_ext_*) */
+    uint8_t ext_on;         /* +0x1860: switched on (a booster: while it burns) */
+    uint8_t ext_handler;    /* the running handler (+0x16C), ACR_GEN2_EXTH_* */
+    uint8_t ext_armed;      /* relation missiles fire with the next missile launch (+0xD54);
+                             * an interceptor looks for missiles (+0xD58) */
+    uint8_t ext_flame;      /* a booster burned this frame (unit +0x16 bit 0x40) */
+    uint8_t ext_side;       /* an interceptor's pod that shoots next (+0x1870) */
+    uint8_t ext_turn;       /* the interceptor's every-other-look counter (unit +0xC97) */
+    int16_t ext_step, ext_count;   /* +0x1868, +0x186A */
+    uint16_t ext_ammo;      /* the extension weapon's rounds (unit +0xAC8) */
     /* [Gen2] 2026-12-17, for the drawn model's motion (gen2_ac.c): what this
      * frame's buttons held, as AC2's state frame handlers see them. */
     uint8_t held_dir;       /* acr_gen2_dir of this frame's input, 8 = none */
@@ -114,6 +125,16 @@ typedef struct acr_gen2_ac {
     uint8_t jump_rise;      /* the jump's own rise plays (unit +0xd00, 0x13c0d0): set by the
                              * squat's take-off, cleared once anything else picks the air motion */
 } acr_gen2_ac;
+
+/* [Gen2] Extension handlers (the function at +0x16C). */
+enum {
+    ACR_GEN2_EXTH_IDLE = 0,     /* nothing running */
+    ACR_GEN2_EXTH_UNFOLD,       /* 0x1425B8: the pods open, then READY */
+    ACR_GEN2_EXTH_BOOST,        /* 0x1427B8: a back or dive booster burns */
+    ACR_GEN2_EXTH_OFF,          /* 0x142738: the boost is over: off */
+    ACR_GEN2_EXTH_READY,        /* 0x142900 / 0x142A98: arms the relation missiles or the interceptor */
+    ACR_GEN2_EXTH_RELOAD        /* 0x142928: relation missiles reloading */
+};
 
 #define ACR_GEN2_KMH_PER_SPEED 216.0f   /* HUD: speed x 60 x 60 x 60 x 10 / 1000, shown / 10 */
 /* Overboost (task at unit +0xd0, 0x141b20; phases 0x3c7ff0): the press opens
@@ -128,6 +149,10 @@ typedef struct acr_gen2_ac {
 #define ACR_GEN2_BLADE_BRK  0.3f        /* its braking once let go (compiled +0x484) */
 #define ACR_GEN2_AC_RADIUS  7.0f        /* every AC2 AC's radius (unit +0xc34, 0x141568) */
 #define ACR_GEN2_AC_HEIGHT  10.2f       /* the test AC's height, metres (unit +0xc30 is per AC) */
+
+/* [Gen2] The relation missiles just fired with a missile launch (the
+ * battle launched them: 0x142958): disarm and reload (ext_reload frames). */
+void acr_gen2_ext_fired(acr_gen2_ac *ac);
 
 /* Can a swing start now (0x13fb38)? The blade's own rules: the AC has a
  * blade, is not charging, has more energy than a swing costs, the last

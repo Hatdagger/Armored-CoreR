@@ -178,6 +178,26 @@ int main(int argc, char **argv)
         acr_gen2_body_fit(&f, &body);
         CHECK(f.gen2_shield == 1 && f.gen2_shield_shell == 29 && f.gen2_shield_heat == 789 && !f.gen2_shield_up);
     }
+    {   /* [Gen2] an extension's record and weapon (BEX-BAMS-287, acr-import) */
+        acr_gen2_acfile ef;
+        acr_gen2_stats es;
+        /* (a whole file needs more lines: parsed for these alone) */
+        acr_gen2_acfile_parse("part_extension = [100, 50]\n"
+                              "extension_def = [3, 0, 0, 0, 5190, 32, 250]\n"
+                              "extension_weapon = [50, 0, 5, 92, 2]\n", &ef);
+        CHECK(ef.build.extension.present && ef.build.ai_ext_kind == 3);
+        CHECK(ef.build.ext_w12 == 5190 && ef.build.ext_angle == 32 && ef.build.ext_range == 250);
+        CHECK(ef.build.ext_ammo == 50 && ef.build.ext_reload == 5 && ef.build.ext_attack == 92 && ef.build.ext_points == 2);
+        acr_gen2_compile(&acr_gen2_tuning_ac2, &ef.build, &es);
+        CHECK(es.ext_kind == ACR_GEN2_EXT_GUARD && es.ext_chance == 70 && es.ext_miss == 20);   /* 5190 = 0x1446 */
+        acr_gen2_acfile_parse("part_extension = [100, 50]\n"
+                              "extension_def = [0, 18000, 5700, 5130, 0, 0, 0]\n", &ef);
+        acr_gen2_compile(&acr_gen2_tuning_ac2, &ef.build, &es);
+        CHECK(es.ext_kind == ACR_GEN2_EXT_BACK && es.ext_cost == 5700 && es.ext_thrust == 10 && es.ext_end == 20);
+        acr_gen2_acfile_parse("extension_def = [0, 18000, 5700, 5130, 0, 0, 0]\n", &ef);
+        acr_gen2_compile(&acr_gen2_tuning_ac2, &ef.build, &es);
+        CHECK(es.ext_kind == ACR_GEN2_EXT_NONE);   /* no extension part: none */
+    }
     printf(fails ? "gen2_acfile: %d FAILED\n" : "gen2_acfile: all passed\n", fails);
     return fails != 0;
 }

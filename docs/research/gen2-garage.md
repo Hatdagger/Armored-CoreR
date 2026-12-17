@@ -90,5 +90,6 @@ building again doesn't add textures the renderer can't free.
 - **Clearing the game** lets an overweight AC sortie (a fan FAQ: "It will still say overweight, but you'll be able
   to battle with it"; the arms too). Not modelled.
 - **Inside parts, extensions and optional parts** count for weight, drain and slots; in a fight only SP-BCNDR,
-  SP-CIR-K and SP-CBRK do anything yet (acr_gen2_compile.h), and inside / extension weapons don't fire.
+  SP-CIR-K and SP-CBRK do anything yet (acr_gen2_compile.h), and inside weapons don't fire. Extensions work since
+  2026-12-17 (gen2-extensions.md).
 - Option slots: core w13 low byte (8-21 on AC2's cores) has not been checked against a shop screen.
