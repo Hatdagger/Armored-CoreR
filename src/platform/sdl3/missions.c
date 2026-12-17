@@ -1,4 +1,5 @@
 #include "missions.h"
+#include "career.h"
 #include "partner_gate.h"
 #include "ui_style.h"
 
@@ -22,6 +23,7 @@
 #include "net_relay.h"
 #include "results.h"
 #include "wingmen.h"
+#include "challenges.h"
 #include "raven_news.h"
 
 #define WHITE UI_WHITE
@@ -33,14 +35,18 @@
 enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_CODE,    /* MY MISSIONS: typing a share code (docs/missions/SHARING.md) */
        MS_GET,     /* ... and fetching it from the relay */
-       MS_STAND,   /* a mission's online standings (factions, docs/FACTIONS.md) */
-       MS_WAR,     /* the war board (factions stage 3) */
+       MS_STAND,   /* a mission's online standings (clear rate, fastest clears) */
+       MS_HUB,     /* MY MISSIONS > X: the MISSION HUB, published missions to browse and get (2026-12-17) */
+       MS_RATE,    /* ... rating (or reporting) one */
+       MS_GRADE,   /* the mission grade, before the report (docs/missions/GRADES.md) */
+       MS_CHAL,    /* MISSION > CHALLENGES: the daily and weekly challenges (challenges.h) */
+       MS_STORY_END,   /* the Calder City story's ending (missions_story.inc) */
        MS_HIRE };  /* hiring a wingman (wingmen.h, docs/WINGMEN.md) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
-enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
+enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_STORY, MF_COUNT };   /* MF_STORY: the Calder City story (missions_story.inc), last so older key scripts keep their rows */
 static const char *const k_folder_name[MF_COUNT] = {
-    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]", "MY MISSIONS",
+    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]", "MY MISSIONS", "CALDER CITY STORY",
 };
 
 #define LIST_ROWS 14
@@ -76,9 +82,8 @@ static struct missions_state {
     int vis[ACR_GEN1_MISSIONS_MAX], nvis;   /* the open folder's rows (list indices), in order */
     int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
     int later;                              /* the open folder's jobs not offered yet (progress_rows) */
-    int view;                               /* LEFT / RIGHT: 0 your side's jobs first, else only that client's
-                                             * jobs (clients MURAKUMO, CHROME, NEST; the Nest is a
-                                             * neutral client, not a side; docs/FACTIONS.md) */
+    int view;                               /* LEFT / RIGHT: 0 every client's jobs, else only that client's
+                                             * (ACR_FACTION_MURAKUMO, CHROME, NEST) */
     char pin[48];                           /* the partner's offer, pinned on the folders and the list */
     int pin_on;                             /* the cursor is on it */
     /* Master of Arena's story (acr_gen1_moa_flow.h). The tables and mail
@@ -94,11 +99,24 @@ static struct missions_state {
     int chain_offered;                      /* the Enter Factory that started it was on the story's list */
     int chain_row;                          /* the Enter Factory row that started it (the list's cursor after) */
     int ending_ms;
+    int fly_story;                          /* the sortie is story chapter fly_story - 1 (0: not from the story folder) */
+    int story_end_due, story_page, story_ms;   /* the story's ending: due after the report; its page and time */
+    /* The sortie's grade (our mission files; docs/missions/GRADES.md). */
+    acr_gen1_grade_out gr;
+    acr_gen1_hidden gr_hid[3];
+    int gr_hids, gr_new_best, gr_ms, gr_secs, gr_enemies, gr_downed, gr_ap;
+    unsigned gr_found_before;
 } g_ms[2], *g_mp = &g_ms[0];
 /* Split screen's two hubs (multiplayer step 5): each player has their own
  * copy of this screen (cursor, open briefing, pictures, rolled variants);
  * M is the copy in use. The records are swapped by missions_swap_record. */
 #define M (*g_mp)
+
+/* The Calder City story (missions_story.inc, included further down). */
+static int story_reached(void);
+static void story_open_folder(void);
+static void story_after_fight(int success);
+static void story_mail_register(void);
 
 /* MY MISSIONS' share code (code_open .. code_poll, below). */
 static const char k_code_chars[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   /* the relay's (no 0/O, 1/I) */
@@ -111,6 +129,10 @@ static char g_get_code[10];
 static int g_get_ok;
 static char g_get_msg[120];
 static void upper(const char *in, char *out, size_t cap);
+static void brief_grades(const acr_gen1_mission_info *m, float x, float y, float w);
+#define GRADE_SHOW_MS 2600   /* the grade screen's rows come in one by one, the letter last */
+static int g_code_back;   /* where B goes from the code keyboard, and the fetch's end (MS_LIST or MS_HUB) */
+static void hub_got_mark(void);
 void missions_use_player(int who) {
     static int made;
     if (who && !made) {   /* player 2's copy starts as player 1's list, on the first screen */
@@ -130,8 +152,6 @@ void missions_use_player(int who) {
 }
 
 static acr_gen1_mission_record g_record;
-static acr_faction_war g_war;   /* the war board (below, factions stage 3) */
-static void war_fetch(void);
 
 /* After a mission the player goes back to the main menu, not the mission
  * list (owner, 2026-12-08: "completing a mission should take the player back
@@ -184,31 +204,22 @@ static int progress_rows(int f, int *rows, int n) {
     return acr_gen1_missions_progress(&M.list, &g_record, rows, n, ACR_GEN1_MISSIONS_OPEN_PER_CLIENT);
 }
 static int folder_count(int f) {
+    if (f == MF_STORY) return story_reached();
     int rows[ACR_GEN1_MISSIONS_MAX], n = 0;
     for (int i = 0; i < M.list.count; ++i) if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) rows[n++] = i;
     return progress_rows(f, rows, n);
 }
-/* Factions (owner, 2026-12-12; docs/FACTIONS.md): the list puts the
- * pilot's own side's jobs first (a stable sort, so each group keeps the
- * folder's order), or with LEFT / RIGHT shows one client's jobs only. */
+/* LEFT / RIGHT shows one client's jobs only (Murakumo, Chrome, the Nest). */
 static int client_of(int row) { return acr_faction_of_client(M.list.m[row].requester); }
-static void faction_order(void) {
-    if (M.view) {
-        int n = 0;
-        for (int k = 0; k < M.nvis; ++k) if (client_of(M.vis[k]) == M.view) M.vis[n++] = M.vis[k];
-        M.nvis = n;
-        return;
-    }
-    const int side = g_record.allegiance;
-    int out[ACR_GEN1_MISSIONS_MAX], n = 0;
-    for (int o = 0; o < 3; ++o)
-        for (int k = 0; k < M.nvis; ++k)
-            if (acr_faction_list_order_war(&g_war, side, client_of(M.vis[k])) == o) out[n++] = M.vis[k];
-    SDL_memcpy(M.vis, out, sizeof(int) * (size_t)n);
+static void client_filter(void) {
+    if (!M.view) return;
+    int n = 0;
+    for (int k = 0; k < M.nvis; ++k) if (client_of(M.vis[k]) == M.view) M.vis[n++] = M.vis[k];
     M.nvis = n;
 }
 static void open_folder(int f) {
     M.folder = f;
+    if (f == MF_STORY) { story_open_folder(); return; }
     M.nvis = 0;
     for (int i = 0; i < M.list.count; ++i)
         if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) M.vis[M.nvis++] = i;
@@ -217,7 +228,7 @@ static void open_folder(int f) {
     M.nvis = progress_rows(f, M.vis, M.nvis);
     for (int k = 0; k < M.nvis; ++k) fly -= M.list.m[M.vis[k]].playable;
     M.later = fly;   /* jobs the clients hold back until you clear more */
-    faction_order();
+    client_filter();
     M.pos = M.top = 0;
     M.cur = M.nvis ? M.vis[0] : 0;
 }
@@ -495,6 +506,7 @@ static void code_poll(void) {
         if (!g_user_dir[0] || !SDL_SaveFile(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
         else {
             SDL_Log("missions: shared %s saved as %s", g_get_code, path);
+            hub_got_mark();
             build_list();
             roll_variants();
             open_folder(MF_USER);
@@ -578,6 +590,7 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
     for (int k = 0; k < ACR_GEN1_MOA_MAILS; ++k) clean_markup(M.moa_mail[k].body);
     SDL_Log("missions: %d Master of Arena mails", mails);
     mail_set_game(MAIL_FOLDER_MOA, &k_moa_mail_source);
+    story_mail_register();
 }
 
 /* Each mission with variants gets one rolled when the screen opens, kept
@@ -599,8 +612,15 @@ static void as_rolled(int row, acr_gen1_mission_info *out) {
     acr_gen1_mission_variant(&M.list.m[row], M.rolled[row] ? M.rolled[row] : 1, out);
 }
 
+/* A daily / weekly challenge being flown (challenges.h): its twists are
+ * armed (acr_gen1_challenge_arm) until it ends. */
+static acr_gen1_challenge g_chal;
+static int g_chal_on;
+static void chal_disarm(void) { g_chal_on = 0; acr_gen1_challenge_arm(NULL, 0); }
+int missions_challenge(void) { return g_chal_on; }
+
 void missions_open(void) {
-    war_fetch();
+    chal_disarm();
     roll_variants();
     M.screen = MS_FOLDERS;
     M.cur = M.top = 0;
@@ -693,6 +713,7 @@ static int prepare_sortie(void) {
     }
     if (m->custom && m->squad) M.foe_options = m->squad_options;
     M.fight_row = M.cur;
+    M.fly_story = M.folder == MF_STORY && M.nvis ? M.pos + 1 : 0;
     M.fly_offered = story_offers(m);
     M.chained = 0;
     return 1;
@@ -711,6 +732,53 @@ int missions_launch(const char *id) {
             break;
         }
     SDL_Log("missions: ACR_MISSION=%s: no such playable mission", id);
+    return 0;
+}
+
+void missions_open_challenges(void) {
+    missions_open();
+    challenges_open();
+    for (int k = 0; k < ACR_GEN1_CHAL_KINDS; ++k) {   /* its map's disc imported? */
+        const char *id = challenges_mission_of(k);
+        int ok = 0;
+        for (int i = 0; id && i < M.list.count; ++i)
+            if (!SDL_strcmp(M.list.m[i].id, id) && M.list.m[i].custom) ok = M.list.m[i].playable;
+        challenges_set_flyable(k, ok);
+    }
+    M.screen = MS_CHAL;
+}
+
+/* CHALLENGES > A: the challenge's mission with its twists armed. The list
+ * row stays as it is (the twists only reach this sortie): the mission file
+ * read again with them gives the clock, haze and squad numbers. */
+static int chal_fly(void) {
+    const acr_gen1_challenge *c = challenges_chosen();
+    if (!c) return 0;
+    for (int i = 0; i < M.list.count; ++i) {
+        if (SDL_strcmp(M.list.m[i].id, c->mission) || !M.list.m[i].custom) continue;
+        if (!M.list.m[i].playable) break;
+        M.cur = i;
+        wingmen_cancel();   /* a challenge is flown alone (its leaderboard): no hired wingman left over */
+        if (!prepare_sortie()) break;
+        g_chal = *c;
+        g_chal_on = 1;
+        acr_gen1_challenge_arm(c->mission, c->twists);
+        static acr_gen1_custom f;
+        static acr_gen1_mission_info tw;
+        if (acr_gen1_custom_find(c->mission, &f)) {
+            acr_gen1_custom_info(&f, &tw);
+            M.fly.time_ms = tw.time_ms;
+            M.fly.fog_start = tw.fog_start;
+            M.fly.fog_end = tw.fog_end;
+            M.fly.squad_ap_pct = tw.squad_ap_pct;
+            M.fly.squad_damage_pct = tw.squad_damage_pct;
+        }
+        SDL_Log("missions: challenge %s: %s with twists %u (clock %d ms)", c->board, c->mission, c->twists, (int)M.fly.time_ms);
+        return 1;
+    }
+    say(M.list.count ? "THIS CHALLENGE'S MAP NEEDS ITS DISC IMPORTED (SETTINGS > RE-IMPORT DISC)."
+                     : "CHALLENGES NEED MASTER OF ARENA IMPORTED.");
+    M.err = 1;
     return 0;
 }
 
@@ -743,33 +811,24 @@ static int g_kills;
 void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
 static int g_time_ms;   /* how long the mission took (0 unknown), for its online result */
 void missions_set_time(int ms) { g_time_ms = ms > 0 ? ms : 0; }
+static int g_fight_ms;   /* the fight's live time, clock or not (challenges) */
+void missions_set_fight_ms(int ms) { g_fight_ms = ms > 0 ? ms : 0; }
+/* Mission grades: how long the sortie took and its enemies (main.c, before missions_fight_over). */
+static int g_tally_secs, g_tally_enemies, g_tally_downed;
+void missions_set_tally(int secs, int enemies, int downed) {
+    g_tally_secs = secs > 0 ? secs : 0;
+    g_tally_enemies = enemies > 0 ? enemies : 0;
+    g_tally_downed = downed > 0 ? downed : 0;
+}
+
+/* A mission's hidden objectives: its file's, else the two picked from its id. */
+static int hidden_of(const acr_gen1_mission_info *m, acr_gen1_hidden h[3]) {
+    if (m->hiddens) { memcpy(h, m->hidden, sizeof m->hidden); return m->hiddens; }
+    return acr_gen1_hidden_default(m->id, h);
+}
+static int graded(const acr_gen1_mission_info *m) { return m->custom && !m->training; }
 static results_standings g_stand;
-/* The war board (factions stage 3): fetched when MISSIONS opens (at most
- * every 5 minutes); it sets the pay bonuses and the Independents' WAR AID
- * order. Offline: no bonuses, the order by side alone. */
-static relay_req *g_war_req;
-static uint64_t g_war_at;
-static int war_side(void) { return g_record.allegiance; }
-static int32_t pay_of(const acr_gen1_mission_info *m) { return acr_faction_pay(&g_war, war_side(), acr_faction_of_client(m->requester), m->reward); }
-static void refresh_folder(int row);
-static void war_fetch(void) {
-    if (g_war_req || (g_war_at && SDL_GetTicks() - g_war_at < 5 * 60 * 1000)) return;
-    g_war_at = SDL_GetTicks();
-    g_war_req = relay_start("GET", "/v1/war", NULL, NULL);
-}
-static void war_poll(void) {
-    if (!g_war_req) return;
-    int status = 0;
-    const char *body = NULL;
-    if (!relay_done(g_war_req, &status, &body)) return;
-    acr_faction_war w;
-    if (status == 200 && body && acr_faction_war_parse(&w, body)) {
-        g_war = w;
-        if (M.screen == MS_LIST) refresh_folder(M.cur);   /* WAR AID may reorder it */
-    }
-    relay_free(g_war_req);
-    g_war_req = NULL;
-}
+static int32_t pay_of(const acr_gen1_mission_info *m) { return m->reward; }
 int missions_drop_intro(void) { return M.fly.drop_intro; }
 int missions_battle_intro(void) { return M.fly.custom && M.fly.battle_intro; }
 int missions_intro_style(void) { return M.fly.custom ? M.fly.battle_intro : 0; }
@@ -810,6 +869,19 @@ int missions_acu_names(int placement, const char **ac, const char **pilot, int *
     if (pilot) *pilot = c->acu[a].pilot;
     if (tactic) *tactic = c->acu[a].tactic;
     return 1;
+}
+
+/* The flown mission's boss AC (`boss` line, 2026-12-17): its pilot's own
+ * line k (0 opening, 1 phase 2, 2 phase 3, 3 down; NULL: the file has
+ * none) and the song for its phase 3 (-1 none). */
+const char *missions_boss_line(int k) {
+    const acr_gen1_custom *c = own_file();
+    if (!c || !c->boss || k < 0 || k >= c->boss_lines || !c->boss_line[k][0]) return NULL;
+    return c->boss_line[k];
+}
+int missions_boss_music(void) {
+    const acr_gen1_custom *c = own_file();
+    return c && c->boss ? c->boss_music : -1;
 }
 
 /* Enemy AC pilots' lines (owner, 2026-12-14: "enemy AC's in missions should
@@ -920,6 +992,15 @@ int missions_perimeter_apply(struct acr_gen1_stage *s) {
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus) {
     const acr_gen1_mission_info *m = &M.fly;
     const int success = result == 1;
+    /* A daily / weekly challenge (challenges.h): its board and first-clear
+     * bonus; it isn't booked on the mission record nor sent as a result. */
+    const int chal = g_chal_on;
+    int32_t chal_pay = 0;
+    if (chal) {
+        chal_pay = challenges_fight_over(&g_chal, success, g_fight_ms,
+                                         ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0, M.h ? M.h->pilot_name : "");
+        chal_disarm();
+    }
     const int slot = moa_slot(m);
     M.chain_next = -1;
     /* Master of Arena: Enter Factory won -> the Final Mission at once, no
@@ -930,6 +1011,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         SDL_Log("missions: %s won: the Final Mission starts at once", m->id);
         return 0;
     }
+    char career_letter = 0;   /* the grade for the pilot career (career_grade), set below */
     if ((slot < 0 || acr_gen1_moa_has_report(slot)) && !m->training) {   /* (the training: no bill, no pay) */
         const int32_t price = M.h && M.cat ? acr_gen1_mission_ac_price(M.h, M.cat) : 0;
         const int32_t repair = acr_gen1_mission_repair_cost(ap_max, ap_left, price);
@@ -938,19 +1020,37 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
          * on a success as the game's own additions are. */
         const int32_t kill_pay = m->kill_pay > 0 ? m->kill_pay * g_kills : 0;
         if (kill_pay) SDL_Log("missions: %s: %d kill(s) x %d C = %d C special addition", m->id, g_kills, (int)m->kill_pay, (int)kill_pay);
-        /* Factions (stage 3): the war's pay bonus, Independents' bigger pay and
-         * bigger bills (docs/FACTIONS.md). */
-        const int side = war_side();
-        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay,
-                                         acr_faction_cost(side, ammo_cost), acr_faction_cost(side, repair), wingmen_bill());
+        /* The grade (docs/missions/GRADES.md): its pay is a special addition too.
+         * A challenge run isn't graded: a twisted run isn't the mission's own. */
+        int32_t grade_pay = 0;
+        SDL_zero(M.gr);
+        if (graded(m) && !chal) {
+            acr_gen1_grade_in gi = { success, ap_left, ap_max, g_tally_secs, g_tally_enemies, g_tally_downed, g_kills, ammo_cost, pay_of(m) };
+            acr_gen1_mission_grade(m, &gi, &M.gr);
+            M.gr_hids = hidden_of(m, M.gr_hid);
+            M.gr_ap = ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0;
+            M.gr_secs = g_tally_secs; M.gr_enemies = g_tally_enemies; M.gr_downed = g_tally_downed;
+            if (success) grade_pay = M.gr.pay_grade + M.gr.pay_hidden;
+            if (success && M.gr.grade > ACR_GEN1_GRADE_NONE) career_letter = acr_gen1_grade_letter(M.gr.grade)[0];
+            SDL_Log("missions: %s graded %s (score %d: AP %d time %d [%ds, par %d] enemies %d [%d/%d] ammo %d hidden %d [%d of %d]), +%d C",
+                    m->id, acr_gen1_grade_letter(M.gr.grade), M.gr.score, M.gr.part[0], M.gr.part[1], g_tally_secs, (int)M.gr.par,
+                    M.gr.part[2], g_tally_downed, g_tally_enemies, M.gr.part[3], M.gr.part[4], M.gr.met_count, M.gr_hids, (int)grade_pay);
+        }
+        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay + grade_pay + chal_pay,
+                                         ammo_cost, repair, wingmen_bill());
         if (wingmen_bill()) SDL_Log("missions: %s: wingman's fee %d C (deduction)", m->id, (int)wingmen_bill());
     }
+    if (!m->training)   /* the pilot career (career.h): the training isn't a sortie */
+        career_mission(m->id, m->name, success, g_together, g_kills,
+                       ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 101, g_time_ms, m->dust, bonus);
+    if (!m->training && career_letter)   /* mission grades -> the career (PERFECTIONIST: 5 S grades) */
+        career_grade(m->id, career_letter);
     g_kills = 0;
-    /* The online standings (factions stage 2): missions shipped with the
-     * game only (results_add skips the rest), with the pilot's side. */
-    if ((m->own || m->custom) && !m->user && !m->training && g_record.allegiance)
-        results_add(m->id, g_record.allegiance, acr_faction_of_client(m->requester), acr_faction_against(m->requester, m->against),
-                    success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
+    g_tally_secs = g_tally_enemies = g_tally_downed = 0;
+    /* The online standings: missions shipped with the game only
+     * (results_add skips the rest). Not a challenge run. */
+    if ((m->own || m->custom) && !m->user && !m->training && !chal)
+        results_add(m->id, success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
                     M.h ? M.h->pilot_name : "");
     /* RAVEN NEWS: a rival's open challenge on this mission (raven_news.h) */
     if ((m->own || m->custom) && !m->user) {
@@ -962,7 +1062,14 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
      * menu's T+0 is still 18). */
     const char *booked = M.chained ? "MOA-18" : m->id;
-    acr_gen1_mission_book(&g_record, booked, success);
+    if (!chal) acr_gen1_mission_book(&g_record, booked, success);
+    M.gr_new_best = 0;
+    if (graded(m) && !chal && !M.chained) {
+        acr_gen1_mission_best(&g_record, m->id, &M.gr_found_before);
+        M.gr_new_best = acr_gen1_mission_grade_book(&g_record, m->id, success ? M.gr.grade : 0, M.gr.met);
+    }
+    if (!chal) story_after_fight(success);   /* the Calder City story moves on (missions_story.inc); not on a challenge run */
+    else M.fly_story = 0;
     M.rolled[M.fight_row] = 0;          /* flown: the next offer rolls again */
     roll_variants();
     const int back_to = M.chained ? M.chain_row : M.fight_row;
@@ -990,6 +1097,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         M.report_pic = success ? (SDL_rand(2) ? 1 : 0) : 2;
         M.report_ms = 0;
         M.screen = MS_REPORT;
+        if (graded(m) && !chal) { M.gr_ms = 0; M.screen = MS_GRADE; }   /* the grade first, then the report (not for a challenge run) */
     }
     if (M.screen != MS_ENDING) missions_mail_check();
     if (M.screen == MS_LIST) g_home_now = 1;   /* no report to show: straight back to the main menu */
@@ -1068,6 +1176,7 @@ static int brief_pages(void) { return 1 + M.shown.pages; }   /* the mail header,
 static void code_open(void) {
     g_code[0] = 0;
     g_kx = g_ky = 0;
+    g_code_back = M.screen == MS_HUB ? MS_HUB : MS_LIST;
     M.screen = MS_CODE;
 }
 static void code_add(char c) {
@@ -1094,7 +1203,7 @@ static void code_input(garage_action a) {
     case GA_DOWN: g_ky = (g_ky + 1) % CODE_ROWS; break;
     case GA_LEFT: g_kx = (g_kx + CODE_COLS - 1) % CODE_COLS; break;
     case GA_RIGHT: g_kx = (g_kx + 1) % CODE_COLS; break;
-    case GA_CANCEL: M.screen = MS_LIST; break;
+    case GA_CANCEL: M.screen = g_code_back == MS_HUB ? MS_HUB : MS_LIST; break;
     case GA_EXTRA: {   /* X: DEL */
         const size_t n = SDL_strlen(g_code);
         if (n) g_code[n - 1] = 0; else M.snd = -2;
@@ -1121,6 +1230,181 @@ static int hire_ok(const acr_gen1_mission_info *m) {
     return m->custom && !m->own && acr_gen1_mission_map_ok(m->map) && !m->training && !g_gate && !SDL_getenv("ACR_NO_WINGMEN");
 }
 
+/* ---- MY MISSIONS > X: the MISSION HUB (2026-12-17, docs/missions/SHARING.md).
+ * Missions the builder PUBLISHED (shared with `listed = 1`) are listed by the
+ * relay: NEW, TOP RATED, MOST PLAYED, 20 a page. A gets one (as a code would:
+ * shared-<CODE>.toml in MY MISSIONS), Triangle rates one you have (1-5 stars,
+ * or REPORT), X still takes a code typed in. Only mission files travel, never
+ * disc data: a mission on a disc you haven't imported shows NEEDS DISC. ---- */
+#define HUB_ROWS 10
+static const char *const k_hub_sort[3] = { "new", "top", "played" };
+static const char *const k_hub_sort_name[3] = { "NEW", "TOP RATED", "MOST PLAYED" };
+static struct {
+    relay_req *req, *vote;
+    int sort, page, cur, top;
+    int state;                          /* 0 not asked, 1 asking, 2 got the page, 3 no answer */
+    acr_gen1_hub_page pg;
+    uint8_t got[ACR_GEN1_HUB_PAGE];     /* in MY MISSIONS already (shared-<CODE>.toml) */
+    uint8_t ready[ACR_GEN1_HUB_PAGE];   /* its map's disc is in this import (own maps: 2, can't tell here) */
+    int choice;                         /* MS_RATE: 0..4 = 1..5 stars, 5 = REPORT */
+    int voting_report;
+} g_hub;
+static char *(*g_hub_player)(void);
+static void (*g_hub_player_changed)(void);
+void missions_bind_player(char *(*id)(void), void (*changed)(void)) { g_hub_player = id; g_hub_player_changed = changed; }
+
+static int hub_has_file(const char *code) {
+    if (!g_user_dir[0]) return 0;
+    char path[1300];
+    SDL_snprintf(path, sizeof path, "%s/shared-%s.toml", g_user_dir, code);
+    SDL_IOStream *f = SDL_IOFromFile(path, "rb");
+    if (f) SDL_CloseIO(f);
+    return f != NULL;
+}
+static void hub_got_mark(void) {
+    for (int i = 0; i < g_hub.pg.count; ++i) g_hub.got[i] = (uint8_t)hub_has_file(g_hub.pg.e[i].code);
+}
+static void hub_fetch(void) {
+    if (g_hub.req) { relay_free(g_hub.req); g_hub.req = NULL; }
+    g_hub.state = 3;
+    if (!relay_url()[0]) return;
+    char path[64];
+    SDL_snprintf(path, sizeof path, "/v1/missions?sort=%s&page=%d", k_hub_sort[g_hub.sort], g_hub.page);
+    g_hub.req = relay_start("GET", path, NULL, NULL);
+    g_hub.state = g_hub.req ? 1 : 3;
+}
+static void hub_poll(void) {
+    int status;
+    const char *body;
+    if (g_hub.req && relay_done(g_hub.req, &status, &body)) {
+        if (status == 200 && acr_gen1_hub_parse(body, &g_hub.pg)) {
+            g_hub.state = 2;
+            g_hub.page = g_hub.pg.page;
+            if (g_hub.cur >= g_hub.pg.count) g_hub.cur = g_hub.pg.count ? g_hub.pg.count - 1 : 0;
+            if (g_hub.top > g_hub.cur) g_hub.top = g_hub.cur;
+            hub_got_mark();
+            for (int i = 0; i < g_hub.pg.count; ++i) {
+                const acr_gen1_hub_entry *h = &g_hub.pg.e[i];
+                if (h->own) { g_hub.ready[i] = 2; continue; }
+                g_hub.ready[i] = 1;
+                if (h->map >= 20) {   /* as build_list: PP's and AC's maps need that disc imported */
+                    char path[1300];
+                    SDL_snprintf(path, sizeof path, "%s/stages/%02d/stage.toml", M.import_dir, h->map);
+                    SDL_IOStream *f = SDL_IOFromFile(path, "rb");
+                    if (f) SDL_CloseIO(f);
+                    g_hub.ready[i] = f != NULL;
+                }
+            }
+        } else {
+            g_hub.state = 3;
+            SDL_Log("missions: hub list: status %d: %.200s", status, body ? body : "");
+        }
+        relay_free(g_hub.req);
+        g_hub.req = NULL;
+    }
+    if (g_hub.vote && relay_done(g_hub.vote, &status, &body)) {
+        char why[64] = "", stars[8] = "", votes[8] = "";
+        relay_value(body, "error", why, sizeof why);
+        relay_value(body, "stars", stars, sizeof stars);
+        relay_value(body, "votes", votes, sizeof votes);
+        if (status == 200 && g_hub.voting_report) say("THANKS: THE OWNER WILL LOOK AT IT.");
+        else if (status == 200) {
+            const int s10 = SDL_atoi(stars), n = SDL_atoi(votes);
+            if (g_hub.cur < g_hub.pg.count) { g_hub.pg.e[g_hub.cur].stars10 = s10; g_hub.pg.e[g_hub.cur].votes = n; }
+            char t[96];
+            SDL_snprintf(t, sizeof t, "THANKS FOR RATING. NOW %d.%d FROM %d VOTE%s.", s10 / 10, s10 % 10, n, n == 1 ? "" : "S");
+            say(t);
+        } else if (status == 403 && SDL_strstr(why, "own")) say("THAT'S YOUR OWN MISSION: OTHERS RATE IT.");
+        else if (status == 429) say(g_hub.voting_report ? "TOO MANY REPORTS TODAY." : "TOO MANY VOTES FROM HERE.");
+        else if (status == 0) say("COULDN'T REACH THE SHARING SERVER.");
+        else if (status == 404) say("THAT MISSION ISN'T IN THE HUB ANY MORE.");
+        else say("THE SERVER SAID NO.");
+        M.message_ms = 4000;
+        relay_free(g_hub.vote);
+        g_hub.vote = NULL;
+    }
+}
+static void hub_open(void) {
+    M.screen = MS_HUB;
+    if (g_hub.state != 2 && !g_hub.req) hub_fetch();
+    else hub_got_mark();
+}
+static void hub_input(garage_action a) {
+    const int n = g_hub.state == 2 ? g_hub.pg.count : 0;
+    const int pages = g_hub.pg.total > 0 ? (g_hub.pg.total + ACR_GEN1_HUB_PAGE - 1) / ACR_GEN1_HUB_PAGE : 1;
+    switch (a) {
+    case GA_UP: case GA_DOWN:
+        if (!n) { M.snd = -2; break; }
+        g_hub.cur = step(g_hub.cur, n, a);
+        if (g_hub.cur < g_hub.top) g_hub.top = g_hub.cur;
+        if (g_hub.cur >= g_hub.top + HUB_ROWS) g_hub.top = g_hub.cur - HUB_ROWS + 1;
+        break;
+    case GA_LEFT: case GA_RIGHT:   /* NEW / TOP RATED / MOST PLAYED */
+        g_hub.sort = (g_hub.sort + (a == GA_RIGHT ? 1 : 2)) % 3;
+        g_hub.page = g_hub.cur = g_hub.top = 0;
+        hub_fetch();
+        break;
+    case GA_PREV_TAB: case GA_NEXT_TAB: {
+        const int to = g_hub.page + (a == GA_NEXT_TAB ? 1 : -1);
+        if (to < 0 || to >= pages) { M.snd = -2; break; }
+        g_hub.page = to;
+        g_hub.cur = g_hub.top = 0;
+        hub_fetch();
+        break;
+    }
+    case GA_OK:
+        if (g_hub.state == 3) { hub_fetch(); break; }   /* try again */
+        if (!n) { M.snd = -2; break; }
+        g_code[0] = 0;
+        for (const char *c = g_hub.pg.e[g_hub.cur].code; *c; ++c) code_add(*c);
+        g_code_back = MS_HUB;
+        code_get();
+        break;
+    case GA_INFO:   /* rate (or report) one you have */
+        if (!n) { M.snd = -2; break; }
+        if (!g_hub.got[g_hub.cur]) { say("GET IT AND FLY IT FIRST, THEN RATE IT."); M.snd = -2; break; }
+        g_hub.choice = 4;
+        M.screen = MS_RATE;
+        break;
+    case GA_EXTRA: code_open(); break;
+    case GA_CANCEL: M.screen = MS_LIST; break;
+    default: break;
+    }
+}
+static void rate_send(void) {
+    const acr_gen1_hub_entry *h = &g_hub.pg.e[g_hub.cur];
+    char path[64], body[96];
+    if (g_hub.vote) { say("STILL SENDING..."); return; }
+    if (!relay_url()[0]) { say("THIS BUILD OF THE GAME HAS NO SHARING SERVER."); return; }
+    g_hub.voting_report = g_hub.choice == 5;
+    if (g_hub.voting_report) {
+        SDL_snprintf(path, sizeof path, "/v1/missions/%s/report", h->code);
+        SDL_strlcpy(body, "why=hub\n", sizeof body);
+    } else {
+        char *id = g_hub_player ? g_hub_player() : NULL;
+        if (!id) { say("NO PLAYER ID IN THIS SAVE."); return; }
+        if (!id[0]) {   /* the save's player id, made as a first build upload makes it */
+            SDL_snprintf(id, 17, "%08x%08x", (unsigned)SDL_rand_bits(), (unsigned)(SDL_rand_bits() ^ (Uint32)SDL_GetTicks()));
+            if (g_hub_player_changed) g_hub_player_changed();
+        }
+        SDL_snprintf(path, sizeof path, "/v1/missions/%s/rate", h->code);
+        SDL_snprintf(body, sizeof body, "player=%s\nstars=%d\n", id, g_hub.choice + 1);
+    }
+    g_hub.vote = relay_start("POST", path, body, NULL);
+    say(g_hub.vote ? "SENDING..." : "COULDN'T START THE CONNECTION.");
+}
+static void rate_input(garage_action a) {
+    switch (a) {
+    case GA_LEFT: case GA_UP: g_hub.choice = (g_hub.choice + 5) % 6; break;
+    case GA_RIGHT: case GA_DOWN: g_hub.choice = (g_hub.choice + 1) % 6; break;
+    case GA_OK: rate_send(); M.screen = MS_HUB; break;
+    case GA_CANCEL: M.screen = MS_HUB; break;
+    default: break;
+    }
+}
+
+#include "missions_story.inc"
+
 static missions_command input(garage_action a) {
     acr_gen1_mission_info *m = &M.list.m[M.cur];
     /* the pinned listing (step 4) takes the input while the cursor is on it */
@@ -1135,9 +1419,15 @@ static missions_command input(garage_action a) {
         }
     } else M.pin_on = 0;
     switch (M.screen) {
+    case MS_CHAL: {
+        const int r = challenges_input(a);
+        if (r == CH_LEAVE) return MC_LEAVE;
+        if (r == CH_FLY) return chal_fly() ? MC_SORTIE : MC_NONE;
+        if (a == GA_EXTRA) say("LEADERBOARDS: ASKING RAVEN NET AGAIN.");
+        return MC_NONE;
+    }
     case MS_FOLDERS:
         if (a == GA_UP || a == GA_DOWN) { M.fcur = step(M.fcur, MF_COUNT, a); return MC_NONE; }
-        if (a == GA_EXTRA) { g_war_at = 0; war_fetch(); M.screen = MS_WAR; return MC_NONE; }   /* the war board, fresh */
         if (a == GA_CANCEL) return MC_LEAVE;
         if (a == GA_OK) {
             if (!folder_count(M.fcur) && M.fcur != MF_USER) { M.snd = -3; return MC_NONE; }   /* crossed out: nothing (MY MISSIONS opens empty: X gets one by code) */
@@ -1146,6 +1436,7 @@ static missions_command input(garage_action a) {
         }
         return MC_NONE;
     case MS_LIST:
+        if (M.folder == MF_STORY) return story_list_input(a);
         if (a == GA_UP || a == GA_DOWN) {
             M.pos = step(M.pos, M.nvis, a);
             M.cur = M.nvis ? M.vis[M.pos] : 0;
@@ -1158,7 +1449,7 @@ static missions_command input(garage_action a) {
             open_folder(M.folder);
             return MC_NONE;
         }
-        if (a == GA_EXTRA && M.folder == MF_USER) { code_open(); return MC_NONE; }
+        if (a == GA_EXTRA && M.folder == MF_USER) { hub_open(); return MC_NONE; }   /* the MISSION HUB (its X: by code) */
         if (a == GA_EXTRA && M.nvis) {   /* the mission's online standings */
             results_standings_start(&g_stand, m->id);
             M.screen = MS_STAND;
@@ -1226,20 +1517,27 @@ static missions_command input(garage_action a) {
     case MS_STAND:
         if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_LIST;
         return MC_NONE;
-    case MS_WAR:
-        if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_FOLDERS;
-        return MC_NONE;
     case MS_CODE: code_input(a); return MC_NONE;
     case MS_GET:
-        if ((a == GA_OK || a == GA_CANCEL) && !g_get) M.screen = g_get_ok ? MS_LIST : MS_CODE;
-        else if (a == GA_CANCEL) { relay_free(g_get); g_get = NULL; M.screen = MS_CODE; }   /* stop waiting */
+        if ((a == GA_OK || a == GA_CANCEL) && !g_get) M.screen = g_code_back == MS_HUB ? MS_HUB : g_get_ok ? MS_LIST : MS_CODE;
+        else if (a == GA_CANCEL) { relay_free(g_get); g_get = NULL; M.screen = g_code_back == MS_HUB ? MS_HUB : MS_CODE; }   /* stop waiting */
         return MC_NONE;
+    case MS_STORY_END: return story_end_input(a);
+    case MS_HUB: hub_input(a); return MC_NONE;
+    case MS_RATE: rate_input(a); return MC_NONE;
     case MS_ENDING:
         if (a == GA_OK && M.ending_ms >= ENDING_MIN_MS) { ending_done(); g_home_open = 1; return MC_LEAVE; }
+        return MC_NONE;
+    case MS_GRADE:
+        if (a != GA_OK && a != GA_CANCEL) return MC_NONE;
+        if (M.gr_ms < GRADE_SHOW_MS) { M.gr_ms = GRADE_SHOW_MS; return MC_NONE; }   /* show it all */
+        M.report_ms = 0;
+        M.screen = MS_REPORT;
         return MC_NONE;
     case MS_REPORT:
         if (a != GA_OK && a != GA_CANCEL) return MC_NONE;
         if (M.report_ms < 46 * 1000 / 30) { M.report_ms = 46 * 1000 / 30; M.snd = -3; return MC_NONE; }   /* show it all */
+        if (M.story_end_due) { M.story_page = 0; M.story_ms = 0; M.screen = MS_STORY_END; return MC_NONE; }   /* the story's last chapter: its ending */
         M.screen = MS_LIST;
         g_home_open = 1;
         return MC_LEAVE;   /* back to the main menu (owner, 2026-12-08), not the mission list */
@@ -1324,6 +1622,13 @@ static const char *status_of(const acr_gen1_mission_info *m, uint8_t c[3]) {
     else if (m->playable) {
         t = f & ACR_GEN1_MISSION_DONE_BIT ? "COMPLETED" : f & ACR_GEN1_MISSION_FAILED_BIT ? "FAILED" : "OPEN";
         k = f & ACR_GEN1_MISSION_DONE_BIT ? good : f & ACR_GEN1_MISSION_FAILED_BIT ? bad : white;
+        /* our mission files: the best grade in place of COMPLETED (docs/missions/GRADES.md) */
+        const int g = graded(m) ? acr_gen1_mission_best(&g_record, m->id, NULL) : 0;
+        if (g && (f & ACR_GEN1_MISSION_DONE_BIT)) {
+            static const char *const k_rank[] = { "", "RANK D", "RANK C", "RANK B", "RANK A", "RANK S" };
+            t = k_rank[g];
+            if (g == ACR_GEN1_GRADE_S) { static const uint8_t gold[3] = { 255, 214, 90 }; k = gold; }
+        }
     }
     memcpy(c, k, 3);
     return t;
@@ -1356,10 +1661,11 @@ static void draw_folders(float hud_w) {
         acr_hud_text(x, y, "MISSION FILES GO IN THIS FOLDER:", DIM);
         acr_hud_text(x, y + 16, line, DIM);
     }
-    hints("UP/DOWN: CHOOSE   A: OPEN   X: WAR BOARD   B: BACK");
+    hints("UP/DOWN: CHOOSE   A: OPEN   B: BACK");
 }
 
 static void draw_list(float hud_w) {
+    if (M.folder == MF_STORY) { draw_story_list(hud_w); return; }
     header(hud_w, k_folder_name[M.folder]);
     const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
     panel(x - 16, 48, w + 32, 34 + 22.0f * LIST_ROWS);
@@ -1383,11 +1689,11 @@ static void draw_list(float hud_w) {
         const uint8_t r = on_ ? (sel ? 255 : 220) : 120, g = on_ ? (sel ? 220 : 230) : 135,
                       b = on_ ? (sel ? 120 : 235) : 145;
         acr_hud_text(x, y, line, r, g, b);
-        /* a side's short name (MURAKUMO, CHROME, NEST): the full name ran into the reward */
+        /* a client's short name (MURAKUMO, CHROME, NEST): the full name ran into the reward */
         const int rqf = acr_faction_of_client(m->requester);
         upper(rqf ? acr_faction_short(rqf) : m->requester[0] ? m->requester : "-", rq, sizeof rq);
         rq[w >= 700 ? 24 : 13] = 0;
-        {   /* the client's side: a colour tag (docs/FACTIONS.md) */
+        {   /* the client: a colour tag */
             const int cf = acr_faction_of_client(m->requester);
             if (cf) {
                 uint8_t fc[3];
@@ -1402,8 +1708,6 @@ static void draw_list(float hud_w) {
         text_right(x + w - 136, y, line, on_ ? 220 : 120, on_ ? 230 : 135, on_ ? 235 : 145);
         uint8_t k[3];
         const char *st = status_of(m, k);
-        if (on_ && acr_faction_war_aid(&g_war, war_side(), acr_faction_of_client(m->requester))
-            && !SDL_strcmp(st, "OPEN")) { static const uint8_t good[3] = { GOOD }; st = "WAR AID"; memcpy(k, good, 3); }
         text_right(x + w, y, st, k[0], k[1], k[2]);
     }
     if (M.nvis > LIST_ROWS) {
@@ -1426,28 +1730,26 @@ static void draw_list(float hud_w) {
                  g_record.sorties, g_record.successes, pct, g_record.failures, g_record.sorties ? 100 - pct : 0);
     acr_hud_text(x, ry + 10, line, WHITE);
     if (M.view && !M.nvis) acr_hud_text(x, 78, "NO JOBS FROM THIS CLIENT HERE. LEFT / RIGHT: ANOTHER CLIENT.", DIM);
-    if (M.folder == MF_USER && !M.nvis && !M.view) acr_hud_text(x, 78, "NO MISSIONS HERE YET. X / SQUARE: GET ONE BY ITS SHARE CODE.", DIM);
-    if (M.folder == MF_USER) acr_hud_text(x, ry + 26, "PLAYER-MADE MISSIONS. X / SQUARE: GET ONE BY ITS SHARE CODE.", DIM);
+    if (M.folder == MF_USER && !M.nvis && !M.view) acr_hud_text(x, 78, "NO MISSIONS HERE YET. X / SQUARE: THE MISSION HUB (BROWSE, OR GET BY CODE).", DIM);
+    if (M.folder == MF_USER) acr_hud_text(x, ry + 26, "PLAYER-MADE MISSIONS. X / SQUARE: MISSION HUB: BROWSE, RATE, GET BY CODE.", DIM);
     else if (M.folder == MF_MOA && !M.moa) acr_hud_text(x, ry + 26, "NO MASTER OF ARENA MISSIONS IN THIS IMPORT: RE-IMPORT YOUR DISC.", DIM);
     else if (M.folder == MF_MOA) acr_hud_text(x, ry + 26, "MASTER OF ARENA'S 20 MISSIONS ARE FROM YOUR DISC.", DIM);
-    else {   /* your side, and which jobs are shown (LEFT / RIGHT; docs/FACTIONS.md) */
-        char side[96];
-        const int al = g_record.allegiance;
-        SDL_snprintf(side, sizeof side, "YOUR SIDE: %s     SHOWING: %s%s", al ? acr_faction_name(al) : "NONE",
-                     M.view ? acr_faction_short(M.view) : al && al != ACR_FACTION_INDEPENDENT ? "YOUR SIDE FIRST" : "ALL",
-                     M.view ? " JOBS" : "");
-        uint8_t fc[3];
-        acr_faction_colour(al, fc);
-        acr_hud_rect(x, ry + 27, 9, 9, fc[0], fc[1], fc[2], 255, 1);
-        acr_hud_text(x + 16, ry + 26, side, WHITE);
+    else {   /* which jobs are shown (LEFT / RIGHT) */
+        char shown[64];
+        SDL_snprintf(shown, sizeof shown, "SHOWING: %s%s", M.view ? acr_faction_short(M.view) : "ALL CLIENTS", M.view ? " JOBS" : "");
+        if (M.view) {
+            uint8_t fc[3];
+            acr_faction_colour(M.view, fc);
+            acr_hud_rect(x, ry + 27, 9, 9, fc[0], fc[1], fc[2], 255, 1);
+        }
+        acr_hud_text(x + (M.view ? 16 : 0), ry + 26, shown, WHITE);
     }
-    hints(M.folder == MF_USER ? "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   X: GET BY CODE   B: BACK"
+    hints(M.folder == MF_USER ? "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   X: MISSION HUB   B: BACK"
                               : "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   X: STANDINGS   B: BACK");
 }
 
-/* A mission's online standings (factions stage 2, docs/FACTIONS.md): the
- * clear rate, by side, and the fastest clears. Two columns, 8-unit text,
- * inside 640 x 480. */
+/* A mission's online standings: the clear rate and the fastest clears.
+ * 8-unit text, inside 640 x 480. */
 static void draw_standings(float hud_w) {
     results_standings_poll(&g_stand);
     header(hud_w, "STANDINGS");
@@ -1476,34 +1778,9 @@ static void draw_standings(float hud_w) {
     const int pct = g_stand.attempts ? g_stand.clears * 100 / g_stand.attempts : 0;
     SDL_snprintf(line, sizeof line, "ATTEMPTS %d   CLEARS %d   CLEAR RATE %d%%", g_stand.attempts, g_stand.clears, pct);
     acr_hud_text(x, y0, line, WHITE);
-    /* left: by side, with a bar for the clear rate (white labels: the dim
-     * grey doesn't read on this panel on a CRT) */
     const float ly = y0 + 34;
-    acr_hud_text(x, ly, "BY SIDE", HILITE);
-    text_right(x + 140, ly, "TRIES", HILITE);
-    text_right(x + 262, ly, "CLEARS", HILITE);
-    int row = 0;
-    for (int f = 1; f < ACR_FACTION_COUNT; ++f) {
-        if (!acr_faction_pickable(f)) continue;   /* the Nest is a client, not a side */
-        const float y = ly + 22.0f * (float)++row;
-        acr_faction_colour(f, fc);
-        acr_hud_rect(x, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
-        acr_hud_text(x + 16, y, acr_faction_short(f), WHITE);
-        const int n = g_stand.side_attempts[f], c = g_stand.side_clears[f];
-        const int r = n ? c * 100 / n : 0;
-        SDL_snprintf(line, sizeof line, "%d", n);
-        text_right(x + 140, y, line, WHITE);
-        acr_hud_rect(x + 150, y + 2, 64, 7, 60, 60, 60, 255, 1);
-        if (n) acr_hud_rect(x + 150, y + 2, 0.64f * (float)r, 7, fc[0], fc[1], fc[2], 255, 1);
-        SDL_snprintf(line, sizeof line, n ? "%d%%" : "-", r);
-        text_right(x + 262, y, line, WHITE);
-    }
-    if (g_record.allegiance) {
-        SDL_snprintf(line, sizeof line, "YOU FLY FOR %s.", acr_faction_short(g_record.allegiance));
-        acr_hud_text(x, ly + 22.0f * (float)(row + 1) + 10, line, WHITE);
-    }
-    /* right: the fastest clears, one per pilot */
-    const float rx = x + 290;
+    /* the fastest clears, one per pilot */
+    const float rx = x;
     acr_hud_text(rx, ly, "FASTEST CLEARS", HILITE);
     if (!g_stand.nbest) acr_hud_text(rx, ly + 22, "NO CLEARS YET.", WHITE);
     for (int i = 0; i < g_stand.nbest; ++i) {
@@ -1511,87 +1788,8 @@ static void draw_standings(float hud_w) {
         const int t = g_stand.best[i].time_ms;
         SDL_snprintf(line, sizeof line, "%2d  %d:%02d.%d", i + 1, t / 60000, (t / 1000) % 60, (t / 100) % 10);
         acr_hud_text(rx, y, line, i == 0 ? 255 : 0xe4, i == 0 ? 236 : 0xe0, i == 0 ? 120 : 0xd4);
-        acr_faction_colour(g_stand.best[i].side, fc);
-        acr_hud_rect(rx + 100, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
         acr_hud_text(rx + 116, y, g_stand.best[i].pilot, WHITE);
     }
-    hints("B: BACK");
-}
-
-/* The war board (factions stage 3, docs/FACTIONS.md): the two corps' share
- * as one bar pulled each way, the pay bonus, the Nest, last season, and what
- * it means for your side. 11-unit text, inside 640 x 480. */
-static void draw_war(float hud_w) {
-    header(hud_w, "WAR BOARD");
-    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
-    panel(x - 16, 48, w + 32, 380);
-    char line[128];
-    if (!g_war.ok) {
-        acr_hud_text_size(x, 64, g_war_req ? "ASKING THE RELAY..." : "NO ANSWER FROM THE RELAY.", 11, WHITE, 255);
-        if (!g_war_req) acr_hud_text_size(x, 88, "THE WAR BOARD NEEDS THE INTERNET.", 11, WHITE, 255);
-        hints("B: BACK");
-        return;
-    }
-    const int pre = !SDL_strcmp(g_war.season, "preseason");
-    if (pre) SDL_snprintf(line, sizeof line, "PRE-SEASON TRIAL");
-    else SDL_snprintf(line, sizeof line, "SEASON %s", g_war.season);
-    acr_hud_text_size(x, 60, line, 14, HILITE, 255);
-    if (pre) SDL_snprintf(line, sizeof line, "SEASON 1 STARTS %s.", g_war.ends);
-    else SDL_snprintf(line, sizeof line, "ENDS %s.  JOBS CLEARED: %d", g_war.ends, g_war.jobs);
-    acr_hud_text_size(x, 84, line, 11, WHITE, 255);
-    /* the line between the corps */
-    const int ms = g_war.share[ACR_FACTION_MURAKUMO], cs = g_war.share[ACR_FACTION_CHROME];
-    uint8_t mc[3], cc[3];
-    acr_faction_colour(ACR_FACTION_MURAKUMO, mc);
-    acr_faction_colour(ACR_FACTION_CHROME, cc);
-    const float by = 140, bw = w, mw = bw * (float)ms / 100.0f;
-    SDL_snprintf(line, sizeof line, "MURAKUMO %d%%", ms);   /* white on the grey glass; the bar carries the colours */
-    acr_hud_text_size(x, by - 22, line, 11, HILITE, 255);
-    SDL_snprintf(line, sizeof line, "%d%% CHROME", cs);
-    acr_hud_text_size(x + bw - 11.0f * (float)SDL_strlen(line), by - 22, line, 11, HILITE, 255);
-    acr_hud_rect(x, by, mw, 26, mc[0], mc[1], mc[2], 255, 1);
-    acr_hud_rect(x + mw, by, bw - mw, 26, cc[0], cc[1], cc[2], 255, 1);
-    acr_hud_rect(x + bw * 0.5f - 1, by - 4, 2, 34, 255, 255, 255, 255, 1);   /* the middle */
-    SDL_snprintf(line, sizeof line, "%d POINTS", g_war.points[ACR_FACTION_MURAKUMO]);
-    acr_hud_text(x, by + 34, line, WHITE);
-    SDL_snprintf(line, sizeof line, "%d POINTS", g_war.points[ACR_FACTION_CHROME]);
-    text_right(x + bw, by + 34, line, WHITE);
-    /* pay, the neutral Nest, last season */
-    float y = by + 66;
-    const int lose = acr_faction_losing(&g_war);
-    if (lose && g_war.bonus[lose]) SDL_snprintf(line, sizeof line, "%s IS LOSING: +%d%% PAY ON ITS JOBS.", acr_faction_short(lose), g_war.bonus[lose]);
-    else SDL_snprintf(line, sizeof line, "THE WAR IS EVEN: NO PAY BONUS.");
-    acr_hud_text_size(x, y, line, 11, WHITE, 255);
-    y += 26;
-    acr_hud_text_size(x, y, "RAVEN'S NEST: NEUTRAL. ITS JOBS MOVE NO LINE.", 11, WHITE, 255);
-    y += 26;
-    if (g_war.last_winner) {
-        SDL_snprintf(line, sizeof line, "LAST SEASON (%s): %s WON.", g_war.last_season, acr_faction_short(g_war.last_winner));
-        acr_hud_text_size(x, y, line, 11, WHITE, 255);
-        y += 26;
-    }
-    /* what it means for you */
-    y += 10;
-    const int side = war_side();
-    uint8_t yc[3];
-    acr_faction_colour(side, yc);
-    acr_hud_rect(x, y + 1, 10, 10, yc[0], yc[1], yc[2], 255, side != 0);
-    SDL_snprintf(line, sizeof line, "YOU: %s", side ? acr_faction_name(side) : "NO SIDE YET");
-    acr_hud_text_size(x + 18, y, line, 11, HILITE, 255);
-    y += 24;
-    const char *a = "", *b = "";
-    char t1[80], t2[80];
-    if (side == ACR_FACTION_MURAKUMO || side == ACR_FACTION_CHROME) {
-        a = lose == side ? "YOUR SIDE IS BEHIND. ITS JOBS PAY MORE." : lose ? "YOUR SIDE IS AHEAD. HOLD THE LINE." : "THE LINE IS EVEN.";
-        b = "EVERY JOB YOU CLEAR PUSHES IT.";
-    } else if (side == ACR_FACTION_INDEPENDENT) {
-        SDL_snprintf(t1, sizeof t1, "WAR AID: %s'S JOBS COUNT DOUBLE.", lose ? acr_faction_short(lose) : "THE LOSER");
-        SDL_snprintf(t2, sizeof t2, "PAY +%d%%, REPAIRS AND AMMO +%d%%.", ACR_FACTION_INDEPENDENT_PAY - 100, ACR_FACTION_INDEPENDENT_COST - 100);
-        a = t1;
-        b = t2;
-    }
-    acr_hud_text_size(x, y, a, 11, WHITE, 255);
-    acr_hud_text_size(x, y + 20, b, 11, WHITE, 255);
     hints("B: BACK");
 }
 
@@ -1642,8 +1840,115 @@ static void draw_code(float hud_w) {
         hints("A: TYPE   X: DELETE   B: BACK   (KEYBOARD: TYPE IT, ENTER GETS IT)");
     } else {
         wrapped(x - 8, y, gw + 16, g_get_msg, g_get ? 0 : g_get_ok ? 1 : 2);
-        hints(g_get ? "B: STOP WAITING" : g_get_ok ? "A: TO THE LIST" : "A: TRY ANOTHER CODE");
+        hints(g_get ? "B: STOP WAITING" : g_code_back == MS_HUB ? "A: BACK TO THE HUB" : g_get_ok ? "A: TO THE LIST" : "A: TRY ANOTHER CODE");
     }
+}
+
+/* Stars as five boxes (the HUD font has no star): filled to the rounded average. */
+static void hub_stars(float x, float y, int stars10, int votes) {
+    const int full = votes ? (stars10 + 5) / 10 : 0;
+    for (int k = 0; k < 5; ++k) {
+        if (k < full) acr_hud_rect(x + 10.0f * (float)k, y + 1, 8, 8, 0xff, 0xd2, 0x7a, 255, 1);
+        else acr_hud_rect(x + 10.0f * (float)k, y + 1, 8, 8, 0x8d, 0x9a, 0xa3, 255, 0);
+    }
+}
+static void draw_hub(float hud_w) {
+    hub_poll();
+    header(hud_w, "MISSION HUB");
+    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
+    /* the sort tabs (LEFT / RIGHT) and the page (L1 / R1) */
+    float tx = x;
+    for (int k = 0; k < 3; ++k) {
+        const float tw = 8.0f * (float)SDL_strlen(k_hub_sort_name[k]) + 16;
+        if (k == g_hub.sort) ui_select(tx - 4, 50, tw, 16);
+        acr_hud_text(tx + 4, 54, k_hub_sort_name[k], k == g_hub.sort ? 255 : 200, k == g_hub.sort ? 236 : 205, k == g_hub.sort ? 120 : 210);
+        tx += tw + 8;
+    }
+    char line[160];
+    const int pages = g_hub.pg.total > 0 ? (g_hub.pg.total + ACR_GEN1_HUB_PAGE - 1) / ACR_GEN1_HUB_PAGE : 1;
+    if (g_hub.state == 2) {
+        SDL_snprintf(line, sizeof line, "PAGE %d/%d  (%d)", g_hub.page + 1, pages, g_hub.pg.total);
+        text_right(x + w, 54, line, WHITE);
+    }
+    const float ly = 74;
+    panel(x - 16, ly, w + 32, 30 + 20.0f * HUB_ROWS);
+    acr_hud_text(x, ly + 8, "MISSION", HILITE);   /* (white labels: the dim grey doesn't read here on a CRT) */
+    text_right(x + w - 150, ly + 8, "RATING", HILITE);
+    text_right(x + w - 80, ly + 8, "PLAYS", HILITE);
+    text_right(x + w, ly + 8, "STATUS", HILITE);
+    if (g_hub.state != 2 || !g_hub.pg.count) {
+        const char *t = g_hub.state == 1 ? "ASKING THE SHARING SERVER..."
+                      : g_hub.state == 3 ? (relay_url()[0] ? "NO ANSWER FROM THE SHARING SERVER. A: TRY AGAIN." : "THIS BUILD OF THE GAME HAS NO SHARING SERVER.")
+                      : "NO MISSIONS PUBLISHED YET. MAKE ONE IN THE MISSION BUILDER AND PRESS PUBLISH.";
+        wrapped(x, ly + 30, w, t, 0);
+    }
+    for (int i = 0; g_hub.state == 2 && i < HUB_ROWS && g_hub.top + i < g_hub.pg.count; ++i) {
+        const int k = g_hub.top + i;
+        const acr_gen1_hub_entry *h = &g_hub.pg.e[k];
+        const float y = ly + 28 + 20.0f * (float)i;
+        const int sel = k == g_hub.cur;
+        if (sel) row_bar(x, y, w + 12);
+        char name[48];
+        upper(h->name, name, sizeof name);
+        name[w >= 700 ? 40 : 30] = 0;
+        const int on = g_hub.ready[k] != 0;
+        acr_hud_text(x, y, name, on ? (sel ? 255 : 220) : 170, on ? (sel ? 220 : 230) : 176, on ? (sel ? 120 : 235) : 184);
+        hub_stars(x + w - 150 - 96, y, h->stars10, h->votes);
+        SDL_snprintf(line, sizeof line, "%d", h->votes);
+        text_right(x + w - 150, y, h->votes ? line : "-", WHITE);
+        SDL_snprintf(line, sizeof line, "%d", h->downloads);
+        text_right(x + w - 80, y, line, WHITE);
+        if (g_hub.got[k]) { static const uint8_t good[3] = { GOOD }; text_right(x + w, y, "GOT", good[0], good[1], good[2]); }
+        else if (!on) { static const uint8_t bad[3] = { BAD }; text_right(x + w, y, "NO DISC", bad[0], bad[1], bad[2]); }
+    }
+    /* the chosen one */
+    const float dy = ly + 30 + 20.0f * HUB_ROWS + 6;
+    panel(x - 16, dy, w + 32, UI_BOTTOM - 8 - dy);
+    if (g_hub.state == 2 && g_hub.cur < g_hub.pg.count) {
+        const acr_gen1_hub_entry *h = &g_hub.pg.e[g_hub.cur];
+        char rq[32], win[32];
+        upper(h->requester, rq, sizeof rq);
+        upper(h->win, win, sizeof win);
+        if (h->votes) SDL_snprintf(line, sizeof line, "%s   CLIENT %s   %d.%d STARS", h->code, rq, h->stars10 / 10, h->stars10 % 10);
+        else SDL_snprintf(line, sizeof line, "%s   CLIENT %s   NOT RATED YET", h->code, rq);
+        acr_hud_text(x, dy + 8, line, HILITE);
+        const char *need = g_hub.ready[g_hub.cur] == 2 ? "OWN MAP (BUILT FROM YOUR DISCS)"
+                         : g_hub.ready[g_hub.cur] ? "READY TO FLY"
+                         : h->map >= ACR_GEN1_AC1_MAP_BASE ? "NEEDS YOUR ARMORED CORE DISC" : "NEEDS YOUR PROJECT PHANTASMA DISC";
+        SDL_snprintf(line, sizeof line, "%s   UNITS %d   %s   %d DAY%s OLD", win, h->units, need, h->days, h->days == 1 ? "" : "S");
+        acr_hud_text(x, dy + 24, line, g_hub.ready[g_hub.cur] ? 220 : 255, g_hub.ready[g_hub.cur] ? 230 : 120, g_hub.ready[g_hub.cur] ? 235 : 110);
+        char sum[220];
+        upper(h->summary, sum, sizeof sum);
+        const size_t cut = (size_t)SDL_max(8.0f, w / 8.0f) * 3;   /* three lines at most */
+        if (cut < sizeof sum) sum[cut] = 0;
+        wrapped(x, dy + 42, w, sum[0] ? sum : "(NO BRIEFING)", 0);
+    }
+    hints("LEFT/RIGHT: SORT   L1/R1: PAGE   A: GET   TRIANGLE: RATE   X: CODE   B: BACK");
+}
+/* Rating one (MS_RATE): 1-5 stars, or REPORT it to the owner. */
+static void draw_rate(float hud_w) {
+    draw_hub(hud_w);
+    const float pw = 360, ph = 120, px = (hud_w - pw) * 0.5f, py = 170;
+    ui_popup(px, py, pw, ph);
+    const acr_gen1_hub_entry *h = &g_hub.pg.e[g_hub.cur];
+    char name[48];
+    upper(h->name, name, sizeof name);
+    name[40] = 0;
+    acr_hud_text(px + 16, py + 12, "RATE", DIM);
+    acr_hud_text(px + 56, py + 12, name, WHITE);
+    for (int k = 0; k < 5; ++k) {
+        const float bx = px + 24 + 44.0f * (float)k, by = py + 40;
+        const int lit = g_hub.choice < 5 && k <= g_hub.choice;
+        if (k == g_hub.choice) ui_select(bx - 6, by - 6, 36, 34);
+        acr_hud_rect(bx, by, 24, 22, 0xff, 0xd2, 0x7a, 255, lit);
+        char d[2] = { (char)('1' + k), 0 };
+        acr_hud_text(bx + 8, by + 7, d, lit ? 30 : 220, lit ? 24 : 220, lit ? 10 : 220);
+    }
+    const float rx = px + 24 + 44.0f * 5;
+    if (g_hub.choice == 5) ui_select(rx - 6, py + 34, 100, 34);
+    acr_hud_text(rx + 8, py + 47, "REPORT", 255, 120, 110);
+    acr_hud_text(px + 16, py + 92, g_hub.choice == 5 ? "TELL THE OWNER IT'S BROKEN OR NASTY." : "A: SEND   B: BACK", WHITE);
+    hints("LEFT/RIGHT: CHOOSE   A: SEND   B: BACK");
 }
 
 /* One line of briefing text with the disc's markup: "@1" .. "@0"
@@ -1706,6 +2011,7 @@ static void draw_brief(float hud_w) {
         }
         else if (m->custom) {
             acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
+            if (graded(m) && m->playable && !acr_gen1_mission_locked(&g_record, m, NULL)) brief_grades(m, x, y + 40, w);
             /* SIGNAL LOST: which mission locates it (its `needs`) */
             const char *need_ = NULL;
             if (m->playable && acr_gen1_mission_locked(&g_record, m, &need_)) {
@@ -1813,6 +2119,120 @@ static void draw_report(float hud_w, int elapsed_ms) {
     (void)hud_w;
 }
 
+/* ---- mission grades (docs/missions/GRADES.md) ---- */
+
+
+static void grade_colour(int g, uint8_t c[3]) {
+    static const uint8_t k[6][3] = { { 150, 150, 150 }, { 200, 120, 110 }, { 200, 200, 200 },
+                                     { 120, 200, 235 }, { 140, 235, 140 }, { 255, 214, 90 } };
+    memcpy(c, k[g >= 0 && g <= 5 ? g : 0], 3);
+}
+
+/* The briefing's best grade and hidden objectives (found ones named, the
+ * rest "???"), from y down; 8-unit text inside 640 x 480. */
+static void brief_grades(const acr_gen1_mission_info *m, float x, float y, float w) {
+    unsigned found = 0;
+    const int best = acr_gen1_mission_best(&g_record, m->id, &found);
+    acr_gen1_hidden h[3];
+    const int n = hidden_of(m, h);
+    int got = 0;
+    for (int k = 0; k < n; ++k) got += (found >> k) & 1;
+    char line[96];
+    uint8_t c[3];
+    grade_colour(best, c);
+    acr_hud_text(x, y, "BEST RANK", WHITE);
+    acr_hud_text_size(x + 88, y - 4, acr_gen1_grade_letter(best), 16, c[0], c[1], c[2], 255);
+    SDL_snprintf(line, sizeof line, "HIDDEN OBJECTIVES %d / %d", got, n);
+    acr_hud_text(x + 136, y, line, WHITE);
+    const int32_t par = acr_gen1_grade_par(m->par_s, 0, m->time_ms);
+    for (int k = 0; k < n; ++k) {
+        const float ly = y + 20 + 16.0f * (float)k;
+        if ((found >> k) & 1) {
+            char t[48];
+            acr_gen1_hidden_text(&h[k], par, pay_of(m), t, sizeof t);
+            SDL_snprintf(line, sizeof line, "+ %s: %s", acr_gen1_hidden_name(&h[k]), t);
+            if (h[k].kind == ACR_GEN1_HID_TIME && !h[k].value) SDL_snprintf(line, sizeof line, "+ %s: CLEAR WITHIN PAR", acr_gen1_hidden_name(&h[k]));
+            acr_hud_text(x + 8, ly, line, GOOD);
+        } else acr_hud_text(x + 8, ly, "? ??????  (MEET IT IN A SORTIE TO REVEAL IT)", 190, 200, 205);
+    }
+    (void)w;
+}
+
+static void draw_grade(float hud_w, int elapsed_ms) {
+    M.gr_ms += elapsed_ms;
+    const acr_gen1_mission_info *m = &M.fly;
+    char title[64], nm[48];
+    upper(m->name, nm, sizeof nm);
+    SDL_snprintf(title, sizeof title, "MISSION GRADE  -  %s", nm);
+    header(hud_w, title);
+    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f)), y0 = 56;
+    panel(x - 16, y0, w + 32, 380);
+    const int success = M.rep.success;
+    char line[96], v[48];
+    /* left: the five parts, one after another */
+    static const char *const k_part[5] = { "AP LEFT", "TIME", "ENEMIES DOWN", "AMMUNITION", "HIDDEN OBJECTIVES" };
+    static const int k_max[5] = { 35, 25, 15, 10, 15 };
+    for (int i = 0; i < 5; ++i) {
+        if (M.gr_ms < 250 * i) break;
+        const float y = y0 + 20 + 24.0f * (float)i;
+        acr_hud_text(x, y, k_part[i], WHITE);
+        switch (i) {
+        case 0: SDL_snprintf(v, sizeof v, "%d%%", M.gr_ap); break;
+        case 1: SDL_snprintf(v, sizeof v, "%d:%02d / PAR %d:%02d", M.gr_secs / 60, M.gr_secs % 60, (int)M.gr.par / 60, (int)M.gr.par % 60); break;
+        case 2: SDL_snprintf(v, sizeof v, "%d / %d", M.gr_downed, M.gr_enemies); break;
+        case 3: num(-M.rep.ammo, v, sizeof v); SDL_strlcat(v, " C", sizeof v); break;
+        default: SDL_snprintf(v, sizeof v, "%d / %d", M.gr.met_count, M.gr_hids); break;
+        }
+        acr_hud_text(x + 160, y, v, WHITE);
+        SDL_snprintf(line, sizeof line, "%d / %d", M.gr.part[i], k_max[i]);
+        text_right(x + 400, y, line, HILITE);
+    }
+    /* the hidden objectives: met ones named, the rest kept hidden unless found before */
+    const float hy = y0 + 152;
+    if (M.gr_ms >= 1300) {
+        acr_hud_text(x, hy, "BONUS OBJECTIVES", HILITE);
+        for (int k = 0; k < M.gr_hids; ++k) {
+            const float ly = hy + 20 + 18.0f * (float)k;
+            const int met = (M.gr.met >> k) & 1, known = met || ((M.gr_found_before >> k) & 1);
+            char t[48];
+            acr_gen1_hidden_text(&M.gr_hid[k], M.gr.par, pay_of(m), t, sizeof t);
+            if (known) SDL_snprintf(line, sizeof line, "%s %s: %s", met ? "+" : "-", acr_gen1_hidden_name(&M.gr_hid[k]), t);
+            else SDL_strlcpy(line, "- ??????", sizeof line);
+            if (met && !((M.gr_found_before >> k) & 1)) SDL_strlcat(line, "  NEW!", sizeof line);
+            if (met) acr_hud_text(x + 8, ly, line, GOOD);
+            else acr_hud_text(x + 8, ly, line, 190, 200, 205);
+        }
+    }
+    /* the pay it earned */
+    const float py = y0 + 250;
+    if (M.gr_ms >= 1700) {
+        if (success) {
+            num(M.gr.pay_grade, v, sizeof v);
+            SDL_snprintf(line, sizeof line, "RANK BONUS          + %s C", v);
+            acr_hud_text(x, py, line, WHITE);
+            num(M.gr.pay_hidden, v, sizeof v);
+            SDL_snprintf(line, sizeof line, "OBJECTIVE BONUS     + %s C", v);
+            acr_hud_text(x, py + 18, line, WHITE);
+            acr_hud_text(x, py + 42, "PAID AS THE REPORT'S SPECIAL ADDITION.", 190, 200, 205);
+        } else acr_hud_text(x, py, "MISSION FAILED: NO GRADE, NO BONUS.", BAD);
+    }
+    /* right: the letter */
+    const float lx = x + w - 150, ly = y0 + 40;
+    acr_hud_text(lx + 22, ly - 14, "RANK", WHITE);
+    if (M.gr_ms >= 2100) {
+        uint8_t c[3];
+        const int g = success ? M.gr.grade : 0;
+        grade_colour(g, c);
+        const int t = M.gr_ms - 2100;
+        const float sz = t < 300 ? 150.0f - (float)t * 0.2f : 90.0f;   /* stamps down */
+        const char *L = acr_gen1_grade_letter(g);
+        acr_hud_text_size(lx + 45 - sz * 0.5f, ly + 60 - sz * 0.5f, L, sz, c[0], c[1], c[2], 255);
+        SDL_snprintf(line, sizeof line, "SCORE %d", success ? M.gr.score : 0);
+        acr_hud_text(lx + 10, ly + 130, line, WHITE);
+        if (success && M.gr_new_best && M.gr_ms >= 2400) acr_hud_text(lx + 10, ly + 150, "NEW BEST!", 255, 214, 90);
+    }
+}
+
 /* A stand-in for the disc's ending screen (0x800ABE38: two pictures fade in
  * at frames 10 and 300 and it lasts 600 frames; which pictures is not read
  * yet), then the end (0x800571D0). */
@@ -1827,18 +2247,22 @@ static void draw_ending(float hud_w, int elapsed_ms) {
 }
 
 void missions_draw(float hud_w, int elapsed_ms) {
-    war_poll();
     if (M.screen == MS_ENDING) { draw_ending(hud_w, elapsed_ms); if (M.ending_ms >= ENDING_MIN_MS) hints("A: CONTINUE"); return; }
     switch (M.screen) {
     case MS_FOLDERS: draw_folders(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
     case MS_LIST: draw_list(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
-    case MS_CODE: case MS_GET: code_poll(); draw_code(hud_w); break;
+    case MS_CODE: case MS_GET: code_poll(); hub_poll(); draw_code(hud_w); break;
+    case MS_HUB: draw_hub(hud_w); break;
+    case MS_RATE: draw_rate(hud_w); break;
     case MS_STAND: draw_standings(hud_w); break;
-    case MS_WAR: draw_war(hud_w); break;
+    case MS_CHAL: header(hud_w, "CHALLENGES"); challenges_draw(hud_w); hints("UP/DOWN: CHOOSE   A: FLY IT   X: REFRESH   B: BACK"); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_HIRE: wingmen_draw(hud_w, elapsed_ms); return;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
+    case MS_STORY_END: draw_story_end(hud_w, elapsed_ms); break;
+    case MS_GRADE: draw_grade(hud_w, elapsed_ms); break;
     }
+    if (M.screen == MS_GRADE) hints(M.gr_ms < GRADE_SHOW_MS ? "A: SHOW ALL" : "A: INCOME AND EXPENSE REPORT");
     if (M.screen == MS_REPORT && M.report_ms >= 46 * 1000 / 30)
         hints(M.rep.success ? "MISSION ACCOMPLISHED   A: CONTINUE" : "MISSION FAILED   A: CONTINUE");
     message(hud_w, elapsed_ms);

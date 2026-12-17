@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "arena.h"
+#include "challenges.h"
 #include "mail.h"
 #include "missions.h"
 #include "net_relay.h"
@@ -392,6 +393,8 @@ static void build_items(void) {
         PUT(NK_YOU);
     }
     for (int i = 0; i < 4; ++i) if (N.you[i][0]) { SDL_strlcpy(t, N.you[i], sizeof t); PUT(NK_YOU); }
+    /* today's daily challenge (MISSION > CHALLENGES, docs/CHALLENGES.md) */
+    { const char *h = challenges_headline(); if (h) { SDL_snprintf(t, sizeof t, "%s. MISSION > CHALLENGES", h); PUT(NK_YOU); } }
     /* LIVE: real players, from the relay */
     if (N.got == 1 && N.ravens > 0) {
         SDL_snprintf(t, sizeof t, "%d RAVEN%s FLEW %d SORTIE%s ON RAVEN NET THIS WEEK", N.ravens, N.ravens == 1 ? "" : "S",
