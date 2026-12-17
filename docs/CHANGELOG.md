@@ -165,6 +165,30 @@ the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `we
 spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
 No file changes.
 
+## 2026-12-17: [Gen2] Sync with main: AC2 ACs get boost flames, HEAT HAZE and analog turning
+
+**Why.** Gen 2 roadmap item 18 (owner approved, 2026-12-17): check what main merged since 2026-12-03 against the
+Gen 2 code. Two shared features didn't reach AC2 ACs (`ACR_GEN2` builds only; review in
+docs/research/gen2-main-sync.md):
+- HEAT HAZE (#373) and the boost flames need the effects rig (`fx.c` `g_rig_ok`), which only the Gen 1 model
+  draw set. An AC2 AC (your GEN 2 PILOT AC, the Gen 2 opponent, AC2 arena Ravens) returned before it, so it
+  boosted with no flame glow and no shimmer, and its blade beam went on a stand-in spot.
+- Mouse aim (#360) and Dual Analog's right stick send how far to turn (`stick_rx`), but the Gen 2 link kept only
+  the direction: any mouse movement turned an AC2 AC at full speed.
+
+**Now.**
+- `gen2_ac.c` tags each primitive by its part (acr-import's node names `booster_`, `core_`, `arms_`) and, while
+  drawing, boxes the booster, the core and the left arm; `gen2_ac_rig` gives one or two nozzles at the
+  booster's back (the core's back without a booster) and the left arm's shoulder and hand. `main.c`
+  `gen2_fx_rig` hands that to `fx_set_rig` after each AC2 draw. Flame / beam colours stay the default
+  orange / blue (AC2's own not read yet).
+- `acr_gen2_input.turn_amount` (`acr_gen2_link_input` from `stick_rx`, not SP-MODERN): 1-126 caps the AC2 turn
+  speed at (amount / 127)^1.5 of the legs' own, Gen 1's Dual Analog curve. D-pad, keys and a full push are
+  127 = AC2's buttons, unchanged. Test: tests/test_gen2_link.c.
+
+**Way back.** Revert this change. For the turning alone: drop the `turn_amount` lines in `acr_gen2_link_input`.
+For the effects alone: remove the two `gen2_fx_rig` calls in `main.c`.
+
 ## 2026-12-17: Unit tactics for our mission AI (cover, flanking, falling back, focus fire, calls for help)
 
 **Why.** Owner's autonomous improvement night (2026-12-17): make our own mission AI smarter (enemy MTs, turrets and

@@ -81,6 +81,10 @@ acr_gen2_input acr_gen2_link_input(const acr_gen1_input *in, int overboost)
     o.right = in->strafe > 0;
     o.left = in->strafe < 0;
     o.turn = (int8_t)(in->turn > 0 ? 1 : in->turn < 0 ? -1 : 0);   /* both: + = right */
+    if (o.turn && !in->modern && in->stick_rx) {   /* right stick / mouse aim: how far, as Gen 1's Dual Analog */
+        const int r = in->stick_rx < 0 ? -in->stick_rx : in->stick_rx;
+        o.turn_amount = (uint8_t)(r > 127 ? 127 : r);
+    }
     o.boost = (uint8_t)(in->boost || in->cruise);
     o.overboost = (uint8_t)(overboost != 0);
     return o;
