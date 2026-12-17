@@ -104,6 +104,26 @@ second; input is never held.
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
 only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
 `ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
+## 2026-12-17: End camera (the last kill in slow motion, then a victory or defeat shot)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The camera's share of the end-of-fight moment.
+
+**Now.** `src/platform/sdl3/end_cam.{h,c}` (the shots) and three hooks in `main.c` (`g_endcam_t0`, `g_endcam_ko`):
+- Arena / versus / Rogue Arena / AC TEST, once the round is decided. The winner's view: if an AC went down, the camera
+  cuts to it from the winner's side and swings round it for 1.9 s (`ECAM_KILL_MS`) while the fight runs at 3/10 speed
+  for the first 1.5 s (`ECAM_SLOW_MS`); then the winner from the front and low, turning slowly and pushing in. The
+  loser's view (and a draw): the camera lifts up and away from its own AC. Split screen: each view its own.
+- Missions: the same victory / defeat shot as the fade to black starts (no kill shot: the ending is short).
+- The band behind WIN / LOSE clears (150 to 45 alpha, `battle_hud_end_banner_shade`) so the ACs show through.
+- Only the picture, so online fights get the shots too; the slow motion is left out online, in big matches, the
+  rankings' runs and the title's films (fewer steps of the same fight, nothing else). Replays and photo mode keep
+  their own cameras. The camera is kept out of walls and floors as the title's films are.
+- Testing aid: `ACR_AP_PCT2=1` starts the opponent at 1% AP (with `--test --ai-vs-ai`: a quick knock-out).
+- Not seen yet: online, split screen, the 13 stages one by one (checked headless at 640x480 on the first arena:
+  kill + victory, defeat, a mission's ending).
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_ENDCAM=1`: the fight camera and full-speed ending as before.
+Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
