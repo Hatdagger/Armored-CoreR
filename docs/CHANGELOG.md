@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Stable and test builds: players only get builds that were promoted
+
+**Why.** Audit finding: every push to main went straight to every player through SYSTEM > SETTINGS > UPDATES. A bad
+merge reached everyone before anyone had tried it.
+
+**Now.** (docs/UPDATES.md, "Stable and test builds")
+- Every push to main still publishes the test builds (`desktop-latest`, `android-latest`), exactly as before.
+- The UPDATES page reads new stable releases (`desktop-stable`, `android-stable`) by default. A new row,
+  UPDATE CHANNEL: STABLE / TEST, switches a device to the test builds; the choice is kept in
+  `<pref>/update-channel.txt`. **To keep testing from main, set it to TEST once on each device.**
+- New workflow **Promote to stable** (Actions tab, Run workflow; `.github/workflows/promote.yml`): copies the test
+  builds to the stable releases. Give it the build number you tested and it refuses to copy any other build.
+- Builds older than this one keep reading the test releases until they update once.
+
+**Way back.** Revert this change, then run Promote to stable once more so players on stable receive the reverted
+build (it reads the old releases again). The `*-stable` releases and tags can then be deleted by hand.
+
 ## 2026-12-17: [Gen2] AC2's radar blips and lock-on sight for an AC2 AC you fly
 
 **Why.** After AC2's HUD (#447) the radar dots and the sight were still ACR's own. Both are now read from the game.

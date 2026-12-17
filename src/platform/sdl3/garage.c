@@ -286,7 +286,8 @@ static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SE
 #endif
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
  * UPDATES on every platform with an updater (update.h): Android reads
- * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
+ * android-stable, Windows / Linux (Steam Deck) desktop-stable, or the
+ * -latest releases with UPDATE CHANNEL set to TEST (docs/UPDATES.md). */
 #if ACR_GEN2
 static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_GRAPHICS, M_ACCESS, M_AUDIO, M_AI, M_REIMPORT, M_BACK };
 #else

@@ -46,11 +46,14 @@ confirm on Android's own install screen. The import and the saves are kept.
 
 - The first time, Android sends you to "Install unknown apps" for
   Armored-CoreR: switch it on, come back, press A again.
-- Builds come from the **android-latest** release
+- Builds come from the **android-stable** release (tested builds, the
+  default) or, with UPDATE CHANNEL set to TEST on that page, from
+  **android-latest**
   (`https://github.com/Hatdagger/Armored-CoreR/releases/tag/android-latest`),
   which every push to `main` replaces with its APK and a `version.txt`
-  (build number, commit, date). A release needs no GitHub sign-in, so the
-  same page can be opened in the tablet's browser to install by hand.
+  (build number, commit, date). See UPDATES.md, "Stable and test builds".
+  A release needs no GitHub sign-in, so the same page can be opened in the
+  tablet's browser to install by hand.
 - Builds from other branches (pull requests) are only in the Actions tab.
   If one of those is installed and has a higher build number, the page says
   it is newer than the release and offers nothing.

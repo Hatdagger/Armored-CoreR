@@ -1,7 +1,9 @@
 /* SYSTEM > SETTINGS > UPDATES. Android (docs/ANDROID.md): checks the
- * "android-latest" GitHub release, work done by Updater.java over JNI.
- * Windows / Linux (docs/UPDATES.md): checks "desktop-latest" with curl,
- * unpacks with tar, and a small script swaps the files in on restart. */
+ * "android-stable" GitHub release, work done by Updater.java over JNI.
+ * Windows / Linux (docs/UPDATES.md): checks "desktop-stable" with curl,
+ * unpacks with tar, and a small script swaps the files in on restart.
+ * UPDATE CHANNEL > TEST reads "android-latest" / "desktop-latest" (every
+ * push to main) instead. */
 #ifndef UPDATE_H
 #define UPDATE_H
 

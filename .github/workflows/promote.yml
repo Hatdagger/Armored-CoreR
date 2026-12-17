@@ -1,0 +1,91 @@
+name: Promote to stable
+
+# The step between main and the players (2026-12-17 audit, docs/UPDATES.md).
+# Every push to main still publishes the TEST builds (the desktop-latest and
+# android-latest releases). The game's UPDATES page reads the STABLE builds
+# (desktop-stable, android-stable) unless a player picks UPDATE CHANNEL >
+# TEST, and the stable builds change only when this is run by hand:
+#   Actions > Promote to stable > Run workflow.
+# It copies the test builds, as they are at that moment, to the stable
+# releases. Nothing is built again: players get the very files that were
+# tested. Give the build number you tested and it refuses to copy anything
+# else (a newer push may have replaced the test build since).
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number you tested (THIS BUILD on the UPDATES page). Blank: the test build as it is now."
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # the two stable releases and their tags
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      WANT: ${{ inputs.build }}
+    steps:
+      - name: Copy the test builds to the stable releases
+        run: |
+          set -euo pipefail
+          want=$(printf '%s' "$WANT" | tr -dc '0-9')
+          done_any=0
+
+          # promote <platform> <title's word> <files that go up before version.txt...>
+          promote() {
+            plat=$1; title=$2; shift 2
+            from="$plat-latest"; to="$plat-stable"
+            rm -rf "$plat" && mkdir "$plat"
+            if ! gh release download "$from" -D "$plat" 2>/dev/null; then
+              echo "::warning::$from has no build yet: $to left as it is."; return 0
+            fi
+            build=$(sed -n 1p "$plat/version.txt" | tr -dc '0-9')
+            commit=$(sed -n 2p "$plat/version.txt" | tr -dc '0-9a-f')
+            if [ -z "$build" ]; then echo "::error::$from has no version.txt"; return 1; fi
+            if [ -n "$want" ] && [ "$build" != "$want" ]; then
+              echo "::warning::$from is build $build, not the build $want you asked for: $to left as it is."
+              return 0
+            fi
+            for f in "$@"; do
+              [ -s "$plat/$f" ] || { echo "::error::$from is missing $f"; return 1; }
+            done
+            # The desktop version.txt lists the archives' sizes (lines 4, 5):
+            # a mismatch means a build was being published while we copied.
+            if [ "$plat" = desktop ]; then
+              [ "$(sed -n 4p desktop/version.txt)" = "$(stat -c %s desktop/armored-corer-windows-x64.zip)" ] &&
+              [ "$(sed -n 5p desktop/version.txt)" = "$(stat -c %s desktop/armored-corer-linux-x64.tar.gz)" ] ||
+                { echo "::error::desktop-latest was changing while it was copied. Run this again in a few minutes."; return 1; }
+            fi
+            # the tag, on the commit the test build was made from
+            sha=$(gh api "repos/$GH_REPO/git/ref/tags/$from" --jq .object.sha)
+            case "$sha" in "$commit"*) ;; *) echo "::error::$from's tag ($sha) and its version.txt ($commit) disagree. Run this again in a few minutes."; return 1;; esac
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$to" -f sha="$sha" -F force=true >/dev/null 2>&1 ||
+              gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$to" -f sha="$sha" >/dev/null
+            notes="Build $build ($commit), promoted $(date -u +%Y-%m-%d). The game updates itself from here (SYSTEM > SETTINGS > UPDATES, UPDATE CHANNEL: STABLE). Changed only by the Promote to stable workflow, after a build was tested."
+            # a pre-release, like the test builds: the newest numbered release (vX.Y.Z) stays the repo's "latest"
+            if ! gh release view "$to" >/dev/null 2>&1; then
+              gh release create "$to" --prerelease --verify-tag --title "$title stable build" --notes "$notes"
+            fi
+            # version.txt last, so it never names a file that isn't there
+            for f in "$@"; do gh release upload "$to" "$plat/$f" --clobber; done
+            gh release upload "$to" "$plat/version.txt" --clobber
+            gh release edit "$to" --notes "$notes"
+            echo "::notice title=$to::build $build ($commit)"
+            echo "- **$to**: build $build ($commit)" >> "$GITHUB_STEP_SUMMARY"
+            done_any=1
+          }
+
+          promote desktop Desktop armored-corer-windows-x64.zip armored-corer-linux-x64.tar.gz community-arena.txt
+          promote android Android armored-corer-android.apk
+          if [ "$done_any" = 0 ]; then
+            echo "::error::Nothing was promoted: no test build is build ${want:-?}. Leave the build number blank to promote the test builds as they are now."
+            exit 1
+          fi
