@@ -7791,6 +7791,9 @@ int main(int argc, char **argv) {
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
+            const float g2w = acr_render_hud(0, 0, pw, ph);
+            gen2_garage_draw_back(&g2ui, g2w);
+            gen2_garage_draw_ac(&g2ui, pw, ph, g2w, &g_light);   /* the AC in 3D */
             gen2_garage_draw(&g2ui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }

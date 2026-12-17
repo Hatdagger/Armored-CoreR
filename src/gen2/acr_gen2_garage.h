@@ -110,6 +110,12 @@ typedef struct acr_gen2_garage_ac {
 /* The test AC (ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM, EBT-GE, DOX-105,
  * HOY-B999, RBG-CM6, ZWG-RF/37): acr-import's test-ac, the new Gen 2 garage's AC. */
 void acr_gen2_garage_ac_default(acr_gen2_garage_ac *ac);
+/* AC2's own starting AC, from the game's new-game code (SLUS_200.14
+ * 0x1EC570): ZHD-GE/OHR, ECM-XR00, EAN-S0, ZLN-XX0/TP, EBT-GE, DOX-105,
+ * GPS-VA, RPS-MER/SA, ZWG-RF/37 rifle, ELS-2772 laser blade, EWM-S602
+ * missiles (right back) and ZRS-554/BW radar (left back); no inside part,
+ * extension or optional parts. A new Gen 2 garage's AC. */
+void acr_gen2_garage_ac_start(acr_gen2_garage_ac *ac);
 
 /* Fitting a part (f 0: taking the slot's part off). Returns ACR_GEN2_EQ_OK
  * or a refusal; *removed (may be NULL) gets the ACR_GEN2_REMOVED_* bits of
@@ -165,7 +171,7 @@ const char *acr_gen2_fit_message(int fit);
 #define ACR_GEN2_OWN_MAX ACR_GEN2_SHOP_MAX
 typedef struct acr_gen2_garage {
     int32_t credits;            /* may go below 0, as in AC2 */
-    uint8_t all_parts;          /* test: every part free to fit, the shop shut (the Gen 2 test app's default) */
+    uint8_t all_parts;          /* test: every part free to fit, the shop shut (AC DATA turns it on; a new garage has it off) */
     uint8_t versus_gen1;        /* [Gen2] B4: split screen VERSUS flies the Gen 1 garage AC (0: this Gen 2 AC) */
     int own_count;
     uint16_t own_f[ACR_GEN2_OWN_MAX];
@@ -175,9 +181,11 @@ typedef struct acr_gen2_garage {
     acr_gen2_garage_ac stored[ACR_GEN2_STORED];
 } acr_gen2_garage;
 
-/* A new Gen 2 garage: the test AC's parts owned and fitted, no credits
- * (AC2's own starting money and parts are not read off the disc yet),
- * every part to try (all_parts 1). */
+/* A new Gen 2 garage, as AC2's new game starts (SLUS_200.14 0x102378 sets
+ * the money, 0x1ECC68 the parts): 5,000 credits, and only the starting AC's
+ * twelve parts owned and fitted (acr_gen2_garage_ac_start). The test switch
+ * (all_parts) starts off; AC DATA turns it on. */
+#define ACR_GEN2_START_CREDITS 5000
 void acr_gen2_garage_new(acr_gen2_garage *g);
 
 int acr_gen2_owned(const acr_gen2_garage *g, uint16_t f);

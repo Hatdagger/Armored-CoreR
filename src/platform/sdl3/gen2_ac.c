@@ -118,7 +118,23 @@ struct gen2_ac {
 static acr_vtx g_out[GEN2_MAX_VERTS];
 static int gait_list(const char *t, const char *key, float *v, int max);
 
+/* [Gen2] The textures already made, by their PNG's bytes: an AC loaded again
+ * (the Gen 2 garage's preview is rebuilt at every part change) takes the
+ * same parts' textures back, as the renderer can't free one. */
+#define TEX_CACHE 1024
+static struct { uint64_t hash; uint32_t size, tex; } g_tex_cache[TEX_CACHE];
+static int g_tex_cached;
+
+static uint64_t png_hash(const uint8_t *d, size_t n) {
+    uint64_t h = 1469598103934665603ull;   /* FNV-1a */
+    for (size_t i = 0; i < n; ++i) h = (h ^ d[i]) * 1099511628211ull;
+    return h;
+}
+
 static uint32_t png_texture(const uint8_t *data, size_t size) {
+    const uint64_t hash = png_hash(data, size);
+    for (int i = 0; i < g_tex_cached; ++i)
+        if (g_tex_cache[i].hash == hash && g_tex_cache[i].size == (uint32_t)size) return g_tex_cache[i].tex;
     acr_image img;
     if (!acr_png_decode(data, size, &img)) return 0;
     uint32_t tex = 0;
@@ -130,6 +146,11 @@ static uint32_t png_texture(const uint8_t *data, size_t size) {
         SDL_free(rgba);
     }
     acr_image_free(&img);
+    if (tex && g_tex_cached < TEX_CACHE) {
+        g_tex_cache[g_tex_cached].hash = hash;
+        g_tex_cache[g_tex_cached].size = (uint32_t)size;
+        g_tex_cache[g_tex_cached++].tex = tex;
+    }
     return tex;
 }
 
@@ -225,7 +246,8 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
 
 /* [Gen2] B2: an AC in any folder (the Gen 2 garage's, gen2_garage_active_dir).
  * Kept while its build.toml is the same; a rebuilt AC is loaded again (the
- * old one's textures stay, as the renderer can't free them). */
+ * old one's textures stay, as the renderer can't free them, and are taken
+ * again by an AC with the same parts: png_texture). */
 gen2_ac *gen2_ac_load_dir(const char *folder) {
     /* [Gen2] B4: one kept per folder (four at most): in a split screen versus
      * each player's Gen 2 garage AC is its own folder, and both are drawn */

@@ -44,6 +44,17 @@ SLUS_200.14's own draw code (run in an emulator) and its pictures from the disc.
 **Way back.** Revert this change (`battle_hud_gen2.c`, the `gen2` HUD fields, `export_hud`, the motion 61 read,
 `gen2_ac_shield`).
 
+## 2026-12-17: [Gen2] AC2's own missile bodies on Gen 2 ACs
+
+**Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to AC2's weapon
+effects: Gen 2 ACs' missiles still flew as Master of Arena's missile.
+
+**Now.** A missile fired by a Gen 2 AC is drawn as AC2's own missile from its weapon's shot record (the small dart
+for most launchers, the large body for the big one), pointed along its heading. The exhaust, smoke trail and blast
+stay Gen 1's (AC2's are not traced yet; docs/research/gen2-effects.md). Needs RE-IMPORT DISC for AC2 (the effects
+import). Gen 1 ACs and Gen 1 builds are unchanged.
+
+**Way back.** Revert the PR (the `g2m` lines in fx.c).
 ## 2026-12-17: [Gen2] AC2 mission maps' own unit models (MTs, Strung's AC) exported
 
 **Why.** Owner, 2026-12-16: much more Gen 2 progress; AC2's story missions still draw MoA's MT as a stand-in.
@@ -77,6 +88,25 @@ import. Which file is which comes from the game's map table and the stages' own 
 (src/gen2/acr_gen2_stage_names.h). Gen 1 builds are unchanged.
 
 **Way back.** Revert the PR (the header and its lines in stage_list.c and acr_stages_ac2.c).
+## 2026-12-17: [Gen2] Gen 2 garage: AC2's own new game, the AC in 3D, EXTENSION TP looked into
+
+**Why.** Three open points of the Gen 2 garage (Phase B step B2): a new Gen 2 garage started with ACR's test AC,
+0 credits and every part free; the garage had no picture of the AC; arms' EXTENSION TP was not decoded. Owner
+approved the work, 2026-12-17. Gen 2 builds only (ACR_GEN2).
+
+**Now.**
+- `acr_gen2_garage_new`: AC2's new game, read from its code (docs/research/gen2-garage.md "A new game"): 5,000 C
+  and only the starting AC's twelve parts (`acr_gen2_garage_ac_start`: ZHD-GE/OHR, ECM-XR00, EAN-S0, ZLN-XX0/TP,
+  EBT-GE, DOX-105, GPS-VA, RPS-MER/SA, ZWG-RF/37, ELS-2772, EWM-S602 right back, ZRS-554/BW left back). The EVERY
+  PART test switch starts off. Existing gen2-garage.toml saves are read as they are.
+- GEN 2 GARAGE draws the AC turning beside the pages on 16:9 screens, with the highlighted part tried on (ASSEMBLY
+  list, SHOP), built on its own thread into gen2/garage-preview-0/-1 (`gen2_garage_draw_back`,
+  `gen2_garage_draw_ac`). `acr_ac2_assemble` calls are now one at a time (a lock). `gen2_ac.c` keeps textures by
+  their PNG's bytes so rebuilt ACs reuse them.
+- EXTENSION TP: AC2's code never checks it when fitting, so every extension still fits every arm (doc only).
+
+**Way back.** Revert this change. For the old new-garage values alone: in `acr_gen2_garage_new` use
+`acr_gen2_garage_ac_default`, credits 0 and `all_parts = 1`. To hide the preview: make `preview_rect` return 0.
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
 **Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
