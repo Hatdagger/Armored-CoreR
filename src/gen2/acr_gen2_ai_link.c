@@ -57,6 +57,7 @@ static void weapons_of(const acr_gen1_fighter *f, acr_gen2_ai_unit *u, int8_t *w
         /* slot type: arm 0, weapon arms 6, back right 1 / left 2 (a guess,
          * docs/research/gen2-arena-ai.md) */
         w->type = x->mount == ACR_GEN1_MOUNT_ARMS ? 6 : x->mount == ACR_GEN1_MOUNT_BACK ? (x->back_side == 1 ? 1 : 2) : 0;
+        w->row = x->gen2_row;
         w->cls = x->kind == ACR_GEN1_MISSILE ? 1 : x->stance ? 2 : 0;
         w->reload = x->gen2_reload ? x->gen2_reload : (uint8_t)(x->interval * 60 / 22 > 255 ? 255 : x->interval * 60 / 22);
         w->max_locks = x->kind == ACR_GEN1_MISSILE ? x->max_locks : (x->lock_ms ? 1 : 0);
@@ -65,7 +66,15 @@ static void weapons_of(const acr_gen1_fighter *f, acr_gen2_ai_unit *u, int8_t *w
         w->ammo_max = x->ammo;
         w->cost = x->energy_per_shot;
         w->range = (float)x->range / ACR_GEN2_WORLD_PER_UNIT;
-        if (j == f->current) u->current = u->weapons;
+        if (j == f->current) {
+            u->current = u->weapons;
+            /* AC2's lock state (+0xFC, +0x13A; see acr_gen2_ai.h): missiles
+             * still gathering locks, and the locks full */
+            if (x->kind == ACR_GEN1_MISSILE && x->max_locks) {
+                u->lock_full = (uint8_t)(f->locks >= x->max_locks);
+                u->lock_busy = (uint8_t)(!u->lock_full && f->lock_count > 0);
+            }
+        }
         if (wmap) wmap[u->weapons] = (int8_t)j;
         ++u->weapons;
     }
@@ -115,7 +124,14 @@ static void fill(acr_gen2_ai_pilot *p, const acr_gen1_battle *b, int me, int foe
     s->stun = (int16_t)f->stagger;
     s->target_set = (uint8_t)(acr_gen1_battle_target(b, me) >= 0);
     s->locked = f->locked; s->locks = f->locks;
-    s->arm = l->stats.shield_drain ? 2 : l->stats.has_blade ? 0 : 1;
+    /* the parts' kinds: the special move and extension plan (0x134290, 0x1347B0) */
+    s->left_kind = (uint8_t)l->ai_left_kind;
+    s->arms_type = (uint8_t)l->ai_arms_type;
+    s->ext_kind = (uint8_t)l->ai_ext_kind;
+    s->arm = acr_gen2_ai_arm_kind(s->left_kind, s->arms_type);
+    s->pilot_kind = (uint8_t)l->pilot_kind;
+    s->build_flags = acr_gen2_ai_build_flags(s->leg_kind, s->pilot_kind);
+    s->shield_up = l->ac.shield_up;   /* ACR has no AC2 extensions yet: ext_on, ext_ammo stay 0 */
     weapons_of(f, s, p->wmap);
     p->weapons = s->weapons;
 
@@ -136,6 +152,13 @@ static void fill(acr_gen2_ai_pilot *p, const acr_gen1_battle *b, int me, int foe
     t->height = ACR_GEN2_GEN1_HEIGHT_M;
     t->ap = g->ap; t->ap_max = g->ap_max;
     t->charging = (uint8_t)(g->gen2_energy_on ? g->gen2_charging : g->ac.drained);
+    /* its blade (+0xB32 0) or shield (2), and a swing as AC2's states: 11 on
+     * the ground, 13 in the air (the shield and the back booster watch them) */
+    t->arm = 3;
+    for (int k = 0; k < g->weapons; ++k)
+        if (g->weapon[k].kind == ACR_GEN1_BLADE) t->arm = 0;
+    if (g->gen2_shield) t->arm = 2;
+    t->state = (uint8_t)(g->swing ? (g->air_swing ? 13 : 11) : g->ac.state == ACR_GEN1_AIR ? 8 : 0);
     t->stun = (int16_t)g->stagger;
     weapons_of(g, t, NULL);
 
