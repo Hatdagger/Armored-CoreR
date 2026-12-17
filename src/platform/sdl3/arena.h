@@ -48,6 +48,16 @@ size_t arena_write_text(char *buf, size_t size);
  * (SP-ABS_Re): handed over now if this save is owed it, with a RAVEN NET
  * mail. 1 = the garage changed (the caller saves it). */
 int arena_late_prizes(void);
+/* Arena seasons (2026-12-17, docs/SEASONS.md): at start, after a load and
+ * now and then. Starts the season the first time; when a new month has
+ * begun, closes the last one (prizes into the garage, titles and emblems,
+ * ACR ARENA / DEEP LEAGUE back to the start, a RAVEN NET mail with NEW
+ * MAIL). 1 = credits were paid (the caller saves the garage). */
+int arena_season_check(void);
+/* The season emblems won, newest first ("z:..." ids, emblem.c draws them). */
+int arena_season_emblems(char out[][40], int max);
+/* One line for a news ticker: "ARENA SEASON DEC 2026: 14 DAYS LEFT. YOU: ACR ARENA #12". */
+void arena_season_headline(char *out, size_t size);
 int arena_read_text(const char *text);
 /* The same, the cursor on arena list row `row` (0 Phantasma, 1 MoA
  * SUB-ARENA, 2 MoA, 3 the Community Arena, 4 on the Ex Arenas; the hangar

@@ -452,6 +452,10 @@ uint32_t emblem_texture(const char *id) {
         if (acr_emblem_64(arena_acr_emblem(a, r), px)) tex = upload_64(px);   /* ACR ARENA: drawn, not read */
     } else if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2) {
         tex = arena_load(a, r);
+    } else if (id[0] == 'z' && id[1] == ':') {   /* an arena season's emblem (docs/SEASONS.md): drawn */
+        static uint8_t px[64 * 64 * 4];
+        char spec[160];
+        if (acr_gen1_season_emblem_spec(id, spec, sizeof spec) && acr_emblem_64(spec, px)) tex = upload_64(px);
     } else if (id[0] == 'u' && id[1] == ':') {
         tex = user_load(id + 2);
     } else if ((id[0] == 'c' || id[0] == 'p') && id[1] == ':') {
@@ -480,6 +484,10 @@ int emblem_pixels(const char *id, uint8_t *rgba) {
         return ac2_emblem_64(r, rgba) ? 64 * 64 : 0;   /* [Gen2] */
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2)
         return arena_path(a, r, path, sizeof path) && read_tim_block(path, 0, 0, 0, rgba) ? 64 * 64 : 0;
+    if (id[0] == 'z' && id[1] == ':') {   /* an arena season's emblem */
+        char spec[160];
+        return acr_gen1_season_emblem_spec(id, spec, sizeof spec) && acr_emblem_64(spec, rgba) ? 64 * 64 : 0;
+    }
     if (id[0] == 'u' && id[1] == ':') return user_read(id + 2, rgba) ? EMBLEM_SIZE * EMBLEM_SIZE : 0;
     if ((id[0] == 'c' || id[0] == 'p') && id[1] == ':') {
         const int n = SDL_atoi(id + 2), s = n % 16;

@@ -2513,6 +2513,7 @@ static int hangar_load(void) {
     if (ok) g_hangar = h;
     if (ok && g_save_slot == 0) g_unsaved = 0;
     if (ok && arena_late_prizes()) hangar_autosave();   /* Champion's SP-ABS_Re, owed by older builds */
+    if (ok && arena_season_check()) hangar_autosave();  /* the loaded save's arena season (docs/SEASONS.md) */
     return ok;
 }
 
@@ -3787,6 +3788,7 @@ int main(int argc, char **argv) {
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
     if (!g_settings.autosave) arena_from_save();   /* auto save off: the ranks as last saved */
     if (arena_late_prizes()) hangar_autosave();       /* Champion's SP-ABS_Re, owed by older builds */
+    if (arena_season_check()) hangar_autosave();      /* arena seasons: a new month closes the last (docs/SEASONS.md) */
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
     arena_set_paint_drawer(arena_draw_profile_paint);
@@ -6716,6 +6718,13 @@ int main(int argc, char **argv) {
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
         arena_comm_idle();                               /* the Community Arena list and rankings in the background */
+        {   /* arena seasons (docs/SEASONS.md): a new month while the game is open closes the season, in the garage only */
+            static Uint64 season_at;
+            if (mode == 0 && !g_split_coop && SDL_GetTicks() - season_at > 60000u) {
+                season_at = SDL_GetTicks();
+                if (arena_season_check()) hangar_autosave();
+            }
+        }
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);

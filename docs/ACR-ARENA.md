@@ -44,6 +44,8 @@ profile and a ties line, and the ties run across both leagues: siblings, mentors
   (builds, name and text lengths, emblem specs, at most 49 per league) against an import's `parts/` folder; the
   game checks again on load and keeps any AC that fails (or names a part the import doesn't have) out of the list,
   so the ladder keeps its 50 places.
+- **Seasons (2026-12-17):** both leagues start again every month (UTC), with season prizes, titles and emblems for
+  your best rank: docs/SEASONS.md.
 
 ## Files
 

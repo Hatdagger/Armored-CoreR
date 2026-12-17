@@ -51,6 +51,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_boon.c
     src/gen1/acr_gen1_arena.c
+    src/gen1/acr_gen1_season.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
     src/gen1/acr_gen1_match.c
@@ -332,6 +333,9 @@ add_test(NAME gen1_coop COMMAND test_gen1_coop)
 add_executable(test_gen1_arena tests/test_gen1_arena.c)
 target_link_libraries(test_gen1_arena PRIVATE acr_gen1)
 add_test(NAME gen1_arena COMMAND test_gen1_arena)
+add_executable(test_gen1_season tests/test_gen1_season.c)
+target_link_libraries(test_gen1_season PRIVATE acr_gen1)
+add_test(NAME gen1_season COMMAND test_gen1_season)
 add_executable(test_gen1_missions tests/test_gen1_missions.c)
 target_link_libraries(test_gen1_missions PRIVATE acr_gen1)
 add_test(NAME gen1_missions COMMAND test_gen1_missions)
