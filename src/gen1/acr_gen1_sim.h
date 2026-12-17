@@ -77,6 +77,9 @@ typedef struct acr_gen1_input {
      * Sent in the pad and stored in replays; 0 for a Classic pad. Nothing
      * in the sim reads them yet (Dual Analog, docs/DUAL-ANALOG.md, step 2). */
     int8_t  stick_lx, stick_ly, stick_rx, stick_ry;
+    /* [Gen2] An AC2 pilot's OVER BOOST button, pressed this step (the Gen 1
+     * rules never read it; online it is pad bit 18, acr_rollback.h). */
+    uint8_t overboost;
 } acr_gen1_input;
 
 /* Modern controls' boosts (stand-ins, to tune in play):

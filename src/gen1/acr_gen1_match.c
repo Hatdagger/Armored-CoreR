@@ -14,6 +14,25 @@ static void start_ai(acr_gen1_match *m, const acr_gen1_match_rules *r) {
     }
 }
 
+/* The battle's step with the extension's hooks around it (rules.ext). */
+static void battle_step(acr_gen1_match *m, const acr_gen1_match_rules *r, const acr_gen1_input in[],
+                        const acr_gen1_actions act[]) {
+    if (!r->ext) { acr_gen1_battle_step(&m->b, in, act); return; }
+    acr_gen1_input i2[ACR_GEN1_MAX_FIGHTERS];
+    acr_gen1_actions a2[ACR_GEN1_MAX_FIGHTERS];
+    memcpy(i2, in, sizeof i2);
+    memcpy(a2, act, sizeof a2);
+    if (r->ext->pre) r->ext->pre(m->ext_state, &m->b, r, i2, a2);
+    acr_gen1_battle_step(&m->b, i2, a2);
+    if (r->ext->post) r->ext->post(m->ext_state, &m->b, r);
+}
+
+static void start_ext(acr_gen1_match *m, const acr_gen1_match_rules *r) {
+    m->ext = r->ext;
+    memset(m->ext_state, 0, sizeof m->ext_state);
+    if (r->ext && r->ext->start) r->ext->start(m->ext_state, &m->b, r);
+}
+
 void acr_gen1_match_init(acr_gen1_match *m, const acr_gen1_battle *start, const acr_gen1_match_rules *r) {
     memset(m, 0, sizeof *m);
     m->b = *start;
@@ -26,6 +45,7 @@ void acr_gen1_match_init(acr_gen1_match *m, const acr_gen1_battle *start, const 
     m->live_ms = r->intro_ms > 0 ? -r->intro_ms : 0;   /* the intro: the first round only */
     acr_gen1_battle_retarget(&m->b);
     start_ai(m, r);
+    start_ext(m, r);
 }
 
 static void next_round(acr_gen1_match *m, const acr_gen1_battle *start, const acr_gen1_match_rules *r) {
@@ -38,6 +58,7 @@ static void next_round(acr_gen1_match *m, const acr_gen1_battle *start, const ac
     m->b.over = 0;
     if (m->round < 255) ++m->round;
     start_ai(m, r);
+    start_ext(m, r);
 }
 
 /* The open floor's square walls (the shown position too, so drawing stops there). */
@@ -70,7 +91,7 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
         }
         static const acr_gen1_input no_in[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         static const acr_gen1_actions no_act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
-        acr_gen1_battle_step(&m->b, no_in, no_act);
+        battle_step(m, r, no_in, no_act);
         floor_walls(m, r->arena_half);
         return;
     }
@@ -86,7 +107,7 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
         static const acr_gen1_input no_in[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         static const acr_gen1_actions no_act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         memset(m->shown_in, 0, sizeof m->shown_in);
-        acr_gen1_battle_step(&m->b, no_in, no_act);
+        battle_step(m, r, no_in, no_act);
         floor_walls(m, r->arena_half);
         return;
     }
@@ -117,7 +138,7 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
         else if (r->human_mask ? (r->human_mask >> k & 1) : (k < 2 || !r->ai_mask)) { use_in[k] = in[k]; use_act[k] = act[k]; }
     }
     memcpy(m->shown_in, use_in, sizeof m->shown_in);
-    acr_gen1_battle_step(&m->b, use_in, use_act);
+    battle_step(m, r, use_in, use_act);
     floor_walls(m, r->arena_half);
 }
 
@@ -169,6 +190,7 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(a->soft_stand);
         H(a->phase);
         H(a->walk_acc); H(a->look_hold); H(a->walk_done_x); H(a->walk_done_z);
+        if (m->ext && m->ext->hash) H(m->ext->hash(m->ext_state, i));   /* [Gen2] its AC2 body (none: as before) */
         for (int s = 0; s < 3; ++s) {
             const acr_gen1_stepper *st = &a->step[s];
             H(st->step); H(st->step_alt); H(st->counter); H(st->dec); H(st->frames);
