@@ -1820,6 +1820,14 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                    "fcs_precision = %u   # FCS w9: the most lead refinements\n",
                 (unsigned)(w[5][8] >> 8), (unsigned)w[5][9]);
     }
+    {   /* [Gen2] AC2's own AI (acr_gen2_ai.h): its special move and extension plan go by these */
+        const unsigned left = d->weapon_l ? (unsigned)(w[9][7] & 0xFF) : d->more[2] ? (unsigned)(mw[2][7] & 0xFF) : 255u;
+        fprintf(f, "\n# AC2's AI (SLUS_200.14 0x134290, 0x1347B0, 0x146FB8): the parts' kinds, 255 = none\n"
+                   "ai_left_kind = %u   # left-arm part w7 low byte: 0 / 1 blades, 2 shields\n"
+                   "ai_arms_type = %u   # arms w11 low byte: 0 hands, 1 weapon arms, 2 blade arms\n"
+                   "ai_ext_kind = %u    # extension w7 low byte: 0 back booster, 2 radar, 3 interceptor ...\n",
+                left, (unsigned)(w[2][11] & 0xFF), d->more[1] ? (unsigned)(mw[1][7] & 0xFF) : 255u);
+    }
     if (d->more[2] >= 3735 && d->more[2] <= 3738) {   /* [Gen2] 2026-12-10: its shield (F 3735-3738) */
         const uint16_t *S = mw[2];
         fprintf(f, "\n# Its shield (%s): [energy w8 (x 0.048 a frame raised), heat defence w17, shell defence w23,\n"
