@@ -2,6 +2,76 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-16: Ghost pilots: players' own emblem pictures, every Community Arena pilot labelled AI
+
+**Why.** The owner's "do more" night (2026-12-16); the coordinator's ask: let players upload their trained pilot
+with their build and emblem so others can fight it offline as a ghost with that player's name and habits,
+labelled as AI. The trained pilot, its build, the offline list and the habits were already the Community Arena
+(AI pilot training steps 1-4); the emblem went by name only, so a picture of a player's own showed for nobody else,
+and nothing on screen said the pilot was AI.
+
+**Now.** (docs/AI-PILOT.md "Ghost pilots")
+- GARAGE > AI PILOT > SUBMIT sends the garage's emblem; a picture of the player's own goes as the picture
+  (`emblem_picture`, base64 of the packed emblem, `src/net/acr_emblem_wire.h`). Disc emblems by name only.
+- Relay: the picture is checked whole and kept apart (`builds.emblem`); the list names it `emblem_pic = "<check>"`;
+  `GET /v1/emblems/<code>` serves it while the entry is listed. Owner's page: the picture on the card and REMOVE
+  PICTURE. Relay test 217 checks.
+- Game: COMMUNITY ARENA fetches each picture once and keeps it (`ghost-emblem-<check>.ew`): profile and the
+  ghost's shoulder, offline afterwards. PLAYERS' EMBLEMS HIDE hides them.
+- Labels: AI PILOT (list and profile), PLAYER'S AI GHOST / FLOWN BY HARD AI, "(AI)" after the pilot's name
+  (intro, results, REPORT), intro card GHOST MATCH.
+- Seen headless at 640x480 with a local relay: the profile with the fetched picture and labels, the GHOST MATCH
+  card, the ghost's close-up with its emblem and "PILOT ... (AI)". Not seen on screen: the SUBMIT page's EMBLEM line
+  (needs a 10-fight pilot).
+
+**Way back.** Revert this change. Entries already sent keep their `emblem_pic` line, which older games skip; the
+`emblem` column can stay (unused) or be dropped. Pictures kept on players' PCs (`ghost-emblem-*.ew`) are unused.
+## 2026-12-16: Factions removed (allegiance, the war board, war pay)
+
+**Why.** Owner: "Let's drop the factions thing and parts unlocked progression (not counting the arena unlocks).
+Remove the winning factions thing".
+
+**Now.** Gone: the ALLEGIANCE page (src/platform/sdl3/allegiance.c/.h deleted), the side in the save (an old
+`allegiance` line is skipped and dropped on the next save), the WAR BOARD (X on the MISSIONS folders), war pay
+bonuses, Independents' +25% pay and +50% repair/ammo bills, WAR AID, "your side first" in the list, the side in
+mission results and in STANDINGS, the relay's `GET /v1/war`. `acr_gen1_faction.{h,c}` keeps only client names and
+colours. Kept: clients' colour tags, the LEFT / RIGHT client filter, per-client mission progression, the STANDINGS
+page (attempts, clear rate, fastest clears). The relay ignores `side`/`client`/`against` from older games and
+answers `best <time> - <pilot>` so they still read it. Parts-unlock progression: none was built (only planned as
+faction parts); arena prize unlocks are untouched. docs/FACTIONS.md is marked removed.
+
+**Way back.** Revert this PR (PR 434, merge commit 83bdcc6). Saves written in between have no `allegiance` line, so
+players pick a side again. Relay results stored in between have no side (NULL), which the old war board skips.
+## 2026-12-17: Four more of our own maps (177-180) and two missions on each (C55-C62)
+
+**Why.** Owner, 2026-12-17: "run 5 threads constantly"; the project chat asked for 3-4 more of our own maps built
+from disc map tiles at import time (as 170-176, docs/maps/KITBASH.md) with missions using our AI, AC unit squads and
+the newer mission keys.
+
+**Now.** New recipes `data/maps/acr/k177-rail-depot.toml` (AC1 108), `k178-battery-isles.toml` (AC1 102),
+`k179-twin-command.toml` (PP 62), `k180-frost-crossing.toml` (PP 63): built into each player's import on the next
+start, like 170-176. New missions `data/missions/acr/c55-*.toml` ... `c62-*.toml` (Depot Sweep, Last Train Out,
+Silence the Battery, Isle Hunters, Decapitation, Pad Defence, Frost Line Clash, Crossing Bounty), each with
+`par` / `hidden` (read once mission grades are on main, ignored before). Mission numbers C52-C54 are left to the
+open boss PR. No engine code changed; `tests/test_gen1_mspec.c` counts the new files.
+
+**Way back.** One map: delete its recipe and its two mission files (the built stage stays in imports, unused).
+All of it: `git revert -m 1 <this PR's merge commit>`.
+
+## 2026-12-17: Eight new missions (C44-C51)
+
+**Why.** Owner, 2026-12-16: "let's queue up a lot of improvements, features and work to make the game better. go on
+without my approvals ... I want to be surprised". A batch of our own missions, each a kind of job we didn't have yet.
+
+**Now.** Mission files only (no code): C44 Arcade Gauntlet (ambushes by `area` trigger on the Long Arcade), C45
+Blackbox Run (a 6:00 race to a wreck, `capture`), C46 Snow Relay (an Uplink Hack on PP's snow base, counters on a
+clock), C47 Mirror Match (4 against 4 AC units), C48 Ace Hunt (an ace, his wingmen come in when he falls), C49 Hold
+the Pass (hold 3:00 with a `"time" ... "win"` trigger), C50 Hangar Lockdown (defend two transports from 3 waves),
+C51 Bounty Gauntlet (5 rounds, 2,500 per kill). Details in docs/missions/CUSTOM.md. `test_gen1_mspec.c` counts 48
+missions and checks each new one's keys.
+
+**Way back.** Delete `data/missions/acr/c44-*.toml` to `c51-*.toml`, the rows and paragraph in CUSTOM.md, and set the
+test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 ## 2026-12-17: RAVEN NEWS: a news ticker on the hub, a daily digest, rival taunts and challenges
 
 **Why.** Owner, 2026-12-16: queue up improvements and surprise me. Make the hub feel populated.
