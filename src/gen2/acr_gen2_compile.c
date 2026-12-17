@@ -172,7 +172,12 @@ void acr_gen2_compile(const acr_gen2_tuning *t, const acr_gen2_build *b, acr_gen
 
     /* [Gen2] the extension (0x146640 boosters, 0x145B94 interceptors,
      * 0x146B5C its energy cost) */
+    /* every extension field set, none left as the caller's memory had it */
     out->ext_kind = ACR_GEN2_EXT_NONE;
+    out->ext_cost = out->ext_thrust = out->ext_end = 0;
+    out->ext_accel = out->ext_kick = out->ext_range = out->ext_angle = 0.0f;
+    out->ext_chance = out->ext_miss = out->ext_ammo = out->ext_reload = 0;
+    out->ext_shot_energy = out->ext_points = out->ext_attack = 0;
     if (b->extension.present && b->ai_ext_kind < 5) {
         const float p = g2_div((float)b->ext_power, t->std_boost_power);
         out->ext_kind = b->ai_ext_kind >= 3 ? ACR_GEN2_EXT_GUARD : b->ai_ext_kind + 1;
