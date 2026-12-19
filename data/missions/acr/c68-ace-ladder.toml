@@ -1,0 +1,38 @@
+# C68 Ace Ladder: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-19 batch. Project Phantasma's open snowfield (map 58, as C47). Three
+# rival ACs, one at a time: each `wave` comes in once the last one is down,
+# each with its own tactic (rush, flank, sniper). No allies.
+
+id        = "C68"
+name      = "Ace Ladder"
+requester = "Raven's Nest"
+map       = 58
+reward    = 52000
+layout    = "none"
+fence     = 18000
+intro     = "rival"
+par       = "4:30"
+hidden    = ["flawless"]
+
+squad_card  = [1, 7, 0, 14, 0, 255, 255, 255, 0, 1, 0, 0, 2]   # C58's light reverse-joint
+squad_paint = [44, 8, 8, 10, 10, 10, 50, 40, 8, 30, 30, 30]    # red and black
+squad_ap     = 60
+squad_damage = 45
+
+ac_unit = ["Rung One", "KESTREL", 3, 1, 0, 0, 12000, 2048, "RUSH", 1]         # WG-MG500, WM-S40/2
+ac_unit = ["Rung Two", "MERLIN", 4, 2, -3000, 0, 14000, 2048, "FLANK", 2]     # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Top Rung", "PEREGRINE", 24, 2, 3000, 0, 16000, 2048, "SNIPER", 3] # WG-RF/E energy rifle, WM-S60/4
+wave = [51]
+wave = [52]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Three pilots, one at a time. Beat them all and the purse is yours."]
+trigger = ["destroyed", 50, 0, 0, 0, "say", "First rung down. The next one likes to circle."]
+trigger = ["destroyed", 51, 0, 0, 0, "say", "Last one. Keep moving: she snipes."]
+
+win       = "destroy all"
+
+pages = [
+  "A private ladder on the\nsnowfield: three pilots, each\nbetter than the last.",
+  "Defeat @1three ACs@0 in turn. The\nnext comes in when the last\nfalls. You're on your own.",
+  "Theater of operations: \n  Snowfield\nEnemy forces:\n  AC x3 (one at a time)\nObjective: Destroy all",
+]

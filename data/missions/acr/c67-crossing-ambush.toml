@@ -1,0 +1,51 @@
+# C67 Crossing Ambush: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-19 batch. Our Rail Depot (map 177): three lines at game z -15,000, 0
+# and 15,000, goods sheds at x +-11,250, z +-7,500. A quiet sweep north that
+# turns into an ambush: crossing the main line (area trigger) wakes the hidden
+# second group in the north sheds. Kill the ambush leaders (targets) to win.
+#
+# Unit x is the map file's (= -game x); trigger boxes and start_at are game axes.
+
+id        = "C67"
+name      = "Crossing Ambush"
+requester = "Raven's Nest"
+against   = "Chrome"
+map       = 177
+reward    = 46000
+layout    = "none"
+fence     = 24000
+start_at  = [0, 0, -20000, 0]
+intro     = "insert"
+par       = "4:00"
+hidden    = ["ap 50"]
+
+enemy_damage = 50
+enemy_impact = 50
+kill_pay     = 1000
+
+# 50-53: the south line pickets
+unit = ["16:2", -2000, 0, -13000, 2048]
+unit = ["16:2", 2000, 0, -13000, 2048]
+unit = ["51:2", 6000, 0, -15000, 2048]
+unit = ["51:2", -6000, 0, -14000, 2048]
+# 54-59: the ambush, hidden until you cross the main line
+unit = ["50:3", 11250, 0, 7500, 2048]
+unit = ["50:3", -11250, 0, 7500, 2048]
+unit = ["58:2", 9000, 0, 9500, 2048]
+unit = ["58:2", -9000, 0, 9500, 2048]
+unit = ["16:1", -2000, 0, 12000, 2048]
+unit = ["16:1", 2000, 0, 12000, 2048]
+later = [54, 55, 56, 57, 58, 59]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Light pickets on the south line. Too light. Stay sharp."]
+trigger = ["area", -24000, -2000, 24000, 2000, "spawn", 54, 55, 56, 57, 58, 59]
+trigger = ["area", -24000, -2000, 24000, 2000, "say", "Contacts in the north sheds! It's a trap!"]
+
+targets   = [58, 59]   # the two heavy MTs leading the ambush
+win       = "destroy targets"
+
+pages = [
+  "Chrome left the rail depot with\nonly a few pickets. Our scouts\ndon't buy it.",
+  "Sweep north across the lines.\nIf there is an ambush, destroy\nits @1two heavy MTs@0 to break it.\n1,000 per kill.",
+  "Theater of operations: \n  Rail Depot\nEnemy forces:\n  MT x2, Tank x2\n  (more expected)\nObjective: Destroy heavy MTs",
+]

@@ -1,0 +1,45 @@
+# C69 Bastion Breach: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-19 batch. Our Twin Bastions (map 174, as C49), the other way round:
+# you and an allied AC push north up the road and destroy Chrome's siege MTs
+# shelling the south; gunships over the moats are optional.
+
+id        = "C69"
+name      = "Bastion Breach"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 174
+reward    = 45000
+layout    = "none"
+fence     = 24000
+start_at  = [0, 0, -12000, 0]
+intro     = "battle"
+par       = "3:30"
+hidden    = ["ap 60"]
+
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]   # ours: blue
+squad_card  = [0, 2, 2, 1, 0, 255, 41, 255, 3, 2, 0, 0, 0]  # C42's card build
+enemy_damage = 50
+enemy_impact = 50
+
+ac_unit = ["Ram", "AUROCH", 4, 4, -1500, 0, -11500, 0, "RUSH", 1]   # WG-AR1000 rifle, WM-MVG404
+allies = [50]
+unit = ["16:2", -1500, 0, 6000, 2048]
+unit = ["16:2", 1500, 0, 6000, 2048]
+unit = ["16:1", 0, 0, 10000, 2048]
+unit = ["58:2", -2000, 0, 18000, 2048]
+unit = ["58:2", 2000, 0, 18000, 2048]
+unit = ["58:2", 0, 0, 21000, 2048]
+unit = ["4:1", -12000, -600, 16000, 2048]
+unit = ["4:1", 12000, -600, 16000, 2048]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Siege guns at the north end. Ram goes in first, follow him."]
+trigger = ["destroyed", 54, 55, 56, 0, "say", "Guns are silent. Good work."]
+
+targets   = [54, 55, 56]
+win       = "destroy targets"
+
+pages = [
+  "Chrome parked siege MTs at the\nnorth end of the twin forts and\nis shelling our road.",
+  "Push north with our AC and\ndestroy the @1three siege MTs@0.\nThe gunships over the moats\nare optional.",
+  "Theater of operations: \n  Twin Bastions\nAllies:\n  AC x1\nEnemy forces:\n  MT x3, Siege MT x3\n  Gunship x2\nObjective: Destroy siege MTs",
+]

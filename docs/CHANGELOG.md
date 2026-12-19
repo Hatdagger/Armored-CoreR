@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-19: Missions C67-C71 (new batch on our existing maps)
+
+**Why.** Owner's "what's next" item 5: more content. Five new missions of our own, each a different job.
+
+**Now.** (data/missions/acr/c67-c71*.toml; tests/test_gen1_mspec.c count 64 -> 69)
+- C67 Crossing Ambush (Rail Depot 177): crossing the main line springs a hidden ambush; kill its two heavy MTs.
+- C68 Ace Ladder (snowfield 58): three rival ACs one at a time (waves), rush / flank / sniper.
+- C69 Bastion Breach (Twin Bastions 174): push north with an allied AC, destroy three siege MTs.
+- C70 Hangar Dash (Chrome Air Base 171): a race, 2:30 clock: kill the key-holding heavy MT, reach the pod.
+- C71 Island Convoy (Battery Isles 178): defend two trucks through three waves ending in an AC pair.
+- Headless: each loads and flies to DONE with the units-down test aids. Not owner-played.
+
+**Way back.** Delete the five c67-c71 .toml files and the C67-C71 test lines (count back to 64), or revert the merge.
+
 ## 2026-12-19: Relay hardening (audit findings 7 and 8)
 
 **Why.** Audit: one PC could fill leaderboards by inventing player ids, the owner-only build list skipped the
