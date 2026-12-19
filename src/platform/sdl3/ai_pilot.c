@@ -128,11 +128,11 @@ static void store_save(store *s) {
         if (hn < (int)sizeof head) hn += (int)acr_gen1_build_share_write(&s->build, "", head + hn, sizeof head - (size_t)hn);
     }
     if (hn <= 0 || hn >= (int)sizeof head) { SDL_Log("ai pilot: file head too big for %s", s->save); return; }
-    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+    SDL_IOStream *io = acr_save_begin();
     if (!io) { SDL_Log("ai pilot: can't write %s", path); return; }
     SDL_WriteIO(io, head, (size_t)hn);
     if (s->text && s->len) SDL_WriteIO(io, s->text, s->len);
-    SDL_CloseIO(io);
+    acr_save_end(io, path);
 }
 
 static void balanced(acr_gen1_pilot *p) {

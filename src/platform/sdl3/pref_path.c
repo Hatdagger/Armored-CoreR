@@ -228,3 +228,14 @@ bool acr_save_file(const char *path, const void *data, size_t size) {
     }
     return SDL_SaveFile(path, data, size);   /* (a folder that won't take the second file, or a rename it refuses) */
 }
+
+SDL_IOStream *acr_save_begin(void) { return SDL_IOFromDynamicMem(); }
+
+bool acr_save_end(SDL_IOStream *io, const char *path) {
+    if (!io) return false;
+    const Sint64 n = SDL_TellIO(io);
+    const void *p = SDL_GetPointerProperty(SDL_GetIOProperties(io), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, NULL);
+    const bool ok = n >= 0 && (n == 0 || p) && acr_save_file(path, n ? p : "", (size_t)n);
+    SDL_CloseIO(io);
+    return ok;
+}

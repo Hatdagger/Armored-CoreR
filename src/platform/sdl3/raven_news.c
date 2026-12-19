@@ -249,13 +249,13 @@ static void path_of(char *out, size_t size) {
 static void save(void) {
     char path[512];
     path_of(path, sizeof path);
-    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+    SDL_IOStream *io = acr_save_begin();
     if (!io) return;
     SDL_IOprintf(io, "day=%s\nwelcomed=%d\n", N.day, N.welcomed);
     if (N.ch_on)
         SDL_IOprintf(io, "ch=%s|%s|%s|%d|%d|%d|%d\n", N.ch_mission, N.ch_name, N.ch_from, N.ch_kind, N.ch_target, N.ch_prize, N.ch_until);
     for (int i = 0; i < 4; ++i) if (N.you[i][0]) SDL_IOprintf(io, "you=%s\n", N.you[i]);
-    SDL_CloseIO(io);
+    acr_save_end(io, path);
 }
 static void load(void) {
     char path[512];

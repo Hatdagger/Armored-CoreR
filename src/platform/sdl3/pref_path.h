@@ -27,6 +27,11 @@ char *acr_save_path(void);
  * auto save writes them often). Falls back to writing in place where the
  * swap can't be done. As SDL_SaveFile: true when written. */
 bool acr_save_file(const char *path, const void *data, size_t size);
+/* For files written piece by piece (SDL_IOprintf): acr_save_begin gives a
+ * stream in memory (NULL if out of memory), acr_save_end closes it and hands
+ * the bytes to acr_save_file. True when written. */
+SDL_IOStream *acr_save_begin(void);
+bool acr_save_end(SDL_IOStream *io, const char *path);
 
 /* SAVE LOCATION (Android; save_loc.c). The picked folder, "" = the app's
  * own; picked but not reachable when the game started (the app's own folder
