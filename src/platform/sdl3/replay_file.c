@@ -1,4 +1,5 @@
 /* Saved replays: the file (replay_file.h). */
+#include "pref_path.h"
 #include "replay_file.h"
 
 #include <SDL3/SDL.h>
@@ -167,7 +168,7 @@ int rf_write(const char *path, const rf_info *in, const acr_gen1_ac_def *const d
     }
     free(x); free(y); free(scr);
     put(&o, stream, stream_n);
-    const int ok = !o.bad && SDL_SaveFile(path, o.d, o.n);
+    const int ok = !o.bad && acr_save_file(path, o.d, o.n);
     free(o.d);
     return ok;
 }

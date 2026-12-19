@@ -27,10 +27,10 @@ static void save(void) {
     char path[512];
     path_of(path, sizeof path);
     if (!g_n) { SDL_RemovePath(path); return; }
-    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+    SDL_IOStream *io = acr_save_begin();
     if (!io) return;
     for (int i = 0; i < g_n; ++i) SDL_IOprintf(io, "%s\n", g_queue[i]);
-    SDL_CloseIO(io);
+    acr_save_end(io, path);
 }
 static void load(void) {
     if (g_loaded) return;

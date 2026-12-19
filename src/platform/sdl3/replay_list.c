@@ -86,7 +86,7 @@ static void export_one(replay_list *r, const replay_list_entry *e) {
     SDL_snprintf(out, sizeof out, "%s%s", dir, e->file);
     size_t n = 0;
     void *data = SDL_LoadFile(e->path, &n);
-    const int ok = data && SDL_SaveFile(out, data, n);
+    const int ok = data && acr_save_file(out, data, n);
     SDL_free(data);
     char msg[1500];
     SDL_snprintf(msg, sizeof msg, ok ? "EXPORTED TO %s" : "COULD NOT EXPORT TO %s", out);
@@ -111,7 +111,7 @@ void replay_list_import(replay_list *r, const char *file) {
     }
     size_t n = 0;
     void *data = SDL_LoadFile(file, &n);
-    const int ok = data && SDL_SaveFile(out, data, n);
+    const int ok = data && acr_save_file(out, data, n);
     SDL_free(data);
     replay_list_refresh(r);
     for (int i = 0; i < r->n; ++i) if (!SDL_strcmp(r->e[i].path, out)) r->row = i;

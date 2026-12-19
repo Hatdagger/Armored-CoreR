@@ -117,7 +117,7 @@ static void unescape(char *s) {
 static void save(void) {
     char path[512];
     path_of(path, sizeof path);
-    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+    SDL_IOStream *io = acr_save_begin();
     if (!io) return;
     SDL_IOprintf(io, "notice\n%d\nseen\n", g_notice);
     put_escaped(io, g_seen);
@@ -158,7 +158,7 @@ static void save(void) {
         put_escaped(io, g_mail[i].subject);
         put_escaped(io, g_mail[i].body);
     }
-    SDL_CloseIO(io);
+    acr_save_end(io, path);
 }
 
 static char *next_line(char **p) {
