@@ -1461,6 +1461,14 @@ static missions_command input(garage_action a) {
             scroll_to_cursor();
             return MC_NONE;
         }
+        if ((a == GA_PREV_TAB || a == GA_NEXT_TAB) && M.nvis) {   /* L1/R1: a page at a time (2026-12-19) */
+            M.pos += a == GA_NEXT_TAB ? LIST_ROWS : -LIST_ROWS;
+            if (M.pos < 0) M.pos = 0;
+            if (M.pos >= M.nvis) M.pos = M.nvis - 1;
+            M.cur = M.vis[M.pos];
+            scroll_to_cursor();
+            return MC_NONE;
+        }
         if (a == GA_CANCEL) { M.screen = MS_FOLDERS; return MC_NONE; }
         if (a == GA_LEFT || a == GA_RIGHT) {   /* which client's jobs: your side first, Murakumo, Chrome, the Nest */
             M.view = (M.view + (a == GA_RIGHT ? 1 : 3)) % 4;
@@ -1682,6 +1690,14 @@ static void draw_folders(float hud_w) {
     hints("UP/DOWN: CHOOSE   A: OPEN   B: BACK");
 }
 
+/* A mission's ten (C7 -> 0, C23 -> 2) for the list's group rules; -1 for disc missions. */
+static int id_group(const acr_gen1_mission_info *m) {
+    if (!m->own) return -1;
+    const char *p = m->id;
+    while (*p && (*p < '0' || *p > '9')) ++p;
+    return *p ? (p - m->id) * 1000 + SDL_atoi(p) / 10 : -1;
+}
+
 static void draw_list(float hud_w) {
     if (M.folder == MF_STORY) { draw_story_list(hud_w); return; }
     header(hud_w, k_folder_name[M.folder]);
@@ -1707,6 +1723,10 @@ static void draw_list(float hud_w) {
         const uint8_t r = on_ ? (sel ? 255 : 220) : 120, g = on_ ? (sel ? 220 : 230) : 135,
                       b = on_ ? (sel ? 120 : 235) : 145;
         acr_hud_text(x, y, line, r, g, b);
+        {   /* grouping (2026-12-19): a rule above a row that starts a new ten (C10, C20...) */
+            const int gk = id_group(m), pk = (M.top + i) ? id_group(&M.list.m[M.vis[M.top + i - 1]]) : gk;
+            if (i && gk >= 0 && gk != pk) acr_hud_rect(x, y - 6, w, 1, 90, 110, 130, 255, 1);
+        }
         /* a client's short name (MURAKUMO, CHROME, NEST): the full name ran into the reward */
         const int rqf = acr_faction_of_client(m->requester);
         upper(rqf ? acr_faction_short(rqf) : m->requester[0] ? m->requester : "-", rq, sizeof rq);
@@ -1727,6 +1747,23 @@ static void draw_list(float hud_w) {
         uint8_t k[3];
         const char *st = status_of(m, k);
         text_right(x + w, y, st, k[0], k[1], k[2]);
+    }
+    if (M.nvis > LIST_ROWS) {   /* scroll cues (2026-12-19): a bar on the right, MORE above / below */
+        const float bt = 78, bh = 22.0f * LIST_ROWS - 8;
+        acr_hud_rect(x + w + 8, bt, 3, bh, 60, 70, 80, 255, 1);
+        const float th = SDL_max(10.0f, bh * LIST_ROWS / (float)M.nvis);
+        const float ty = bt + (bh - th) * (float)M.top / (float)(M.nvis - LIST_ROWS);
+        acr_hud_rect(x + w + 7, ty, 5, th, 255, 220, 120, 255, 1);
+        char cue[32];
+        if (M.top > 0) {
+            SDL_snprintf(cue, sizeof cue, "^ %d MORE ABOVE", M.top);
+            text_right(x + w, 66, cue, HILITE);
+        }
+        const int below = M.nvis - (M.top + LIST_ROWS);
+        if (below > 0) {
+            SDL_snprintf(cue, sizeof cue, "v %d MORE BELOW  L1/R1: PAGE", below);
+            text_right(x + w, 48 + 34 + 22.0f * LIST_ROWS - 14, cue, HILITE);
+        }
     }
     if (M.nvis > LIST_ROWS) {
         char line[32];
