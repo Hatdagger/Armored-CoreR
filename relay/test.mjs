@@ -561,4 +561,21 @@ ok((await call('GET', '/v1/war')).status === 404, 'no war board (factions remove
   ok((await call('GET', '/v1/challenge/nonsense')).status === 404, 'no such board');
 }
 
+// Relay hardening (2026-12-19).
+{
+  // made-up player ids: a home posts as at most 4 players a day
+  const resN = (i) => `player=${String(i).repeat(16).slice(0,16)}\nmission=C3\ncleared=1\ntime_ms=60000\nap_pct=50\npilot=X`;
+  for (let i = 1; i <= 4; i++) ok((await call('POST', '/v1/results', { body: resN(i), ip: '44.4.4.4' })).status === 200, 'home player ' + i);
+  ok((await call('POST', '/v1/results', { body: resN(5), ip: '44.4.4.4' })).status === 429, 'fifth made-up id refused');
+  ok((await call('POST', '/v1/results', { body: resN(1), ip: '44.4.4.4' })).status === 200, 'a known id still welcome');
+  // lobby address comes from the connection
+  r = await call('POST', '/v1/lobbies', { body: 'addr=9.9.9.9:7000\nname=X\npilot=Y\nmode=0\nstage=1\nbuild=1', ip: '55.5.5.5' });
+  ok(r.status === 200, 'lobby made');
+  ok(rows((await call('GET', '/v1/lobbies', { ip: '66.6.6.6' })).text).some((x) => x[7] === '55.5.5.5:7000'), 'lobby addr from connection');
+  // the owner-only build list goes through the wrong-key limiter
+  for (let i = 0; i < 20; i++) await worker.fetch(new Request('http://relay/v1/builds', { headers: { 'x-real-ip': '77.7.7.7', 'x-acr-admin': 'wrong-key-wrong-key' } }), env);
+  const lim = await worker.fetch(new Request('http://relay/v1/builds', { headers: { 'x-real-ip': '77.7.7.7', 'x-acr-admin': env.ADMIN_KEY } }), env);
+  ok(lim.status === 429, 'admin key limiter on the build list');
+}
+
 console.log(`relay: all ${checks} checks pass`);

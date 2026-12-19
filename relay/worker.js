@@ -159,6 +159,8 @@ const RESULT_MIN_CLEAR_MS = 10000;               // no mission of ours can be cl
 const RESULT_MISSION = /^(P4|C\d{1,3})$/;       // missions shipped with the game only (owner, 2026-12-12)
 const CHALLENGE_BOARD = /^([DW])(\d{4})(\d{2})(\d{2})-C\d{1,3}-\d{1,3}$/;   // daily / weekly challenges (2026-12-17)
 const CHALLENGE_PER_BOARD_DAY = 30;             // runs a player can add to one board a day
+const PLAYERS_PER_HOME_DAY = 4;                 // player ids one home can post results/challenge runs as a day (made-up ids)
+const LIST_CACHE_MS = 60 * 1000;                // list answers kept this long (cleared by any write to this relay copy)
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I
 
 const SCHEMA = [
@@ -703,7 +705,7 @@ async function enteredPlayers(db) {
  * (2026-12-03; kind NULL): a build shared since (kind 'share') is never in
  * it, and a player with an AI pilot entry has only that one (their older
  * shared builds stay importable by code). */
-async function communityList(db) {
+async function communityList(db, now) {
   const st = await getSettings(db);
   const words = parseWords(st.words);
   const rows = (await db.prepare(
@@ -718,6 +720,12 @@ async function communityList(db) {
     out.push('code=' + r.code + '\n' + stripPlayer(r.body).replace(/\n*$/, '\n'));
     codes.add(r.code);
     if (out.length >= COMMUNITY_MAX) break;
+  }
+  // Listed entries are in use: keep them from the year-unused clean-up (2026-12-19 relay hardening).
+  if (now && codes.size) {
+    const list = [...codes];
+    await db.prepare(`UPDATE builds SET fetched = ? WHERE fetched < ? AND code IN (${list.map(() => '?').join(',')})`)
+      .bind(now, now - 24 * 3600 * 1000, ...list).run();
   }
   let head = '';
   const ranks = parseRanks(st.ranks).filter((x) => codes.has(x.code));
@@ -964,6 +972,41 @@ async function reportCounts(db) {
 
 const clientIp = (request) => request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || '0.0.0.0';
 
+/* Made-up player ids (2026-12-19 relay hardening): a home may post as at
+ * most PLAYERS_PER_HOME_DAY different players a day, so one PC can't fill a
+ * leaderboard by inventing ids. Ids it already used today stay welcome. */
+async function homePlayerOk(db, table, ip, playerHash, since) {
+  const seen = await db.prepare(`SELECT 1 AS x FROM ${table} WHERE ip = ? AND player_hash = ? AND at > ? LIMIT 1`).bind(ip, playerHash, since).first();
+  if (seen) return true;
+  const n = await db.prepare(`SELECT COUNT(DISTINCT player_hash) AS n FROM ${table} WHERE ip = ? AND at > ?`).bind(ip, since).first();
+  return !(n && n.n >= PLAYERS_PER_HOME_DAY);
+}
+
+/* A lobby address (2026-12-19 relay hardening): the public IP comes from the
+ * connection, not the caller, so nobody can point players at someone else's
+ * machine. The port stays the caller's (their STUN answer). Left as given when
+ * the connection is not a public IPv4 address (IPv6 homes, local tests). */
+function connAddr(addr, ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip || '');
+  if (!m) return addr;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (a === 10 || a === 127 || a === 0 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)) return addr;
+  return ip + addr.slice(addr.lastIndexOf(':'));
+}
+
+/* List answers kept for LIST_CACHE_MS (2026-12-19 relay hardening): the
+ * Community Arena, mission hub and news lists scan up to 2,000 rows. Any
+ * write request clears it, so a player sees their own change at once. */
+const listCache = new Map();
+async function cachedList(key, now, make) {
+  const hit = listCache.get(key);
+  if (hit && now - hit.at < LIST_CACHE_MS) return hit.text;
+  const t = await make();
+  if (listCache.size > 200) listCache.clear();
+  listCache.set(key, { at: now, text: t });
+  return t;
+}
+
 async function ownLobby(db, request, id) {
   const key = request.headers.get('x-acr-key') || '';
   const row = await db.prepare('SELECT key_hash FROM lobbies WHERE id = ?').bind(id).first();
@@ -997,6 +1040,7 @@ async function handleResults(request, db, p, ip, now) {
     if (a && a.n >= RESULTS_PER_MISSION_DAY) return fail(429, 'enough results today');
     const b = await db.prepare('SELECT COUNT(*) AS n FROM results WHERE ip = ? AND at > ?').bind(ip, day).first();
     if (b && b.n >= RESULTS_PER_IP_DAY) return fail(429, 'enough results today');
+    if (!(await homePlayerOk(db, 'results', ip, playerHash, day))) return fail(429, 'too many players from this home today');
     let pilot = cleanName(f.pilot) || 'RAVEN';
     if (filterHit('pilot = "' + pilot + '"', parseWords((await getSettings(db)).words))) pilot = 'RAVEN';
     await db.prepare('INSERT INTO results (mission, player_hash, ip, cleared, time_ms, ap_pct, pilot, at) VALUES (?,?,?,?,?,?,?,?)')
@@ -1066,6 +1110,7 @@ async function handleChallenge(request, db, p, ip, now) {
     if (a && a.n >= CHALLENGE_PER_BOARD_DAY) return fail(429, 'enough runs today');
     const b = await db.prepare('SELECT COUNT(*) AS n FROM challenge_runs WHERE ip = ? AND at > ?').bind(ip, day).first();
     if (b && b.n >= RESULTS_PER_IP_DAY) return fail(429, 'enough runs today');
+    if (!(await homePlayerOk(db, 'challenge_runs', ip, playerHash, day))) return fail(429, 'too many players from this home today');
     let pilot = cleanName(f.pilot) || 'RAVEN';
     if (filterHit('pilot = "' + pilot + '"', parseWords((await getSettings(db)).words))) pilot = 'RAVEN';
     await db.prepare('INSERT INTO challenge_runs (board, player_hash, ip, cleared, time_ms, ap_pct, pilot, at) VALUES (?,?,?,?,?,?,?,?)')
@@ -1134,11 +1179,12 @@ async function handle(request, env) {
   await ensureSchema(db);
   const now = Date.now();
   const ip = clientIp(request);
+  if (request.method !== 'GET') listCache.clear();
 
   if (p[1] === 'admin') return handleAdmin(request, env, db, p, url, ip, now);
 
   // ---- the Community Arena list (the game reads it when the entry is opened) ----
-  if (p[1] === 'community' && p.length === 2 && request.method === 'GET') return text(await communityList(db));
+  if (p[1] === 'community' && p.length === 2 && request.method === 'GET') return text(await cachedList('community', now, () => communityList(db, now)));
   // A ghost pilot's emblem picture (2026-12-16): only while its entry is in the arena list.
   if (p[1] === 'emblems' && p.length === 3 && request.method === 'GET') {
     const code = normaliseCode(p[2]);
@@ -1155,7 +1201,7 @@ async function handle(request, env) {
   if (p[1] === 'challenge') return handleChallenge(request, db, p, ip, now);   // daily / weekly challenges
 
   // ---- RAVEN NET news: real players' recent clears and records (docs/RAVEN-NEWS.md) ----
-  if (p[1] === 'news' && p.length === 2 && request.method === 'GET') return text(await newsFeed(db, now));
+  if (p[1] === 'news' && p.length === 2 && request.method === 'GET') return text(await cachedList('news', now, () => newsFeed(db, now)));
 
   // ---- lobbies ----
   if (p[1] === 'lobbies') {
@@ -1169,8 +1215,9 @@ async function handle(request, env) {
     }
     if (p.length === 2 && request.method === 'POST') {
       const f = parseLines(await request.text());
-      const addr = cleanAddr(f.addr);
-      if (!addr) return fail(400, 'bad address');
+      const given = cleanAddr(f.addr);
+      if (!given) return fail(400, 'bad address');
+      const addr = connAddr(given, ip);
       const lan = cleanAddr(f.lan) || '';
       const mode = cleanInt(f.mode, 0, 9), stage = cleanInt(f.stage, 0, 999), build = cleanInt(f.build, 0, 1e9);
       if (mode === null || stage === null || build === null) return fail(400, 'bad lobby');
@@ -1216,8 +1263,9 @@ async function handle(request, env) {
     }
     if (p.length === 4 && p[3] === 'join' && request.method === 'POST') {
       const f = parseLines(await request.text());
-      const addr = cleanAddr(f.addr);
-      if (!addr) return fail(400, 'bad address');
+      const given = cleanAddr(f.addr);
+      if (!given) return fail(400, 'bad address');
+      const addr = connAddr(given, ip);
       const lobby = await db.prepare('SELECT ip, addr, lan FROM lobbies WHERE id = ? AND seen > ?').bind(id, now - LOBBY_ALIVE_MS).first();
       if (!lobby) return fail(404, 'no such lobby');
       const n = await db.prepare('SELECT COUNT(*) AS n FROM joins WHERE lobby = ? AND at > ?').bind(id, now - JOIN_ALIVE_MS).first();
@@ -1320,7 +1368,8 @@ async function handle(request, env) {
     }
     if (p.length === 2 && request.method === 'GET') {
       const sort = url.searchParams.get('sort') || 'new';
-      return text(await hubList(db, sort, Number(url.searchParams.get('page') || 0)));
+      const page = Number(url.searchParams.get('page') || 0);
+      return text(await cachedList('hub ' + sort + ' ' + page, now, () => hubList(db, sort, page)));
     }
     if (p.length === 3 && request.method === 'GET') {
       const code = normaliseCode(p[2]);
@@ -1407,8 +1456,10 @@ async function handle(request, env) {
       return fail(500, 'relay error');
     }
     if (p.length === 2 && request.method === 'GET') {
-      const admin = env.ADMIN_KEY || '';
-      if (admin.length < 16 || request.headers.get('x-acr-admin') !== admin) return fail(403, 'owner only');
+      // through the wrong-guess limiter like every other owner route (2026-12-19 relay hardening)
+      const who = await adminOk(db, request, env, ip, now);
+      if (who === 'wait') return fail(429, 'too many wrong keys, wait an hour');
+      if (who !== 'ok') return fail(403, 'owner only');
       // the same list players get (taken-down builds left out), for the update build
       return text(await communityList(db));
     }

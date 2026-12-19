@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-19: Relay hardening (audit findings 7 and 8)
+
+**Why.** Audit: one PC could fill leaderboards by inventing player ids, the owner-only build list skipped the
+wrong-key limiter, lobby addresses were whatever the caller sent, and list requests scanned up to 2,000 rows every time.
+
+**Now.** (relay/worker.js; deployed by the Relay deploy workflow on merge, nothing for the owner to do)
+- Results and challenge runs: one home can post as at most 4 different player ids a day (`PLAYERS_PER_HOME_DAY`);
+  ids it already used keep working. Extra ids get 429 "too many players from this home today".
+- `GET /v1/builds` (owner key) now goes through the same 20-wrong-keys-an-hour limiter as `/v1/admin/...`.
+- Lobby create/join: the public IP is taken from the connection; the caller's port is kept. Left as sent when the
+  connection is IPv6 or private (local tests). LAN addresses unchanged.
+- Community Arena, mission hub and news lists are cached for 60 s (`LIST_CACHE_MS`); any POST/DELETE clears it.
+- Arena entries shown in the Community list count as used, so the year-unused clean-up no longer deletes them.
+- Game clients need no change.
+
+**Way back.** Revert this merge commit (`git revert -m 1 <merge>`); the deploy workflow puts the old relay back.
+For only one part: set `PLAYERS_PER_HOME_DAY` high, `LIST_CACHE_MS = 0`, or make `connAddr` return `addr`.
+
 ## 2026-12-17: Stable and test builds: players only get builds that were promoted
 
 **Why.** Audit finding: every push to main went straight to every player through SYSTEM > SETTINGS > UPDATES. A bad
