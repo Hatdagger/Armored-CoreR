@@ -75,6 +75,25 @@ static void sha_end(sha256 *s, uint8_t out[32]) {
         for (int j = 0; j < 4; ++j) out[i * 4 + j] = (uint8_t)(s->h[i] >> (24 - 8 * j));
 }
 
+/* SHA-256 of a whole file as 64 lowercase hex digits (the updater checks
+ * downloads with it, 2026-12-19). 1 = done, 0 = could not read the file. */
+int ac1wb_sha256_file(const char *path, char hex[65]) {
+    SDL_IOStream *io = SDL_IOFromFile(path, "rb");
+    if (!io) return 0;
+    sha256 s;
+    sha_init(&s);
+    static uint8_t buf[1 << 16];
+    size_t n;
+    while ((n = SDL_ReadIO(io, buf, sizeof buf)) > 0) sha_add(&s, buf, n);
+    const int ok = SDL_GetIOStatus(io) == SDL_IO_STATUS_EOF;
+    SDL_CloseIO(io);
+    if (!ok) return 0;
+    uint8_t out[32];
+    sha_end(&s, out);
+    for (int i = 0; i < 32; ++i) SDL_snprintf(hex + i * 2, 3, "%02x", out[i]);
+    return 1;
+}
+
 int ac1wb_password_ok(const char *text, size_t len) {
     if (!text) return 0;
     while (len && (text[0] == ' ' || text[0] == '\t' || text[0] == '\r' || text[0] == '\n')) { ++text; --len; }

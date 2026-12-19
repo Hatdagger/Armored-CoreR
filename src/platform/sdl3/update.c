@@ -1,4 +1,5 @@
 #include "update.h"
+#include "ac1_workbench.h"
 #include "pref_path.h"
 #include "ui_style.h"
 
@@ -173,11 +174,13 @@ static int local_build(void) { return call_activity("localBuild", "(Landroid/app
 #include <windows.h>
 #define ACR_ARCHIVE "armored-corer-windows-x64.zip"
 #define ACR_SIZE_LINE 3
+#define ACR_HASH_LINE 5
 static unsigned long my_pid(void) { return (unsigned long)GetCurrentProcessId(); }
 #else
 #include <unistd.h>
 #define ACR_ARCHIVE "armored-corer-linux-x64.tar.gz"
 #define ACR_SIZE_LINE 4
+#define ACR_HASH_LINE 6
 static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 #endif
 
@@ -191,6 +194,7 @@ static SDL_AtomicInt g_state, g_remote;
 static SDL_AtomicInt g_busy;
 static char g_msg[160], g_remote_text[64];
 static Sint64 g_remote_size;
+static char g_remote_hash[65];   /* the archive's SHA-256 from version.txt; empty on releases made before 2026-12-19 */
 static char g_dir[1024];   /* pref/update/ */
 
 static const char *dir(void) {
@@ -435,13 +439,18 @@ static int check_thread(void *u) {
     size_t n = 0;
     char *txt = (char *)SDL_LoadFile(path, &n);
     if (!txt) { fail("Could not read the version file"); goto done; }
-    /* build, commit, date, windows size, linux size */
-    char *lines[6] = {0};
+    /* build, commit, date, windows size, linux size, windows sha256, linux sha256 */
+    char *lines[8] = {0};
     int count = 0;
-    for (char *t = txt, *save = NULL; count < 6 && (t = SDL_strtok_r(count ? NULL : t, "\r\n", &save)); ++count)
+    for (char *t = txt, *save = NULL; count < 8 && (t = SDL_strtok_r(count ? NULL : t, "\r\n", &save)); ++count)
         lines[count] = t;
     const int remote = lines[0] ? SDL_atoi(lines[0]) : 0;
     g_remote_size = lines[ACR_SIZE_LINE] ? (Sint64)SDL_strtoll(lines[ACR_SIZE_LINE], NULL, 10) : 0;
+    g_remote_hash[0] = 0;
+    if (lines[ACR_HASH_LINE] && SDL_strlen(lines[ACR_HASH_LINE]) >= 64) {
+        SDL_strlcpy(g_remote_hash, lines[ACR_HASH_LINE], sizeof g_remote_hash);
+        for (char *p = g_remote_hash; *p; ++p) *p = (char)SDL_tolower((unsigned char)*p);
+    }
     SDL_snprintf(g_remote_text, sizeof g_remote_text, "%s %s", lines[1] ? lines[1] : "", lines[2] ? lines[2] : "");
     for (char *p = g_remote_text; *p; ++p) *p = (char)SDL_toupper((unsigned char)*p);
     SDL_free(txt);
@@ -469,6 +478,23 @@ static int install_thread(void *u) {
         goto done;
     }
     SDL_SetAtomicInt(&g_progress, 100);
+
+    /* The hash check (2026-12-19): the archive must match the SHA-256 that
+     * version.txt lists, or nothing is unpacked. Releases from before this
+     * have no hash line: those are taken as before (logged). */
+    if (g_remote_hash[0]) {
+        char got[65];
+        if (!ac1wb_sha256_file(archive, got)) { fail("Could not read the download"); goto done; }
+        if (SDL_strcmp(got, g_remote_hash) != 0) {
+            SDL_Log("update: hash mismatch: got %s, version.txt says %s", got, g_remote_hash);
+            SDL_RemovePath(archive);
+            fail("Download damaged (hash check failed). Try again");
+            goto done;
+        }
+        SDL_Log("update: hash ok (%s)", got);
+    } else {
+        SDL_Log("update: version.txt lists no hash (older release): not checked");
+    }
 
     /* a clean staging folder, then unpack */
 #ifdef SDL_PLATFORM_WINDOWS

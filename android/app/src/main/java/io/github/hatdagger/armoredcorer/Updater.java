@@ -56,6 +56,7 @@ public final class Updater {
     static volatile int progress = 0;          /* 0..100 while downloading */
     static volatile int remoteBuild = 0;
     static volatile String remoteText = "";    /* "abc1234  2026-11-27" */
+    static volatile String remoteHash = "";    /* the APK's SHA-256 from version.txt line 4; "" on older releases */
     static volatile String message = "";
     static volatile boolean receiverOn = false;
 
@@ -98,11 +99,12 @@ public final class Updater {
                 try {
                     HttpURLConnection c = open(from + "version.txt");
                     BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                    final String build = r.readLine(), commit = r.readLine(), date = r.readLine();
+                    final String build = r.readLine(), commit = r.readLine(), date = r.readLine(), hash = r.readLine();
                     r.close();
                     c.disconnect();
                     remoteBuild = Integer.parseInt(build.trim());
                     base = from;
+                    remoteHash = hash != null && hash.trim().length() == 64 ? hash.trim().toLowerCase() : "";
                     remoteText = (commit != null ? commit.trim() : "") + "  " + (date != null ? date.trim() : "");
                     final int here = localBuild(a);
                     state = remoteBuild > here ? AVAILABLE : remoteBuild < here ? NEWER_HERE : UP_TO_DATE;
@@ -154,8 +156,10 @@ public final class Updater {
             OutputStream out = session.openWrite("armored-corer.apk", 0, size > 0 ? size : -1);
             byte[] buf = new byte[1 << 16];
             long done = 0;
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
             for (int n; (n = in.read(buf)) > 0; ) {
                 out.write(buf, 0, n);
+                md.update(buf, 0, n);
                 done += n;
                 if (size > 0) progress = (int) (done * 100 / size);
             }
@@ -163,6 +167,19 @@ public final class Updater {
             out.close();
             in.close();
             c.disconnect();
+            /* The hash check (2026-12-19): version.txt line 4 is the APK's
+             * SHA-256; a mismatch is never handed to the installer. Older
+             * releases have no line 4 and are taken as before. */
+            if (remoteHash.length() == 64) {
+                StringBuilder got = new StringBuilder();
+                for (byte b : md.digest()) got.append(String.format("%02x", b & 0xff));
+                if (!got.toString().equals(remoteHash)) {
+                    session.abandon();
+                    session = null;
+                    fail("Download damaged (hash check failed). Try again.");
+                    return;
+                }
+            }
             progress = 100;
 
             Intent result = new Intent(ACTION).setPackage(a.getPackageName());

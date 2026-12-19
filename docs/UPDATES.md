@@ -7,6 +7,13 @@ Every platform updates itself from a GitHub release; no sign-in needed.
 | Android | `android-stable` | `android-latest` | `Updater.java` (see ANDROID.md) |
 | Windows / Linux | `desktop-stable` | `desktop-latest` | `src/platform/sdl3/update.c` |
 
+## Hash check (2026-12-19)
+
+Each update release's `version.txt` lists the SHA-256 of its downloads (desktop: line 6 Windows zip, line 7 Linux
+tar.gz; Android: line 4 APK). The game checks the downloaded file against it before unpacking or installing, and
+stops with "Download damaged (hash check failed)" on a mismatch. A `version.txt` without hash lines (releases from
+before this change) is accepted unchecked. Promote to stable checks the hashes too.
+
 ## Stable and test builds (2026-12-17)
 
 Until 2026-12-17 every push to main reached every player at once. Now there is a step in between.
