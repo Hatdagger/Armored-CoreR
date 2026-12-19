@@ -2397,7 +2397,7 @@ int main(void) {
          * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
         /* C39-C43 (2026-12-15): AC pairs and squads of three; T1 Training (2026-12-17, c0-training.toml,
          * first by its file number): the new-player training, its targets brought in by "lesson" triggers */
-        EXPECT(acr_gen1_custom_count() == 64);   /* + C44-C51 (2026-12-17), + C52-C54 boss ACs, + C55-C62 on our own maps
+        EXPECT(acr_gen1_custom_count() == 69);   /* + C67-C71 (2026-12-19) */   /* + C44-C51 (2026-12-17), + C52-C54 boss ACs, + C55-C62 on our own maps
                                                   * 177-180, + C63-C66 more boss ACs (2026-12-17) */
         EXPECT(acr_gen1_custom_get(0, &c) && !strcmp(c.id, "T1") && c.training && c.trigs == 4 &&
                c.trig[0].when == ACR_GEN1_TRIG_LESSON && c.trig[0].v[0] == 1 && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
@@ -2438,6 +2438,14 @@ int main(void) {
                c.trig[0].when == ACR_GEN1_TRIG_CALL && c.trig[0].v[0] == 1);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && !strcmp(spec.flag[0], "call1"));
         EXPECT(acr_gen1_custom_find("C66", &c) && c.boss == 1 && c.boss_pattern == ACR_GEN1_BOSS_REVENANT && c.boss_lines == 4);
+        /* C67-C71 (2026-12-19): ambush, AC ladder, assault, race, convoy defence */
+        EXPECT(acr_gen1_custom_find("C67", &c) && c.map == 177 && acr_gen1_pset_has(&c.later, 59) && c.targets == 2);
+        EXPECT(acr_gen1_custom_find("C68", &c) && c.map == 58 && c.acus == 3 && c.waves == 2);
+        EXPECT(acr_gen1_custom_find("C69", &c) && c.map == 174 && acr_gen1_pset_has(&c.allies, 50) && c.targets == 3);
+        EXPECT(acr_gen1_custom_find("C70", &c) && c.map == 171 && c.capture_on && c.targets == 1);
+        EXPECT(acr_gen1_custom_find("C71", &c) && c.map == 178 && c.waves == 3 && acr_gen1_pset_has(&c.defend, 51));
+        for (const char *id = "C67"; id; id = !strcmp(id, "C67") ? "C68" : !strcmp(id, "C68") ? "C69" : !strcmp(id, "C69") ? "C70" : !strcmp(id, "C70") ? "C71" : NULL)
+            EXPECT(acr_gen1_custom_find(id, &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         EXPECT(acr_gen1_custom_find("C38", &c) && c.map == 136 && c.battle_intro && !c.squad_intro && c.acus == 8 &&
                c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
                acr_gen1_pset_has(&c.wave[0], 80));
@@ -2456,6 +2464,7 @@ int main(void) {
              * (kept where the job is a race: C10's flyers heading for the hangar, C20's wreck, C37's raid) */
             const int timed = n == 10 || n == 20 || n == 37;
             if (n == 45) EXPECT(c.time_ticks == 6 * 60 * 22);   /* C45 Blackbox Run: a race, 6:00 */
+            else if (n == 70) EXPECT(c.time_ticks == 150 * 22);   /* C70 Hangar Dash: a race, 2:30 */
             else EXPECT(c.time_ticks == (timed ? 8 * 60 * 22 : 0));
         }
         EXPECT(!acr_gen1_custom_find("C8", &c) && !acr_gen1_custom_find("C17", &c) && !acr_gen1_custom_find("C21", &c));
