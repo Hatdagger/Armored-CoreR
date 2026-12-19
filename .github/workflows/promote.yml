@@ -64,6 +64,21 @@ jobs:
               [ "$(sed -n 5p desktop/version.txt)" = "$(stat -c %s desktop/armored-corer-linux-x64.tar.gz)" ] ||
                 { echo "::error::desktop-latest was changing while it was copied. Run this again in a few minutes."; return 1; }
             fi
+            # SHA-256 lines (desktop 6, 7; android 4), when the build has them:
+            # the copied files must match, or players' updaters would refuse them.
+            if [ "$plat" = desktop ]; then
+              h6=$(sed -n 6p desktop/version.txt); h7=$(sed -n 7p desktop/version.txt)
+              if [ -n "$h6" ]; then
+                [ "$h6" = "$(sha256sum desktop/armored-corer-windows-x64.zip | cut -d' ' -f1)" ] &&
+                [ "$h7" = "$(sha256sum desktop/armored-corer-linux-x64.tar.gz | cut -d' ' -f1)" ] ||
+                  { echo "::error::desktop-latest's hashes don't match its files. Run this again in a few minutes."; return 1; }
+              fi
+            else
+              h4=$(sed -n 4p android/version.txt)
+              if [ -n "$h4" ] && [ "$h4" != "$(sha256sum android/armored-corer-android.apk | cut -d' ' -f1)" ]; then
+                echo "::error::android-latest's hash doesn't match its APK. Run this again in a few minutes."; return 1
+              fi
+            fi
             # the tag, on the commit the test build was made from
             sha=$(gh api "repos/$GH_REPO/git/ref/tags/$from" --jq .object.sha)
             case "$sha" in "$commit"*) ;; *) echo "::error::$from's tag ($sha) and its version.txt ($commit) disagree. Run this again in a few minutes."; return 1;; esac

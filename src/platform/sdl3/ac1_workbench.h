@@ -48,6 +48,7 @@ void ac1wb_reload(void);
 /* 1: a password checks out (the switch file's text, trimmed; quotes around
  * it are allowed). For the test. */
 int  ac1wb_password_ok(const char *text, size_t len);
+int  ac1wb_sha256_file(const char *path, char hex[65]);   /* 1 = done */
 
 /* Player 1's garage and the catalogue (FLY AS changes the garage). */
 void ac1wb_bind(acr_gen1_hangar *h, const acr_gen1_catalog *cat);

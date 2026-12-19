@@ -206,8 +206,11 @@ jobs:
         run: |
           win=pack/armored-corer-windows-x64.zip
           lin=pack/armored-corer-linux-x64.tar.gz
-          printf '%s\n%s\n%s\n%s\n%s\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" \
-            "$(stat -c %s $win)" "$(stat -c %s $lin)" > pack/version.txt
+          # lines: build, commit, date, sizes (win, linux), SHA-256 (win, linux).
+          # The game refuses an archive whose hash doesn't match (2026-12-19).
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" \
+            "$(stat -c %s $win)" "$(stat -c %s $lin)" \
+            "$(sha256sum $win | cut -d' ' -f1)" "$(sha256sum $lin | cut -d' ' -f1)" > pack/version.txt
           git tag -f desktop-latest "$GITHUB_SHA"
           git push -f origin refs/tags/desktop-latest
           if ! gh release view desktop-latest >/dev/null 2>&1; then
@@ -369,7 +372,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          printf '%s\n%s\n%s\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" > out/version.txt
+          # line 4: the APK's SHA-256; the app refuses an APK that doesn't match (2026-12-19)
+          printf '%s\n%s\n%s\n%s\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" \
+            "$(sha256sum out/armored-corer-android.apk | cut -d' ' -f1)" > out/version.txt
           git tag -f android-latest "$GITHUB_SHA"
           git push -f origin refs/tags/android-latest
           if ! gh release view android-latest >/dev/null 2>&1; then
