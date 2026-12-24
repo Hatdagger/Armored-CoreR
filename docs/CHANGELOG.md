@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-24: Test aid for filming flicker with the camera moving
+
+**Why.** Owner: z-fighting only shows in motion, so still shots can't confirm the stacked-decal fix (PR 524).
+
+**Now.** (src/platform/sdl3/main.c, testing only, read only when ACR_CAM_AT is set)
+- `ACR_CAM_LOOK="x,y,z"`: with ACR_CAM_AT, look at that point instead of at the player.
+- `ACR_CAM_STEP="dx,dy,dz"`: move the eye and look point that far every frame drawn (the same path every run).
+- Recipe: `ACR_STAGE=82 ACR_HOLD="0,0,0,0,0" ACR_CAM_AT="-2000,250,3000" ACR_CAM_LOOK="2000,0,-3000"
+  ACR_CAM_STEP="2,0,1" ACR_SHOT_SEQ=12 --test`, then count pixels that flip and flip back over three frames.
+  Abandoned Factory before/after PR 524: 0.27% of the screen -> 0.002% at that low angle, 0.19% -> 0.005% at the
+  preview angle. GIF in project files flicker-fix/.
+
+**Way back.** Revert the merge (nothing outside testing uses it).
+
 ## 2026-12-24: Flickering floor textures on imported maps (stacked decals)
 
 **Why.** A player asked about flickering textures in the EX ARENA stage preview (Project Phantasma's Abandoned
