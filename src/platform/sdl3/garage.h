@@ -135,6 +135,10 @@ void garage_say(garage_ui *ui, const char *text);
 /* Auto save off and the game has changes the save doesn't: the hangar menu
  * shows NOT SAVED until it is saved (main.c sets this each frame). */
 void garage_set_unsaved(int on);
+/* The hangar's status board screen on the HUD grid this frame (main.c,
+ * draw_hangar_ac): the hub shows the AC's weapons and their specs there,
+ * one after another (owner, 2026-12-24). */
+void garage_hub_board(float x0, float y0, float x1, float y1);
 /* Linked to a network partner: MULTIPLAYER shows SPLIT SCREEN, VERSUS, DISCONNECT. */
 void garage_set_linked(int on);
 /* Split screen's two hubs (step 5): MULTIPLAYER adds SCREENS and SOUND (above DISCONNECT),
