@@ -11218,6 +11218,19 @@ int main(int argc, char **argv) {
                 if (ca_) {
                     SDL_sscanf(ca_, "%f,%f,%f", &eye[0], &eye[1], &eye[2]);
                     look[0] = px; look[1] = py + pivot; look[2] = pz;
+                    /* testing: ACR_CAM_LOOK="x,y,z" looks there instead of at
+                     * the player; ACR_CAM_STEP="dx,dy,dz" moves the eye (and the
+                     * look point) that far every frame drawn, the same path in
+                     * every run, for filming flicker in motion. */
+                    const char *cl_ = SDL_getenv("ACR_CAM_LOOK"), *cs_ = SDL_getenv("ACR_CAM_STEP");
+                    if (cl_) SDL_sscanf(cl_, "%f,%f,%f", &look[0], &look[1], &look[2]);
+                    if (cs_) {
+                        static int cam_frames_;
+                        float d_[3] = { 0, 0, 0 };
+                        SDL_sscanf(cs_, "%f,%f,%f", &d_[0], &d_[1], &d_[2]);
+                        if (view == 0) ++cam_frames_;
+                        for (int c = 0; c < 3; ++c) { eye[c] += d_[c] * (float)cam_frames_; look[c] += d_[c] * (float)cam_frames_; }
+                    }
                     for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
                 }
                 const char *co_ = SDL_getenv("ACR_CAM_OFF");   /* testing: a camera "dx,dy,dz" from the player, looking at it */
