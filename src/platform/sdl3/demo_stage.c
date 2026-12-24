@@ -139,13 +139,65 @@ static uint32_t load_texture(const char *path) {
  * go in a batch per texture, coloured the PS1 way. */
 /* Faces lying on another face in the same plane: the smaller of two such
  * faces is the overlay (a decal or a model's second layer); an exact copy
- * of an earlier face is dropped (2). Plane within half a unit, normals
- * within about 2.5 degrees, the overlay's middle inside the other face. */
+ * of an earlier face is dropped (MARK_DROP). Plane within half a unit,
+ * normals within about 2.5 degrees, and the two overlapping: the smaller
+ * one's middle inside the other face, or some of either face well inside
+ * the other.
+ * Stacks (2026-12-24): an imported floor can be several decals deep (Project
+ * Phantasma's Abandoned Factory: a base floor, big tiles, then small tiles
+ * on those, up to five faces over one spot). With one overlay level every
+ * decal above the first fought the others at the same depth and flickered
+ * as the camera moved (the owner's clip, EX ARENA stage preview). Now each
+ * face gets a layer, one above the highest face it lies on (bigger faces
+ * first), drawn that many depth steps toward the eye (ACR_MESH_LAYER). */
+#define MARK_DROP 255
+typedef struct { int small, big; } overlay_pair;
+
+/* p well inside triangle t (more than half a unit in from every edge),
+ * seen along the plane's normal n. */
+static int well_inside(const float *p, const acr_mesh *mesh, int t, const float *n) {
+    for (int k = 0; k < 3; ++k) {
+        const float *a = mesh->v[t * 3 + k].p, *b = mesh->v[t * 3 + (k + 1) % 3].p;
+        const float e[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, r[3] = { p[0] - a[0], p[1] - a[1], p[2] - a[2] };
+        const float c[3] = { e[1] * r[2] - e[2] * r[1], e[2] * r[0] - e[0] * r[2], e[0] * r[1] - e[1] * r[0] };
+        const float el = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        if (el <= 0 || (c[0] * n[0] + c[1] * n[1] + c[2] * n[2]) / el < 0.5f) return 0;
+    }
+    return 1;
+}
+/* Some of face i well inside face j (points a little in from i's corners,
+ * and its middle), either way round; n = i's normal, flipped to j's facing. */
+static int faces_overlap(const acr_mesh *mesh, int i, int j, const float *ni, const float *nj) {
+    static const float w[4][3] = { { 0.6f, 0.2f, 0.2f }, { 0.2f, 0.6f, 0.2f }, { 0.2f, 0.2f, 0.6f }, { 1 / 3.0f, 1 / 3.0f, 1 / 3.0f } };
+    for (int side = 0; side < 2; ++side) {
+        const int a = side ? j : i, b = side ? i : j;
+        const float *nb = side ? ni : nj;
+        float nf[3] = { nb[0], nb[1], nb[2] }, nr[3] = { -nb[0], -nb[1], -nb[2] };
+        for (int k = 0; k < 4; ++k) {
+            float p[3];
+            for (int m = 0; m < 3; ++m)
+                p[m] = w[k][0] * mesh->v[a * 3].p[m] + w[k][1] * mesh->v[a * 3 + 1].p[m] + w[k][2] * mesh->v[a * 3 + 2].p[m];
+            if (well_inside(p, mesh, b, nf) || well_inside(p, mesh, b, nr)) return 1;
+        }
+    }
+    return 0;
+}
+
+typedef struct { float area; int t; } face_by_area;
+static int by_area_desc(const void *x, const void *y) {
+    const face_by_area *a = x, *b = y;
+    if (a->area != b->area) return a->area > b->area ? -1 : 1;
+    return a->t < b->t ? -1 : a->t > b->t;
+}
+
+/* mark: 0 = a face on nothing, 1..ACR_MESH_LAYER_MAX = its layer, MARK_DROP. */
 static void find_overlays(const acr_mesh *mesh, uint8_t *mark) {
     const int n = mesh->tri_count;
     float (*nrm)[4] = SDL_malloc(sizeof *nrm * (size_t)(n ? n : 1));
     float (*box)[6] = SDL_malloc(sizeof *box * (size_t)(n ? n : 1));
-    if (!nrm || !box) { SDL_free(nrm); SDL_free(box); return; }
+    int pair_n = 0, pair_cap = 1024;
+    overlay_pair *pair = SDL_malloc(sizeof *pair * (size_t)pair_cap);
+    if (!nrm || !box || !pair) { SDL_free(nrm); SDL_free(box); SDL_free(pair); return; }
     for (int t = 0; t < n; ++t) {
         const float *a = mesh->v[t * 3].p, *b = mesh->v[t * 3 + 1].p, *c = mesh->v[t * 3 + 2].p;
         const float u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, w[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
@@ -161,7 +213,7 @@ static void find_overlays(const acr_mesh *mesh, uint8_t *mark) {
     for (int i = 0; i < n; ++i) {
         if (nrm[i][3] <= 0) continue;
         for (int j = i + 1; j < n; ++j) {
-            if (nrm[j][3] <= 0 || mark[i] == 2 || mark[j] == 2) continue;
+            if (nrm[j][3] <= 0 || mark[i] == MARK_DROP || mark[j] == MARK_DROP) continue;
             if (box[j][0] > box[i][3] + 0.5f || box[j][3] < box[i][0] - 0.5f || box[j][1] > box[i][4] + 0.5f ||
                 box[j][4] < box[i][1] - 0.5f || box[j][2] > box[i][5] + 0.5f || box[j][5] < box[i][2] - 0.5f) continue;
             const float d = nrm[i][0] * nrm[j][0] + nrm[i][1] * nrm[j][1] + nrm[i][2] * nrm[j][2];
@@ -185,8 +237,10 @@ static void find_overlays(const acr_mesh *mesh, uint8_t *mark) {
                 }
                 if (!found) copy = 0;
             }
-            if (copy) { mark[j] = 2; continue; }
-            /* The smaller one's middle inside the bigger one. */
+            if (copy) { mark[j] = MARK_DROP; continue; }
+            /* The smaller one's middle inside the bigger one (the old rule),
+             * or the two overlapping some other way. Equal areas: the later
+             * face is the smaller (the same order as the layers below). */
             const int small = nrm[j][3] <= nrm[i][3] ? j : i, big = small == j ? i : j;
             float mid[3] = { 0, 0, 0 };
             for (int k = 0; k < 3; ++k)
@@ -200,10 +254,47 @@ static void find_overlays(const acr_mesh *mesh, uint8_t *mark) {
                 if (side > 0) ++pos;
                 if (side < 0) ++neg;
             }
-            if (pos && neg) continue;
-            if (!mark[small]) mark[small] = 1;
+            if (pos && neg && !faces_overlap(mesh, i, j, nrm[i], nrm[j])) continue;
+            if (pair_n == pair_cap) {
+                overlay_pair *np = SDL_realloc(pair, sizeof *pair * (size_t)pair_cap * 2);
+                if (!np) continue;
+                pair = np;
+                pair_cap *= 2;
+            }
+            pair[pair_n].small = small;
+            pair[pair_n].big = big;
+            ++pair_n;
         }
     }
+    /* Layers: bigger faces first, each one above the highest it lies on. */
+    face_by_area *order = SDL_malloc(sizeof *order * (size_t)(n ? n : 1));
+    int *first = SDL_malloc(sizeof *first * (size_t)(n + 1));
+    int *bigs = SDL_malloc(sizeof *bigs * (size_t)(pair_n ? pair_n : 1));
+    if (order && first && bigs) {
+        for (int t = 0; t <= n; ++t) first[t] = 0;
+        for (int k = 0; k < pair_n; ++k) ++first[pair[k].small + 1];
+        for (int t = 0; t < n; ++t) first[t + 1] += first[t];
+        int *fill = SDL_malloc(sizeof *fill * (size_t)(n ? n : 1));
+        if (fill) {
+            for (int t = 0; t < n; ++t) fill[t] = first[t];
+            for (int k = 0; k < pair_n; ++k) bigs[fill[pair[k].small]++] = pair[k].big;
+            SDL_free(fill);
+            for (int t = 0; t < n; ++t) { order[t].area = nrm[t][3]; order[t].t = t; }
+            SDL_qsort(order, (size_t)n, sizeof *order, by_area_desc);
+            for (int o = 0; o < n; ++o) {
+                const int t = order[o].t;
+                if (mark[t] == MARK_DROP) continue;
+                int layer = 0;
+                for (int k = first[t]; k < first[t + 1]; ++k)
+                    if (mark[bigs[k]] != MARK_DROP && mark[bigs[k]] + 1 > layer) layer = mark[bigs[k]] + 1;
+                mark[t] = (uint8_t)SDL_min(layer, ACR_MESH_LAYER_MAX);
+            }
+        }
+    }
+    SDL_free(order);
+    SDL_free(first);
+    SDL_free(bigs);
+    SDL_free(pair);
     SDL_free(nrm);
     SDL_free(box);
 }
@@ -251,7 +342,7 @@ static void drop_parked_areas(const acr_mesh *mesh, uint8_t *mark) {
             if (touch) alone = 0;
         }
         if (!alone) continue;
-        for (int t = 0; t < mesh->tri_count; ++t) if (mesh->area[t] == a) mark[t] = 2;
+        for (int t = 0; t < mesh->tri_count; ++t) if (mesh->area[t] == a) mark[t] = MARK_DROP;
         ++dropped;
     }
     if (dropped) SDL_Log("stage: %d parked area(s) high in a far corner not drawn", dropped);
@@ -265,31 +356,57 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
     acr_mesh mesh;
     if (!acr_obj_parse(obj, &mtl, &mesh)) return 0;
     if (!mesh.tri_count) { acr_mesh_free(&mesh); return 0; }
-    for (int i = 0; i < mtl.count && s->batches + 2 <= DEMO_STAGE_BATCHES; ++i) {
-        if (!mtl.m[i].textured) continue;
-        char path[1200];
-        SDL_snprintf(path, sizeof path, "%s/%s", dir, mtl.m[i].texture);
-        const uint32_t tex = load_texture(path);
-        for (int ov = 0; ov < 2; ++ov) {
-            s->batch[s->batches + ov].texture = tex;
-            s->batch[s->batches + ov].semi = mtl.m[i].semi;
-            s->batch[s->batches + ov].overlay = (uint8_t)ov;
-            s->batch[s->batches + ov].v = SDL_malloc(sizeof(acr_vtx) * (size_t)(mesh.tri_count * 3 + 3));
-            s->batch[s->batches + ov].area = SDL_malloc(sizeof(int16_t) * (size_t)(mesh.tri_count * 3 + 3));
-            if (!s->batch[s->batches + ov].v || !s->batch[s->batches + ov].area) { acr_mesh_free(&mesh); return 0; }
-        }
-        mtl.m[i].kind = (uint8_t)s->batches;          /* which batch (kind is unused here); +1 = overlays */
-        s->batches += 2;
-        s->textured = 1;
-    }
     uint8_t *mark = SDL_calloc((size_t)mesh.tri_count + 1, 1);
     if (!mark) { acr_mesh_free(&mesh); return 0; }
     find_overlays(&mesh, mark);
     if (g_build_ac1) drop_parked_areas(&mesh, mark);
+    /* A batch per texture and layer (layers 0..the material's top one, each
+     * sized to its faces); bat[i] = material i's layer-0 batch, -1 = none. */
+    int *bat = SDL_malloc(sizeof *bat * (size_t)(mtl.count + 1));
+    int *top = SDL_calloc((size_t)mtl.count + 1, sizeof *top);
+    int *cnt = SDL_calloc((size_t)(mtl.count + 1) * (ACR_MESH_LAYER_MAX + 1), sizeof *cnt);
+    if (!bat || !top || !cnt) { SDL_free(bat); SDL_free(top); SDL_free(cnt); SDL_free(mark); acr_mesh_free(&mesh); return 0; }
     {
-        int ov = 0, cp = 0;
-        for (int t = 0; t < mesh.tri_count; ++t) { ov += mark[t] == 1; cp += mark[t] == 2; }
-        SDL_Log("stage faces: %d, lying on another face: %d, exact copies dropped: %d", mesh.tri_count, ov, cp);
+        int ov = 0, cp = 0, deep = 0;
+        for (int t = 0; t < mesh.tri_count; ++t) {
+            if (mark[t] == MARK_DROP) { ++cp; continue; }
+            ov += mark[t] > 0;
+            deep = SDL_max(deep, mark[t]);
+            const int mi = mesh.material[t];
+            if (mi >= 0 && mi < mtl.count) {
+                ++cnt[mi * (ACR_MESH_LAYER_MAX + 1) + mark[t]];
+                top[mi] = SDL_max(top[mi], mark[t]);
+            }
+        }
+        SDL_Log("stage faces: %d, lying on another face: %d (layers up to %d), exact copies dropped: %d",
+                mesh.tri_count, ov, deep, cp);
+    }
+    for (int i = 0; i < mtl.count; ++i) {
+        bat[i] = -1;
+        if (!mtl.m[i].textured) continue;
+        const int room = DEMO_STAGE_BATCHES - s->batches;
+        if (room < 1) continue;
+        const int layers = SDL_min(top[i] + 1, room);   /* out of room: the top layers share the last batch */
+        char path[1200];
+        SDL_snprintf(path, sizeof path, "%s/%s", dir, mtl.m[i].texture);
+        const uint32_t tex = load_texture(path);
+        for (int ov = 0; ov < layers; ++ov) {
+            int need = 0;
+            for (int l = ov; l <= (ov == layers - 1 ? ACR_MESH_LAYER_MAX : ov); ++l) need += cnt[i * (ACR_MESH_LAYER_MAX + 1) + l];
+            s->batch[s->batches + ov].texture = tex;
+            s->batch[s->batches + ov].semi = mtl.m[i].semi;
+            s->batch[s->batches + ov].overlay = (uint8_t)ov;
+            s->batch[s->batches + ov].count = 0;
+            s->batch[s->batches + ov].v = SDL_malloc(sizeof(acr_vtx) * (size_t)(need * 3 + 3));
+            s->batch[s->batches + ov].area = SDL_malloc(sizeof(int16_t) * (size_t)(need * 3 + 3));
+            if (!s->batch[s->batches + ov].v || !s->batch[s->batches + ov].area) {
+                SDL_free(bat); SDL_free(top); SDL_free(cnt); SDL_free(mark); acr_mesh_free(&mesh); return 0;
+            }
+        }
+        bat[i] = s->batches;
+        top[i] = layers - 1;
+        s->batches += layers;
+        s->textured = 1;
     }
     /* Grown, not replaced: a Gen 2 stage's models come in several files
      * (visual.obj, visual-1.obj, ...), each added on. Gen 1: one call. */
@@ -304,7 +421,7 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
         if (c) s->tri_area = c;
         void *d = SDL_realloc(s->semi_area, sizeof(int16_t) * sn);
         if (d) s->semi_area = d;
-        if (!a || !b || !c || !d) { SDL_free(mark); acr_mesh_free(&mesh); return 0; }
+        if (!a || !b || !c || !d) { SDL_free(bat); SDL_free(top); SDL_free(cnt); SDL_free(mark); acr_mesh_free(&mesh); return 0; }
     }
     const float L[3] = { 0.3f, 0.9f, 0.3f };
     for (int t = 0; t < mesh.tri_count; ++t) {
@@ -321,14 +438,15 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
             for (int k = 0; k < 3; ++k) gl[k] = SDL_roundf(mesh.v[t * 3].c[k] * 255.0f) / 128.0f;
         const float fr = (m ? m->r : 160) * gl[0], fg = (m ? m->g : 160) * gl[1], fb = (m ? m->b : 160) * gl[2];
         const uint8_t r = (uint8_t)SDL_min(fr, 255.0f), g = (uint8_t)SDL_min(fg, 255.0f), bl = (uint8_t)SDL_min(fb, 255.0f);
-        if (mark[t] == 2) continue;                    /* an exact copy of an earlier face */
+        if (mark[t] == MARK_DROP) continue;            /* an exact copy of an earlier face */
         /* [Gen2] each point its own light (the PS2 shades across a face) */
         float pl[3][3];
         for (int j = 0; j < 3; ++j)
             for (int k = 0; k < 3; ++k)
                 pl[j][k] = s->smooth && mesh.has_colour ? SDL_roundf(mesh.v[t * 3 + j].c[k] * 255.0f) / 128.0f : gl[k];
-        if (m && m->textured && m->kind < s->batches) {
-            const int bi = m->kind + (mark[t] ? 1 : 0);
+        const int mi = mesh.material[t];
+        if (m && m->textured && bat[mi] >= 0) {
+            const int bi = bat[mi] + SDL_min((int)mark[t], top[mi]);
             acr_vtx *out = s->batch[bi].v + s->batch[bi].count;
             for (int j = 0; j < 3; ++j) {
                 uint8_t c[3];
@@ -354,6 +472,9 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
         if (semi) s->semi_count += 3;
         else s->tri_count += 3;
     }
+    SDL_free(bat);
+    SDL_free(top);
+    SDL_free(cnt);
     SDL_free(mark);
     acr_mesh_free(&mesh);
     return 1;
@@ -1139,7 +1260,7 @@ void demo_stage_draw(const demo_stage *s, int pass) {
         for (int i = 0; i < s->batches; ++i)
             if (s->batch[i].count && !s->batch[i].semi)
                 acr_render_mesh_kept(s->batch[i].v, s->batch[i].count, s->batch[i].texture,
-                                ACR_MESH_PS1_TEXEL | (s->batch[i].overlay ? ACR_MESH_OVERLAY : 0));
+                                ACR_MESH_PS1_TEXEL | ACR_MESH_LAYER(s->batch[i].overlay));
         if (s->tri_count) acr_render_mesh_kept(s->tris, s->tri_count, 0, 0);
         if (s->edge_count) acr_render_lines(s->edges, s->edge_count);
     } else {
@@ -1147,7 +1268,7 @@ void demo_stage_draw(const demo_stage *s, int pass) {
         for (int i = 0; i < s->batches; ++i)
             if (s->batch[i].count && s->batch[i].semi)
                 acr_render_mesh_kept(s->batch[i].v, s->batch[i].count, s->batch[i].texture,
-                                ACR_MESH_PS1_TEXEL | ACR_MESH_SEMI | (s->batch[i].overlay ? ACR_MESH_OVERLAY : 0));
+                                ACR_MESH_PS1_TEXEL | ACR_MESH_SEMI | ACR_MESH_LAYER(s->batch[i].overlay));
         if (s->semi_count) acr_render_mesh_kept(s->semi, s->semi_count, 0, ACR_MESH_SEMI);
     }
 }

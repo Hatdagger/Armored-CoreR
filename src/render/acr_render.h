@@ -47,7 +47,14 @@ enum { ACR_MESH_PS1_TEXEL = 1, ACR_MESH_SEMI = 2, ACR_MESH_OVERLAY = 4, ACR_MESH
  * model's second layer, which the PS1 simply drew later) are pulled toward
  * the eye in depth so they always show over the face below instead of
  * flickering through it.
- * ACR_MESH_ADD: the PS1's additive blend (screen + colour x alpha) for
+ * ACR_MESH_LAYER(n) (2026-12-24): the same for a stack of such faces (an
+ * imported stage's floor can be three or four decals deep): layer n is
+ * pulled n steps, so each shows over the one below it (n 1..
+ * ACR_MESH_LAYER_MAX; ACR_MESH_OVERLAY alone = layer 1). */
+#define ACR_MESH_LAYER_SHIFT 5
+#define ACR_MESH_LAYER_MAX 6
+#define ACR_MESH_LAYER(n) ((n) << ACR_MESH_LAYER_SHIFT)
+/* ACR_MESH_ADD: the PS1's additive blend (screen + colour x alpha) for
  * glows, fire and sparks; no depth writes and no fog (fog would add the
  * fog colour where the sprite is see-through).
  * ACR_MESH_SHADOW (2026-12-07, SETTINGS > GRAPHICS > SHADOWS): a model

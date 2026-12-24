@@ -10,12 +10,13 @@
 #include "acr_light.h"
 
 /* [Gen2] Armored Core 2's arenas have up to ~60 textures (and so 2 batches
- * each) and several sky models; Gen 1's stages fit in 32 and 4. */
+ * each) and several sky models; Gen 1's stages fit in 64 and 4 (a batch per
+ * texture and depth layer: up to 8 textures x 7 layers, 2026-12-24). */
 #ifdef ACR_GEN2
 #define DEMO_STAGE_BATCHES 128
 #define DEMO_STAGE_SKIES   16
 #else
-#define DEMO_STAGE_BATCHES 32
+#define DEMO_STAGE_BATCHES 64
 #define DEMO_STAGE_SKIES   4
 #endif
 /* [Gen2] Armored Core 2 stages: ids from 1000 (1000 + the AC2DATA.BIN file),
@@ -36,7 +37,7 @@ typedef struct demo_stage {
     /* Textured faces, two batches per texture (the game's texture pages):
      * the faces, then those lying over another face in the same plane
      * (drawn pulled toward the eye so they don't flicker through it). */
-    struct { acr_vtx *v; int16_t *area; int count; uint32_t texture; uint8_t semi, overlay; } batch[DEMO_STAGE_BATCHES];
+    struct { acr_vtx *v; int16_t *area; int count; uint32_t texture; uint8_t semi, overlay /* depth layer, 0 = on nothing */; } batch[DEMO_STAGE_BATCHES];
     int16_t *tri_area, *semi_area;  /* the area each vertex of tris / semi belongs to (-1 none) */
     int batches;
     /* The sky (sky.obj, imports from 2026-11-19 on): drawn around the eye. */
