@@ -2,6 +2,35 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-24: Flickering floor textures on imported maps (stacked decals)
+
+**Why.** A player asked about flickering textures in the EX ARENA stage preview (Project Phantasma's Abandoned
+Factory, stage 82); the owner: imported maps do that, fix all of them. Cause: disc floors are often several
+decals deep in one plane (Abandoned Factory: a base floor, 938-unit tiles, then 312/626-unit road and plate tiles on
+those, up to five faces over one spot). The PS1 just drew them in order. We had only two depth levels (base and
+"overlay", pulled one step toward the eye), so every decal above the first sat at the same depth as the others and
+the GPU picked a different winner pixel by pixel as the camera moved. Abandoned Factory had about 8,900 such
+face pairs; afterwards 0 (checked with a script that repeats the rule over the stage's visual.obj). Others
+checked the same way, old -> new: 27 Green Silo 56 -> 0, 22 Pillar Hall 39 -> 0, 75 Dark Cavern 168 -> 0,
+85 Snow Town 111 -> 0, AC1 maps 110 26 -> 0 and 136 0 -> 0, our map 175 741 -> 0.
+
+**Now.** (src/platform/sdl3/demo_stage.c `find_overlays` / `build_faces`, src/render/acr_render.h,
+acr_render_gl.c, acr_render_gles.c, demo_stage.h)
+- Each face lying on others in its plane gets a layer: one above the highest face it lies on, bigger faces first
+  (the old "smaller one is on top" rule, now chained). Layers 1-6 (`ACR_MESH_LAYER_MAX`; our kitbash map 175 has a spot six faces deep); deeper ones share 6.
+- Two faces also count as stacked when they overlap without the smaller one's middle inside the bigger one
+  (the old rule missed partly overlapping tiles).
+- A batch per texture and layer, each sized to its faces (was 2 per texture, each sized to the whole stage).
+  Gen 1 batch limit 32 -> 64. Log line: "lying on another face: N (layers up to L)".
+- Renderer: `ACR_MESH_LAYER(n)` flag bits pull a mesh n polygon-offset steps toward the eye (`ACR_MESH_OVERLAY`
+  alone = layer 1, so AC emblems are unchanged). AC SHAPE shadows moved to just over the top layer (-7, -32; was
+  -2, -16) so they still show on the deepest floor.
+- Applies to every stage loaded through demo_stage (MoA, PP, AC1 maps, our own kitbash maps, stage previews).
+- Headless: Abandoned Factory before/after shots in project files flicker-fix/. Not seen on a real screen.
+
+**Way back.** Revert the merge. Or, to keep the batch sizing but go back to one overlay level, change
+`mark[t] = (uint8_t)SDL_min(layer, ACR_MESH_LAYER_MAX)` in `find_overlays` to `SDL_min(layer, 1)`.
+
 ## 2026-12-24: Hub status board shows your weapons; hub radar and waveform removed
 
 **Why.** Owner: the hub's waveform drew past the bottom of the CRT and turned to noise outside it, so remove it and the

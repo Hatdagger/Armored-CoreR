@@ -483,9 +483,13 @@ void acr_render_mesh(const acr_vtx *v, int count, uint32_t texture, int flags) {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         if (fogged) g_fog_enabled = 0;
     }
-    if (flags & ACR_MESH_OVERLAY) {
+    /* Layer n of a stack of faces in one plane: n steps toward the eye. */
+    int layer = (flags >> ACR_MESH_LAYER_SHIFT) & 7;
+    if (!layer && (flags & ACR_MESH_OVERLAY)) layer = 1;
+    if (layer > ACR_MESH_LAYER_MAX) layer = ACR_MESH_LAYER_MAX;
+    if (layer) {
         glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(-1.0f, -4.0f);
+        glPolygonOffset(-1.0f * (float)layer, -4.0f * (float)layer);
     }
     /* SHADOW: a flattened model; each pixel darkened once (depth LESS: the
      * second face over a pixel, at the same depth, is turned away), pulled
@@ -494,10 +498,10 @@ void acr_render_mesh(const acr_vtx *v, int count, uint32_t texture, int flags) {
     if (flags & ACR_MESH_SHADOW) {
         glDepthFunc(GL_LESS);
         glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(-2.0f, -16.0f);
+        glPolygonOffset(-(float)ACR_MESH_LAYER_MAX - 1.0f, -4.0f * (ACR_MESH_LAYER_MAX + 2));   /* over the top layer */
     }
     draw(GL_TRIANGLES, v, count, texture);
-    if (flags & ACR_MESH_OVERLAY) glDisable(GL_POLYGON_OFFSET_FILL);
+    if (layer) glDisable(GL_POLYGON_OFFSET_FILL);
     if (flags & ACR_MESH_SHADOW) {
         glDisable(GL_POLYGON_OFFSET_FILL);
         glDepthFunc(GL_LEQUAL);
