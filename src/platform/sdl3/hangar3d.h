@@ -22,6 +22,11 @@ void hangar3d_camera(float height, float half_w, unsigned ms, float eye[3], floa
  * the room as it was (main.c passes VISUALS). */
 void hangar3d_life(int on);
 
+/* The status board's screen corners in the world (top left, top right,
+ * bottom right, bottom left), for the hub's weapon readout drawn over it
+ * (2026-12-24). 0 when hangar life is off (no board). */
+int hangar3d_board(float height, float half_w, float out[4][3]);
+
 /* The room, the gantry, cables, props and arms: before the AC. `ms` is a
  * running clock. */
 void hangar3d_solid(float height, float half_w, unsigned ms);

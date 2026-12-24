@@ -31,6 +31,28 @@ acr_render_gl.c, acr_render_gles.c, demo_stage.h)
 **Way back.** Revert the merge. Or, to keep the batch sizing but go back to one overlay level, change
 `mark[t] = (uint8_t)SDL_min(layer, ACR_MESH_LAYER_MAX)` in `find_overlays` to `SDL_min(layer, 1)`.
 
+## 2026-12-24: Hub status board shows your weapons; hub radar and waveform removed
+
+**Why.** Owner: the hub's waveform drew past the bottom of the CRT and turned to noise outside it, so remove it and the
+radar too; and change the monitor on the right with the random graphs to cycle through the player's weapons and show
+their specs.
+
+**Now.** (src/platform/sdl3/garage.c, hangar3d.c/.h, main.c, garage.h; VISUALS = UPGRADED only, as before)
+- `flair_radar` and `flair_wave` (PR 489) are gone from the hub CRT. The other menu flair (icon glow, underline, the
+  ASSEMBLY part scanner) stays.
+- The status board (PR 486) moved from behind the AC at (2.3, 1.7, 2.7) H to a monitor on an arm off the right
+  tower's front leg (`board_geo`), in front of the tower so nothing covers it and it is whole on a 4:3 screen. Its
+  breathing bars, blinking header and sweep line are gone: the screen is blank and lit.
+- `hangar3d_board()` gives the screen's corners; `draw_hangar_ac` projects them and passes the rectangle to
+  `garage_hub_board()`. The hub (`hub_board_draw`) writes over it: slot (R ARM, L ARM, R BACK, L BACK, BACK for a
+  two-slot unit, ARMS for weapon arms), n/N, the name typed in, then ATTACK, AMMO, RANGE, RELOAD, EN/SHOT (if not 0),
+  LOCKS (if over 1), WEIGHT and TYPE as room allows, counting up. 4.5 s per weapon, with a thin bar for the time left.
+  Parts with no ATTACK (back radars) are skipped; no weapons shows NO WEAPONS FITTED.
+- Text 8 units and up on the 480-line HUD grid. Checked headless at 640x480 and 854x480. Not owner-played.
+
+**Way back.** Revert the merge. To keep the old board but not the readout, put back the old `BOARD_*` block in
+hangar3d.c and drop the `hub_board_draw` call in `xmb_draw`.
+
 ## 2026-12-19: Missions C67-C71 (new batch on our existing maps)
 
 **Why.** Owner's "what's next" item 5: more content. Five new missions of our own, each a different job.

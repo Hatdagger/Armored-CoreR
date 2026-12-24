@@ -8,6 +8,7 @@
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
 #include "raven_news.h"
+#include "ui_motion.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -1283,53 +1284,6 @@ static void ease(float *pos, float to, int elapsed_ms) {
  * the terminals. Thin lines in the CRT's own green, kept clear of the
  * text. ORIGINAL draws none of them. ---- */
 
-/* The hub CRT's radar: a ring with a turning sweep and blips that light
- * as the sweep passes and fade. Centre (x, y), radius r. */
-static void flair_radar(float x, float y, float r, unsigned ms) {
-    const float t = (float)ms / 1000.0f, ang = t * 1.6f;
-    for (int ring = 1; ring <= 2; ++ring) {
-        const float rr = r * (float)ring / 2.0f;
-        for (int i = 0; i < 24; ++i) {
-            const float a0 = (float)i * 6.2831853f / 24.0f, a1 = (float)(i + 1) * 6.2831853f / 24.0f;
-            acr_hud_line(x + SDL_cosf(a0) * rr, y + SDL_sinf(a0) * rr, x + SDL_cosf(a1) * rr, y + SDL_sinf(a1) * rr, 0x3f, 0x9f, 0x7e, 150);
-        }
-    }
-    acr_hud_line(x - r, y, x + r, y, 0x2f, 0x6b, 0x54, 120);
-    acr_hud_line(x, y - r, x, y + r, 0x2f, 0x6b, 0x54, 120);
-    for (int k = 0; k < 10; ++k) {   /* the sweep and its fading tail */
-        const float a = ang - (float)k * 0.07f;
-        acr_hud_line(x, y, x + SDL_cosf(a) * r, y + SDL_sinf(a) * r, 0xc8, 0xff, 0xe6, (uint8_t)(200 - k * 19));
-    }
-    static const float k_blip[5][2] = { { 0.9f, 0.62f }, { 2.4f, 0.80f }, { 3.6f, 0.35f }, { 4.7f, 0.70f }, { 5.6f, 0.50f } };
-    for (int i = 0; i < 5; ++i) {
-        /* each blip drifts slowly round; it is brightest just after the sweep */
-        const float ba = k_blip[i][0] + t * 0.03f * (float)(i + 1);
-        float since = SDL_fmodf(ang - ba, 6.2831853f);
-        if (since < 0) since += 6.2831853f;
-        const float glow = 1.0f - since / 6.2831853f;
-        const float bx = x + SDL_cosf(ba) * r * k_blip[i][1], by = y + SDL_sinf(ba) * r * k_blip[i][1];
-        const uint8_t a = (uint8_t)(40 + 215 * glow * glow);
-        acr_hud_rect(bx - 1.5f, by - 1.5f, 3, 3, i == 1 ? 0xff : 0xc8, i == 1 ? 0xd2 : 0xff, i == 1 ? 0x7a : 0xe6, a, 1);
-    }
-}
-
-/* The hub CRT's signal trace: a running waveform w wide around y. */
-static void flair_wave(float x, float y, float w, float amp, unsigned ms) {
-    const float t = (float)ms / 1000.0f;
-    enum { N = 48 };
-    float py = y;
-    for (int i = 0; i <= N; ++i) {
-        const float u = (float)i / N, ph = u * 14.0f - t * 3.0f;
-        float v = SDL_sinf(ph) * 0.35f + SDL_sinf(ph * 2.3f + 1.0f) * 0.2f;
-        const float beat = SDL_fmodf(u * 3.0f - t * 0.7f + 30.0f, 1.0f);   /* a spike that travels along */
-        if (beat < 0.06f) v += (beat < 0.03f ? beat : 0.06f - beat) / 0.03f * 1.2f;
-        const float ny = y - v * amp;
-        if (i) acr_hud_line(x + w * (float)(i - 1) / N, py, x + w * u, ny, 0x7f, 0xe4, 0xb6, (uint8_t)(90 + 150 * u));
-        py = ny;
-    }
-    acr_hud_line(x, y + amp + 2, x + w, y + amp + 2, 0x2f, 0x6b, 0x54, 160);
-}
-
 /* The garage's part scanner over the part window (x, y, w, h): corner
  * brackets that breathe, a scan line running down with ticks at the sides. */
 static void flair_scan(float x, float y, float w, float h, unsigned ms) {
@@ -1353,6 +1307,106 @@ static void flair_scan(float x, float y, float w, float h, unsigned ms) {
 }
 
 #define CRT_GREEN 0xc8, 0xff, 0xe6
+/* ---- the status board's weapon readout (owner, 2026-12-24: "change it
+ * to cycle through the user's weapons and display specs for it"). The
+ * hangar's board on the right (hangar3d.c) has a blank screen; main.c
+ * passes where it lands on the HUD grid each frame and the hub writes the
+ * fitted weapons over it, one at a time, a few seconds each. Drawn only
+ * while the room is (VISUALS = UPGRADED). Revert: docs/CHANGELOG.md,
+ * 2026-12-24. ---- */
+static float g_board[4];
+static int g_board_set;
+void garage_hub_board(float x0, float y0, float x1, float y1) {
+    g_board[0] = x0; g_board[1] = y0; g_board[2] = x1; g_board[3] = y1;
+    g_board_set = x1 - x0 > 40 && y1 - y0 > 30;
+}
+
+#define BOARD_WEAPONS 5
+#define BOARD_EACH_MS 4500
+/* The weapons fitted now: slot label, category and part, right arm first. */
+static int hub_weapons(const garage_data *d, const char *label[], int cat[], int part[]) {
+    static const struct { int slot; const char *label; } k_w[] = {
+        { ACR_GEN1_SLOT_HAND, "R ARM" }, { ACR_GEN1_SLOT_BLADE, "L ARM" },
+        { ACR_GEN1_SLOT_BACK_R, "R BACK" }, { ACR_GEN1_SLOT_BACK_L, "L BACK" },
+        { ACR_GEN1_SLOT_ARMS, "ARMS" },
+    };
+    int n = 0, back_twin = -1;
+    for (size_t i = 0; i < SDL_arraysize(k_w) && n < BOARD_WEAPONS; ++i) {
+        const int c = (int)acr_gen1_slot_category((acr_gen1_slot)k_w[i].slot);
+        const unsigned v = d->hangar->fitted[k_w[i].slot];
+        if (v == ACR_GEN1_NO_PART || v >= ACR_GEN1_PART_MAX) continue;
+        /* only parts that shoot or cut: not a back radar, only arms that are weapons */
+        const int has = d->specs && d->specs->present[c][v];
+        if (has ? d->specs->v[c][v][DS_ATTACK] == DEMO_SPEC_NONE : k_w[i].slot == ACR_GEN1_SLOT_ARMS) continue;
+        if ((k_w[i].slot == ACR_GEN1_SLOT_BACK_L || k_w[i].slot == ACR_GEN1_SLOT_BACK_R) && v >= 52) {
+            if (back_twin == (int)v) continue;   /* a two-slot back unit sits on both shoulders: once */
+            back_twin = (int)v;
+            label[n] = "BACK";
+        } else label[n] = k_w[i].label;
+        cat[n] = c;
+        part[n++] = (int)v;
+    }
+    return n;
+}
+
+static void hub_board_draw(const garage_data *d, unsigned ms) {
+    if (!g_board_set || !g_settings.visuals) { g_board_set = 0; return; }
+    g_board_set = 0;
+    const float pad = 5, x0 = g_board[0] + pad, y0 = g_board[1] + 4, x1 = g_board[2] - pad, y1 = g_board[3] - 3;
+    const float w = x1 - x0;
+    const char *label[BOARD_WEAPONS];
+    int cat[BOARD_WEAPONS], part[BOARD_WEAPONS];
+    const int n = hub_weapons(d, label, cat, part);
+    if (!n) {
+        acr_hud_text_size(x0, y0 + 2, "NO WEAPONS", 8, 0x7f, 0xc4, 0xa6, 255);
+        acr_hud_text_size(x0, y0 + 14, "FITTED", 8, 0x7f, 0xc4, 0xa6, 255);
+        return;
+    }
+    const int k = (int)((ms / BOARD_EACH_MS) % (unsigned)n);
+    static ui_motion mo;
+    const int at = ui_motion_ms(&mo, k * 64 + part[k] * 4096 + cat[k]);
+    /* the header: which slot, and where in the round we are */
+    char top[24];
+    SDL_snprintf(top, sizeof top, "%d/%d", k + 1, n);
+    acr_hud_text_size(x0, y0, label[k], 8, 0x4c, 0xc8, 0x56, 255);
+    acr_hud_text_size(x1 - (float)SDL_strlen(top) * 8, y0, top, 8, 0x4c, 0xc8, 0x56, 255);
+    /* the name, typed in, as big as fits */
+    const char *name = part_name(d, cat[k], part[k]);
+    float ns = 10;
+    while (ns > 7 && (float)SDL_strlen(name) * ns > w) ns -= 1;
+    ui_motion_text(x0, y0 + 12, name, ns, 0xd8, 0xff, 0xd8, at, 40);
+    const float ly = y0 + 14 + ns;
+    acr_hud_line(x0, ly, x1, ly, 0x2f, 0x8a, 0x38, 255);
+    /* the numbers, counting up, then the ammo type */
+    static const struct { const char *label; int key; } k_rows_w[] = {
+        { "ATTACK", DS_ATTACK }, { "AMMO", DS_AMMO }, { "RANGE", DS_RANGE }, { "RELOAD", DS_RELOAD },
+        { "EN/SHOT", DS_EPS }, { "LOCKS", DS_SALVO }, { "WEIGHT", DS_WEIGHT },
+    };
+    const float rh = 10, rs = 8;
+    float y = ly + 4;
+    const int has = d->specs && d->specs->present[cat[k]][part[k]];
+    const int32_t *pv = has ? d->specs->v[cat[k]][part[k]] : NULL;
+    int row = 0;
+    char v[24];
+    for (size_t r = 0; has && r < SDL_arraysize(k_rows_w) && y + rs <= y1; ++r) {
+        const int32_t val = pv[k_rows_w[r].key];
+        if (val == DEMO_SPEC_NONE || (k_rows_w[r].key == DS_EPS && val == 0) || (k_rows_w[r].key == DS_SALVO && val <= 1)) continue;
+        SDL_snprintf(v, sizeof v, "%ld", ui_motion_count((long)val, at, 120 + row * 60, 420));
+        acr_hud_text_size(x0, y, k_rows_w[r].label, rs, 0x4c, 0xc8, 0x56, 255);
+        acr_hud_text_size(x1 - (float)SDL_strlen(v) * rs, y, v, rs, 0x7d, 0xff, 0x7d, 255);
+        y += rh;
+        ++row;
+    }
+    if (has && y + rs <= y1 && pv[DS_AMMO] != DEMO_SPEC_NONE && pv[DS_ATTACK] != DEMO_SPEC_NONE && pv[DS_AMMO_FLAGS] != DEMO_SPEC_NONE) {
+        const char *word = pv[DS_AMMO_FLAGS] & 0x20 ? "ENERGY" : "SOLID";
+        acr_hud_text_size(x0, y, "TYPE", rs, 0x4c, 0xc8, 0x56, 255);
+        acr_hud_text_size(x1 - (float)SDL_strlen(word) * rs, y, word, rs, 0x7d, 0xff, 0x7d, 255);
+    }
+    /* how long until the next one: a thin bar along the bottom edge */
+    const float f = (float)(ms % BOARD_EACH_MS) / (float)BOARD_EACH_MS;
+    if (n > 1) acr_hud_line(x0, y1 + 1, x0 + w * f, y1 + 1, 0x2f, 0x8a, 0x38, 200);
+}
+
 static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     const unsigned ms = (unsigned)ui->anim_ms;
     float cx, cy, cw, ch;
@@ -1502,11 +1556,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
                 acr_hud_text_size(bx + 10, by + 21 + l * 10, rows[l], rsize[l], 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
         }
     }
-    if (g_settings.visuals) {   /* menu flair: the radar bottom left, the signal trace bottom right */
-        const float rr = ch * 0.17f;
-        flair_radar(cx + 14 + rr, cy + ch - 24 - rr, rr, ms);
-        flair_wave(cx + cw - 150, cy + ch - 26, 138, 7, ms);
-    }
+    hub_board_draw(d, ms);   /* the AC's weapons on the status board, behind the AC on the right */
     if (ui->message_ms > 0) {
         ui->message_ms -= elapsed_ms;
         acr_hud_text_size(cx + 10, cy + ch - 16, ui->message, 8, 0xff, 0xd2, 0x7a, 255);

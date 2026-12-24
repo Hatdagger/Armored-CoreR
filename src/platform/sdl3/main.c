@@ -3246,6 +3246,23 @@ static void draw_hangar_ac(int ph, float hud_w, unsigned ms) {
     if (g_model[0].ok) demo_model_draw(&g_model[0], 0, 0, 0, bob, 0, 3.14159265f, 1.0f, &g_light);
     else { add_ac(v3(0, bob, 0), 3.14159265f, 0, 0); flush_scene(); }
     hangar3d_fx(height, half_w, ms, &hv);
+    /* the status board's screen on the HUD grid, for the weapon readout
+     * the hub draws over it (garage.c, 2026-12-24): the rectangle inside
+     * its four projected corners */
+    float bc[4][3];
+    if (hangar3d_board(height, half_w, bc)) {
+        float sx[4], sy[4];
+        int ok = 1;
+        for (int i = 0; i < 4; ++i) {
+            float e[4], c[4];
+            for (int r = 0; r < 4; ++r) e[r] = viewm[r] * bc[i][0] + viewm[4 + r] * bc[i][1] + viewm[8 + r] * bc[i][2] + viewm[12 + r];
+            for (int r = 0; r < 4; ++r) c[r] = proj[r] * e[0] + proj[4 + r] * e[1] + proj[8 + r] * e[2] + proj[12 + r] * e[3];
+            if (c[3] <= 1.0f) { ok = 0; break; }
+            sx[i] = (c[0] / c[3] * 0.5f + 0.5f) * hud_w;
+            sy[i] = (0.5f - c[1] / c[3] * 0.5f) * 480.0f;
+        }
+        if (ok) garage_hub_board(fmaxf(sx[0], sx[3]), fmaxf(sy[0], sy[1]), fminf(sx[1], sx[2]), fminf(sy[2], sy[3]));
+    }
 }
 
 /* The garage's AC: turning slowly, standing, in the middle of the screen
