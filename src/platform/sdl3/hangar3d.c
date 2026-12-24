@@ -383,10 +383,28 @@ static void crane_at(float H, float t, float *zb, float *x, float *drop) {
     *x = -0.2f * H + 1.9f * H * (pingpong(t + 6.0f, 31.0f, 0) * 2 - 1);
     *drop = 0.15f * H + 0.60f * H * pingpong(t + 3.0f, 19.0f, 0);
 }
-/* The status board hanging on the right, behind the AC. */
-#define BOARD_X 2.3f
-#define BOARD_Y 1.7f
-#define BOARD_Z 2.7f
+/* The status board: a monitor on an arm off the right tower, in
+ * front of the tower so nothing in the room covers it. Since 2026-12-24
+ * (owner) it shows the player's weapons: the screen here is blank and the
+ * hub draws the text over it on the HUD (hangar3d_board, garage.c). It used
+ * to hang behind the AC at (2.3, 1.7, 2.7) H with breathing bars. */
+static void board_geo(float H, float reach, float *bx, float *by, float *bz, float *hw, float *hh) {
+    *bx = reach + 0.38f * H + 0.21f * H;
+    *by = 0.70f * H;
+    *bz = -0.34f * H;
+    *hw = 0.22f * H;
+    *hh = 0.18f * H;
+}
+
+int hangar3d_board(float H, float W, float out[4][3]) {
+    if (!g_life) return 0;
+    float bx, by, bz, hw, hh;
+    board_geo(H, W * 1.02f + 0.02f * H, &bx, &by, &bz, &hw, &hh);
+    const float zf = bz - 0.004f * H;
+    const float c[4][3] = { { bx - hw, by + hh, zf }, { bx + hw, by + hh, zf }, { bx + hw, by - hh, zf }, { bx - hw, by - hh, zf } };
+    memcpy(out, c, sizeof c);
+    return 1;
+}
 
 static void life_solid(float H, float W, float t, float reach, float roof, float side) {
     (void)W;
@@ -423,28 +441,17 @@ static void life_solid(float H, float W, float t, float reach, float roof, float
         bar(V(x1, y + 0.13f * H, z0), V(x1, y + 0.13f * H, z1), 0.012f * H, YEL);
         bar(V(x1, y + 0.07f * H, z0), V(x1, y + 0.07f * H, z1), 0.008f * H, YEL);
     }
-    /* the status board: a frame on two hangers, its screen lit (unlit quads) */
+    /* the status board: a monitor on an arm off the right tower,
+     * its screen lit (an unlit quad); the weapon readout goes over it on
+     * the HUD */
     {
-        const float bx = BOARD_X * H, by = BOARD_Y * H, bz = BOARD_Z * H, hw = 0.50f * H, hh = 0.30f * H;
-        box(bx - hw - 0.03f * H, by - hh - 0.03f * H, bz, bx + hw + 0.03f * H, by + hh + 0.03f * H, bz + 0.06f * H, DARK);
-        for (int k = -1; k <= 1; k += 2)
-            bar(V(bx + k * hw * 0.7f, by + hh, bz + 0.03f * H), V(bx + k * hw * 0.7f, roof - 0.4f * H, bz + 0.03f * H), 0.02f * H, STEEL);
+        float bx, by, bz, hw, hh;
+        board_geo(H, reach, &bx, &by, &bz, &hw, &hh);
+        const float tx = reach + 0.38f * H;
+        box(bx - hw - 0.015f * H, by - hh - 0.015f * H, bz, bx + hw + 0.015f * H, by + hh + 0.015f * H, bz + 0.05f * H, DARK);
+        bar(V(tx + 0.07f * H, by, -0.16f * H), V(bx, by, bz + 0.05f * H), 0.025f * H, STEEL);   /* the arm off the tower's front leg */
         const float zf = bz - 0.004f * H;
-        quad_lit(V(bx - hw, by - hh, zf), V(bx - hw, by + hh, zf), V(bx + hw, by + hh, zf), V(bx + hw, by - hh, zf), C(8, 30, 22));
-        /* a header strip that blinks, eight bars that breathe, a sweep line */
-        const int blink = frac(t * 0.8f) < 0.6f;
-        quad_lit(V(bx - hw * 0.9f, by + hh * 0.66f, zf - 1), V(bx - hw * 0.9f, by + hh * 0.86f, zf - 1),
-                 V(bx - hw * 0.1f, by + hh * 0.86f, zf - 1), V(bx - hw * 0.1f, by + hh * 0.66f, zf - 1), blink ? C(255, 190, 70) : C(90, 66, 24));
-        quad_lit(V(bx + hw * 0.1f, by + hh * 0.66f, zf - 1), V(bx + hw * 0.1f, by + hh * 0.86f, zf - 1),
-                 V(bx + hw * 0.9f, by + hh * 0.86f, zf - 1), V(bx + hw * 0.9f, by + hh * 0.66f, zf - 1), C(60, 150, 110));
-        for (int k = 0; k < 8; ++k) {
-            const float lvl = 0.25f + 0.65f * (0.5f + 0.5f * sinf(t * (0.5f + 0.13f * k) + k * 1.9f));
-            const float x0 = bx - hw * 0.9f + k * hw * 0.225f, x1 = x0 + hw * 0.16f;
-            const float y0 = by - hh * 0.85f, y1 = y0 + hh * 1.35f * lvl;
-            quad_lit(V(x0, y0, zf - 1), V(x0, y1, zf - 1), V(x1, y1, zf - 1), V(x1, y0, zf - 1), lvl > 0.8f ? C(255, 110, 70) : C(120, 255, 190));
-        }
-        const float sy = by - hh + 2 * hh * frac(t * 0.21f);
-        quad_lit(V(bx - hw, sy, zf - 2), V(bx - hw, sy + 0.012f * H, zf - 2), V(bx + hw, sy + 0.012f * H, zf - 2), V(bx + hw, sy, zf - 2), C(40, 110, 80));
+        quad_lit(V(bx - hw, by - hh, zf), V(bx - hw, by + hh, zf), V(bx + hw, by + hh, zf), V(bx + hw, by - hh, zf), C(6, 26, 18));
     }
     /* the crew */
     {
@@ -620,7 +627,11 @@ static void life_fx(float H, float W, float t, unsigned ms, float reach, float r
         spr(V(x, roof - 0.76f * H, zb - 0.15f * H), 0.26f * H, 0, C(255, 160, 40), (int)(70 * on), 1);
     }
     /* the status board's glow into the haze */
-    spr(V(BOARD_X * H, BOARD_Y * H, BOARD_Z * H - 0.05f * H), 0.8f * H, 0, C(90, 255, 180), 16, 1);
+    {
+        float bx, by, bz, hw, hh;
+        board_geo(H, reach, &bx, &by, &bz, &hw, &hh);
+        spr(V(bx, by, bz + 0.05f * H), 0.4f * H, 0, C(90, 255, 180), 12, 1);
+    }
     /* chase lamps running up the towers: green, the top one amber */
     for (int sgn = -1; sgn <= 1; sgn += 2)
         for (int k = 0; k < 6; ++k) {
